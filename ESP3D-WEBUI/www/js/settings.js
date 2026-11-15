@@ -4,8 +4,6 @@
 /** setting_configList */
 const scl = [];
 let setting_error_msg = "";
-let setting_lasti = -1;
-let setting_lastj = -1;
 let current_setting_filter = "nvs";
 /** Has the setup been done?
  * Note: this value is also set by initUI.js and setupdlg.js
@@ -145,7 +143,7 @@ const build_text_for_setting_list = (i, j, actions) => {
 
   const html = [
     "<form>",
-    `<input id='${sfId}' data-i="${i}" data-j="${j}" type='${input_type}' class='form-control input-min' value='${defVal}'${patternAttr}>`,
+    `<input id='${sfId}' data-i="${i}" data-j="${j}" type='${input_type}' class='form-control input-min' value='${escapeAttr(defVal)}'${patternAttr}>`,
     "</form>"
   ];
 
@@ -153,6 +151,8 @@ const build_text_for_setting_list = (i, j, actions) => {
 
   return html.join("");
 }
+
+const escapeAttr = (text) => String(text).replaceAll("&", "&amp;").replaceAll("'", "&#39;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 
 const build_scanWiFiBtn_for_setting_list = (i, j, actions) => {
   const sEntry = scl[i];
@@ -246,7 +246,9 @@ const build_control_from_index = (i, actions) => {
       if (sEntry.pos === EP_STA_SSID) {
         content.push(build_scanWiFiBtn_for_setting_list(i, j, actions));
       }
-      content.push("</div>", "</div>", "</div>", "</div>", "</td></tr>");
+      content.push("</div>", "</div>", "</div>");
+      content.push(`<div id='${sId(sEntry, j, "note_")}' class='setting-note'></div>`);
+      content.push("</div>", "</td></tr>");
     }
   }
   content.push('</table>');
@@ -286,6 +288,21 @@ const getConfigFileName = () => {
 }
 
 const configSaveResultId = "maslow_save_result";
+const configSaveBtnId = "maslow_save_btn";
+
+/** Config settings changed in memory but not yet written to the config file */
+const unsavedConfig = new Set();
+
+/** Show on the Save button how many config changes aren't in the file yet */
+const showUnsavedConfig = () => {
+  const btn = id(configSaveBtnId);
+  if (!btn) {
+    return;
+  }
+  const n = unsavedConfig.size;
+  btn.textContent = n ? `Save (${n} unsaved)` : "Save";
+  btn.className = `btn ${n ? "btn-warning" : "btn-success"}`;
+}
 
 /** Send a command to call Config/Overwrite.
  * 
@@ -296,14 +313,15 @@ const configSaveResultId = "maslow_save_result";
 const saveMaslowYaml = () => {
   const configFileName = getConfigFileName();
   console.info(`Calling for a Config Overwrite to save the ${configFileName} file`);
-  const cmd = buildHttpCommandCmd(httpCmdType.plain, "$CO");
-  SendGetHttp(cmd, saveConfigSuccess, saveConfigFail);
+  machine.saveConfig().then(saveConfigSuccess, saveConfigFail);
 }
 
 const saveConfigClearMessage = () => scheduleCallback(() => { setHTML(configSaveResultId, ""); }, 5000)
 
-const saveConfigSuccess = (response) => {
+const saveConfigSuccess = () => {
   const configFileName = getConfigFileName();
+  unsavedConfig.clear();
+  showUnsavedConfig();
   setHTML(configSaveResultId, `"Save" ${configFileName} succeeded`);
   saveConfigClearMessage();
   if (typeof loadParkSettings === 'function') {
@@ -311,9 +329,9 @@ const saveConfigSuccess = (response) => {
   }
 }
 
-const saveConfigFail = (response) => {
+const saveConfigFail = (err) => {
   const configFileName = getConfigFileName();
-  setHTML(configSaveResultId, `"Save" ${configFileName} failed`);
+  setHTML(configSaveResultId, `"Save" ${configFileName} failed: ${err?.detail ?? err}`);
   saveConfigClearMessage();
 }
 
@@ -330,11 +348,14 @@ const build_HTML_setting_list = (filter) => {
   const actions = [];
 
   const content = [buildTR(buildTD('Click "Set" after changing a value to set it', 2))];
-  if (filter === "tree") {
+  if (filter === "nvs" || filter === "all") {
+    content.push(buildTR(buildTD('Board settings (network, hostname) are stored permanently when you click "Set", and take effect after a restart', 2)));
+  }
+  if (filter === "tree" || filter === "all") {
     const configFileName = getConfigFileName();
-    content.push(buildTR(buildTD(`Click "Save" to save any changes you make to ${configFileName}</br>Then click the "restart" icon above, to Restart FluidNC for the changes to take effect`, 2)));
+    content.push(buildTR(buildTD(`Config settings are saved to ${configFileName} when you click "Set" while the machine is idle. If it is busy, the change is only kept once you click "Save". Some config changes take effect only after a restart`, 2)));
     const instr = buildTD(`"Save" to ${configFileName}`);
-    const btnId = "maslow_save_btn";
+    const btnId = configSaveBtnId;
     const btn = buildTD(`<button id="${btnId}" type="button" class="btn btn-success">Save</button><span id="${configSaveResultId}"></span>`);
     content.push(buildTR(instr + btn));
     actions.push({ id: btnId, type: "click", method: saveMaslowYaml });
@@ -346,7 +367,10 @@ const build_HTML_setting_list = (filter) => {
   for (let i = 0; i < scl.length; i++) {
     const fname = scl[i].F.trim().toLowerCase();
     if (fname === "network" || fname === filter || filter === "all") {
-      let tr = `<tr><td style='vertical-align:middle'>${translate_text_item(scl[i].label, true)}`;
+      const plainLabel = settingRules.label(scl[i].pos);
+      let tr = plainLabel
+        ? `<tr><td style='vertical-align:middle'>${translate_text_item(plainLabel, true)} <small>(${scl[i].label})</small>`
+        : `<tr><td style='vertical-align:middle'>${translate_text_item(scl[i].label, true)}`;
       let tooltipKey = scl[i].label.trim();
       if (tooltipKey.startsWith('/')) {
         tooltipKey = tooltipKey.substring(1);
@@ -371,6 +395,7 @@ const build_HTML_setting_list = (filter) => {
 
   // From settingstab
   setHTML("settings_list_data", content.join(""));
+  showUnsavedConfig();
 
   for (const action of actions) {
     const elem = id(action.id);
@@ -541,7 +566,7 @@ const create_setting_entry = (sentry, vi) => {
     id: `setting_${sentry.H.replaceAll("\\", "_").replaceAll("/", "_")}`,
     label: sentry.H,
     defaultvalue: sentry.V.trim(),
-    cmd: `[ESP401]P=${sentry.P} T=${sentry.T} V=`,
+    isConfig: sentry.F.trim().toLowerCase() === "tree",
     Options: settingEntryOptions(sentry),
     min_val: settingEntryMin(sentry),
     max_val: settingEntryMax(sentry),
@@ -613,7 +638,10 @@ const applyFlag = (value, defVal, i, j = 0) => {
   return tmp;
 }
 
-function settingsetvalue(event) {
+/** Machine states in which writing the config file is safe ($CO stalls the main loop) */
+const CONFIG_SAVE_STATES = ["Idle", "Alarm"];
+
+async function settingsetvalue(event) {
   event.stopPropagation();
   const i = event.currentTarget.dataset.i;
   const j = event.currentTarget.dataset.j;
@@ -629,26 +657,82 @@ function settingsetvalue(event) {
   }
 
   //check validity of value
-  const isvalid = setting_check_value(value, i);
-  //if not valid show error
-  if (!isvalid) {
-    setsettingerror(i);
+  if (!setting_check_value(value, i)) {
+    setsettingerror(i, j);
     alertdlg(translate_text_item("Out of range"), `${translate_text_item("Value must be ")} ${setting_error_msg}!`);
-  } else {
-    //value is ok save it
-    setting_lasti = i;
-    setting_lastj = j;
-    scl[i].defaultvalue = value;
-    setBtn(i, j, "btn-success");
-    setIcon(i, j, "has-success ico_feedback");
-    setIconHTML(i, j, get_icon_svg("ok"));
-    setStatus(i, j, "has-feedback has-success");
+    return;
+  }
+  const currentValue = (name) => {
+    const k = get_index_from_eeprom_pos(name);
+    return k < 0 ? undefined : defval(k);
+  };
+  const refusal = settingRules.refusal(scl[i].pos, value, currentValue);
+  if (refusal) {
+    setsettingerror(i, j);
+    setSettingNote(i, j, `Not saved: ${refusal}`, "text-danger");
+    return;
+  }
 
-    const cmd = buildHttpCommandCmd(httpCmdType.plain, `${scl[i].cmd}${value}`);
-    SendGetHttp(cmd, setESPsettingsSuccess, setESPsettingsfailed);
+  // The row shows saved only once the firmware has accepted the value
+  const sEntry = scl[i];
+  setSettingNote(i, j, "Saving...", "text-muted");
+  try {
+    if (sEntry.isConfig) {
+      await machine.setSetting(sEntry.pos.replace(/^\//, ""), value);
+    } else {
+      await machine.setFlashSetting(sEntry.pos, value);
+    }
+  } catch (err) {
+    setsettingerror(i, j);
+    setSettingNote(i, j, `Not saved: ${err.detail ?? err.message}. The machine still has ${sEntry.type === "S" && String(defVal).startsWith("****") ? "the old value" : `"${defVal}"`}.`, "text-danger");
+    return;
+  }
 
-    // Run the extra set function
-    scl[i].extra(i);
+  sEntry.defaultvalue = value;
+  setBtn(i, j, "btn-success");
+  setIcon(i, j, "has-success ico_feedback");
+  setIconHTML(i, j, get_icon_svg("ok"));
+  setStatus(i, j, "has-feedback has-success");
+  update_UI_setting();
+  sEntry.extra(i);
+
+  if (!sEntry.isConfig) {
+    setSettingNote(i, j, "Saved. Takes effect after a restart.", "text-success", true);
+    return;
+  }
+  const configFileName = getConfigFileName();
+  unsavedConfig.add(sEntry.pos);
+  showUnsavedConfig();
+  if (!CONFIG_SAVE_STATES.includes(machine.state.grbl)) {
+    setSettingNote(i, j, `Changed for now, but not saved to ${configFileName}: the machine is busy. Click "Save" when it's idle.`, "text-warning");
+    return;
+  }
+  try {
+    await machine.saveConfig();
+    unsavedConfig.clear();
+    showUnsavedConfig();
+    setSettingNote(i, j, `Saved to ${configFileName}.`, "text-success");
+  } catch (err) {
+    setSettingNote(i, j, `Changed for now, but not saved to ${configFileName}: ${err.detail ?? err.message}. Click "Save" to try again.`, "text-warning");
+  }
+}
+
+/** Show a line of text under a setting, optionally with a Restart button */
+const setSettingNote = (i, j, text, className, withRestart = false) => {
+  const note = getSettingElem(i, j, "note_");
+  if (!note) {
+    return;
+  }
+  note.className = `setting-note ${className}`;
+  note.textContent = text;
+  if (withRestart) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-default btn-xs";
+    btn.style.marginLeft = "6px";
+    btn.textContent = translate_text_item("Restart now");
+    btn.addEventListener("click", restart_esp);
+    note.appendChild(btn);
   }
 }
 
@@ -672,6 +756,7 @@ const setting_checkchange = (event) => {
 
   //console.log("value: " + val);
   //console.log("default value: " + defVal);
+  setSettingNote(i, j, "", "");
   if (defVal === val) {
     console.log("values are identical");
     setBtn(i, j, "btn-default");
@@ -699,22 +784,6 @@ function setsettingerror(i, j) {
   setIcon(i, j, "has-error ico_feedback");
   setIconHTML(i, j, get_icon_svg("remove"));
   setStatus(i, j, "has-feedback has-error");
-}
-
-function setESPsettingsSuccess(response) {
-  //console.log(response);
-  update_UI_setting();
-}
-
-function setESPsettingsfailed(error_code, response) {
-  const errMsg = stdErrMsg(error_code, response);
-  alertdlg(translate_text_item("Set failed"), errMsg);
-  conErr(errMsg);
-  setBtn(setting_lasti, setting_lastj, "btn-danger");
-  const iconName = `icon_setting_${setting_lasti}_${setting_lastj}`;
-  setClassName(iconName, "form-control-feedback has-error ico_feedback");
-  setHTML(iconName, get_icon_svg("remove"));
-  setStatus(setting_lasti, setting_lastj, "has-feedback has-error");
 }
 
 function getESPsettingsSuccess(response) {

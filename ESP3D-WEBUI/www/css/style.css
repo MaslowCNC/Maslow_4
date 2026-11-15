@@ -61,6 +61,17 @@ button.center {
     min-width: 8em;
 }
 
+.setting-note {
+    font-size: 12px;
+    margin-top: 3px;
+    max-width: 28em;
+    white-space: normal;
+}
+
+.setting-note:empty {
+    display: none;
+}
+
 .ico_feedback {
     right: 1em !important;
     top: 3px;
