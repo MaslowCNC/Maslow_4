@@ -16,10 +16,10 @@ void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos
     _command     = RELEASE_PWM;
     _refPos      = refPos;
     _releaseFrom = pos;
-    _pullFrom    = pos;
+    _farthest      = pos;
     _takenUp     = false;
     _takeUpMm      = TAKEUP_MM;
-    _takeUpCap     = 0;
+    _takeUpCap     = TAKEUP_CAP * targetAdc;
     _spinMs        = 0;
     _lastPos     = pos;
     _speed       = 0;
@@ -34,7 +34,7 @@ void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos
 void BeltPull::setTarget(unsigned long now, float targetAdc, float pos, float takeUpMm, float takeUpCap) {
     _target        = targetAdc;
     _takenUp       = false;
-    _pullFrom      = pos;
+    _farthest      = pos;
     _takeUpMm      = takeUpMm;
     _takeUpCap     = takeUpCap;
     _spinMs        = 0;
@@ -94,7 +94,7 @@ int BeltPull::update(unsigned long now, float current, float pos) {
         if (pos - _releaseFrom >= RELEASE_MM || now - _phaseStart >= RELEASE_MS) {
             _phase        = Phase::Pull;
             _phaseStart   = now;
-            _pullFrom     = pos;
+            _farthest     = pos;
             _progressPos  = pos;
             _progressTime = now;
             _pwm          = std::min(PWM_MAX, 0.6f * _target / ADC_PER_PWM);  // a little under the stall PWM
@@ -106,9 +106,11 @@ int BeltPull::update(unsigned long now, float current, float pos) {
     }
 
     // Pull: integral control of the PWM on the current; never raised while the belt moves
-    if (!_takenUp && (_pullFrom - pos >= _takeUpMm || (_takeUpCap > 0 && current >= _takeUpCap && std::fabs(_speed) < STILL_MM_S))) {
+    _farthest = std::max(_farthest, pos);
+    if (!_takenUp && (_farthest - pos >= _takeUpMm || (_takeUpCap > 0 && current >= _takeUpCap && std::fabs(_speed) < STILL_MM_S))) {
         _takenUp = true;
     }
+    _progressPos = std::max(_progressPos, pos);  // a belt dragged out and coming back in is making progress too
     if (_progressPos - pos >= PROGRESS_MM) {
         _progressPos  = pos;
         _progressTime = now;

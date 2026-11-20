@@ -205,6 +205,45 @@ namespace {
         EXPECT_FLOAT_EQ(arm.intSlack, 0.0f);
     }
 
+    // 2026-11-20: TL was dragged out ~1.6 mm by the other belts, reeled itself back in 1.4 mm and stalled at
+    // 1583 ADC, but was still longer than where its pull began, so the take-up never counted
+    TEST(BeltPull, BeltDraggedOutAndReeledBackInCountsAsTakenUp) {
+        Arm arm;
+        arm.intSlack = 3;
+        BeltPull      p;
+        unsigned long t       = 1000;
+        bool          dragged = false, settled = false;
+        p.start(t, TARGET_ADC, arm.pos, arm.pos + 10);  // generous pay-out limit: this test is about the take-up
+        for (; t < 20000 && !p.failed() && !settled; t += 5) {
+            arm.step(p.update(t, arm.current, arm.pos), 0.005f);
+            if (!dragged && p.phase() == BeltPull::Phase::Pull) {  // the sled pulls 1.6 mm of the loose belt out
+                float d = std::min(1.6f, arm.intSlack);
+                arm.intSlack -= d;
+                arm.pos += d;
+                dragged = true;
+            }
+            settled = p.stableSince() && t - p.stableSince() >= 300;
+        }
+        ASSERT_TRUE(settled) << p.failure();
+        EXPECT_TRUE(arm.taut());
+    }
+
+    TEST(BeltPull, BeltTooTightToMoveCountsAsTakenUpAtTheCap) {
+        BeltPull p;
+        p.start(0, 400, 400, 400);
+        unsigned long t       = 0;
+        bool          settled = false;
+        float         pwm     = 0;
+        while (!p.failed() && !settled && t < 20000) {
+            t += 5;
+            // stalled throughout: the current follows the PWM (16 ADC/PWM) and the belt never moves
+            int cmd = p.update(t, 16 * pwm, 400.5f);
+            pwm     = cmd < 0 ? -cmd : 0;
+            settled = p.stableSince() && t - p.stableSince() >= 300;
+        }
+        EXPECT_TRUE(settled) << p.failure();
+    }
+
     TEST(BeltPull, SlackInsideTheArmIsWoundInWithoutSlammingTheBelt) {
         Arm arm;
         arm.intSlack = 6;

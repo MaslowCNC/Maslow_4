@@ -15,7 +15,8 @@
 //    not moving, so a moving belt is not reeled in ever faster and slammed tight;
 //  - take-up: a stalled motor draws the current its PWM sets whatever the belt is doing, so a current on
 //    target proves nothing until the motor has reeled the belt in and stopped against it. Until the belt
-//    has come in TAKEUP_MM since the release, the PWM keeps rising even with the current on target;
+//    has come in TAKEUP_MM from the farthest out it got (other belts can drag it out first), or stalled at
+//    TAKEUP_CAP times its target, the PWM keeps rising even with the current on target;
 //  - the belt is settled only after the take-up, with its current on target, once it has stopped moving.
 // Anything unexpected fails the pull with a reason instead of carrying on:
 //  the belt paid out more than PAYOUT_LIMIT_MM, it did not come back in within TAKEUP_TIMEOUT_MS, the
@@ -45,7 +46,9 @@ public:
     static constexpr float STILL_MM_S      = 0.5f;  // slower than this, the belt counts as still
     static constexpr float SPEED_ALPHA     = 0.3f;  // smoothing of the belt speed, per tick
     static constexpr float PAYOUT_LIMIT_MM = 1.5f;  // longer than the reference by this much: fail
-    static constexpr float TAKEUP_MM       = 0.1f;  // the pull must reel the belt in this far
+    static constexpr float TAKEUP_MM       = 0.1f;  // the pull must reel the belt in this far from the farthest it got
+    // ... or stall at this times its target current without moving (it is too tight to move: tight enough)
+    static constexpr float TAKEUP_CAP = 2.0f;
     // The take-up and settle timeouts count from the last PROGRESS_MM the belt came in, so a belt with
     // a lot of slack (after Extend) is reeled in as long as it keeps coming, up to PULL_LIMIT_MS
     static constexpr float         PROGRESS_MM       = 0.5f;
@@ -103,12 +106,12 @@ private:
     int           _command      = 0;
     float         _refPos       = 0;
     float         _releaseFrom  = 0;
-    float         _pullFrom     = 0;  // where the belt was when the pull began
+    float         _farthest      = 0;  // the longest the belt has been since the pull began (it can be dragged out)
     bool          _takenUp      = false;
     float         _takeUpMm      = TAKEUP_MM;
-    float         _takeUpCap     = 0;  // 0: no cap (the first take-up must move the belt)
+    float         _takeUpCap     = 0;
     bool          _holdWhenTight = false;
-    float         _progressPos  = 0;  // shortest length so far, in PROGRESS_MM steps
+    float         _progressPos   = 0;  // reference for PROGRESS_MM steps in; follows the belt out
     unsigned long _progressTime = 0;
     unsigned long _spinMs        = 0;  // time spent turning freely in this pull
     float         _lastPos      = 0;
