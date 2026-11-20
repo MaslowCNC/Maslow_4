@@ -1959,6 +1959,7 @@ namespace {
     constexpr float         BAL_STILL_MM       = 0.025f;  // a belt that moved less than this in one sample is still
     constexpr int           BAL_STILL_SAMPLES  = 4;       // all belts still for this many samples in a row: read them
     constexpr unsigned long BAL_SETTLE_MAX_MS  = 8000;    // read anyway (and say so) after this long
+    constexpr unsigned long BAL_STALE_MS       = 500;     // not called for this long: the run was interrupted, start it over
 }
 
 // One balanced measurement in progress. Allocated when it starts and freed when it is read (or calibration is reset),
@@ -1968,6 +1969,7 @@ struct BalancedMeasure {
     unsigned long phaseStart          = 0;
     unsigned long cycleStart          = 0;
     unsigned long sampleTime          = 0;
+    unsigned long lastCall            = 0;
     int           stillSamples        = 0;
     bool          pull[ARM_COUNT]     = {};
     int           pwm[ARM_COUNT]      = {};
@@ -2100,6 +2102,11 @@ void Calibration::planBalancedPull(BalancedMeasure& plan) {
 bool Calibration::take_measurement_balanced(float result[4]) {
     unsigned long now = millis();
 
+    // A run that stopped being called ($STOP, an error, a restart) is never resumed with its old plan
+    if (balanced && now - balanced->lastCall > BAL_STALE_MS) {
+        delete balanced;
+        balanced = nullptr;
+    }
     if (!balanced) {
         balanced = new (std::nothrow) BalancedMeasure();
         if (!balanced) {
@@ -2114,6 +2121,7 @@ bool Calibration::take_measurement_balanced(float result[4]) {
         balanced->cycleStart = balanced->phaseStart = now;
     }
     BalancedMeasure& b = *balanced;
+    b.lastCall         = now;
 
     // The belts that are not pulled (vertical: the top two) hold their position throughout
     for (int arm = 0; arm < ARM_COUNT; arm++) {
