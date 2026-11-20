@@ -1283,8 +1283,11 @@ void Calibration::calibration_loop() {
     }
 
     // Run orientation detection at the start of calibration (waypoint == 0)
-    // Continue calling detectOrientation() until it returns true (all phases complete)
-    if (waypoint == 0 && !detectOrientation()) {
+    // Continue calling detectOrientation() until it returns true (all phases complete).
+    // Not with the balanced measurement: the test drives the top belts out at 70 % PWM for 1.5 s, and on a
+    // horizontal machine, where the sled can't move, nearly all of that unwinds off the spools inside the arms
+    // (2026-11-20: TL then paid out 4 mm under load from the loose wraps). Maslow_vertical is used instead.
+    if (waypoint == 0 && measureTensionKg <= 0 && !detectOrientation()) {
         return;  // Exit early while detection is in progress
     }
 
