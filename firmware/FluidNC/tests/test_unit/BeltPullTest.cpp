@@ -244,6 +244,22 @@ namespace {
         EXPECT_TRUE(settled) << p.failure();
     }
 
+    // 2026-11-20: after a move had driven BR out at 800 PWM for 750 ms, BR spun at 160 PWM for 15 s winding
+    // in the slack and the pull failed. Winding must be quick, and must not yank the belt tight at speed.
+    TEST(BeltPull, LotsOfHiddenSlackIsWoundQuicklyAndGently) {
+        Arm arm;
+        arm.intSlack = 25;
+        BeltPull   p;
+        PullResult r = pull(p, arm, arm.pos);
+        ASSERT_TRUE(r.settled) << p.failure();
+        EXPECT_LT(r.time, 6000u);                     // at PWM_MAX it would take ~6 s just to wind
+        EXPECT_GT(r.maxPwm, int(BeltPull::PWM_MAX));  // it wound faster than PWM_MAX
+        EXPECT_LE(r.maxPwm, int(BeltPull::PWM_WIND_MAX));
+        EXPECT_LT(r.peakAdc, BeltPull::OVER_ADC);
+        EXPECT_LT(arm.tension, 25.0f);
+        EXPECT_FLOAT_EQ(arm.intSlack, 0.0f);
+    }
+
     TEST(BeltPull, SlackInsideTheArmIsWoundInWithoutSlammingTheBelt) {
         Arm arm;
         arm.intSlack = 6;

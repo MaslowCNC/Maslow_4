@@ -59,6 +59,12 @@ public:
     static constexpr float         SPIN_MIN_PWM      = 60;
     static constexpr float         SPIN_ADC_PER_PWM  = 3.2f;
     static constexpr unsigned long SPIN_LIMIT_MS     = 15000;
+    // Winding hidden slack: Find Anchors' moves drive the trailing belts out at 800 PWM for 750 ms, which can
+    // leave 20+ mm wound off a spool. At PWM_MAX that took up to 15 s, so while a belt that hasn't been taken
+    // up is spinning freely its PWM may rise faster, to PWM_WIND_MAX. The moment the motor loads up (the
+    // slack has run out) the PWM drops back to the start PWM, so the belt isn't yanked tight at speed.
+    static constexpr float         PWM_WIND_MAX      = 350;
+    static constexpr float         PWM_WIND_RISE     = 5;
     static constexpr unsigned long PULL_LIMIT_MS     = 60000;
     // A free-spinning motor at 100 PWM still draws a few hundred ADC, so this much PWM with almost no
     // current for 300 ms means the current sense is dead (the pull would otherwise ramp to PWM_MAX)
@@ -114,6 +120,7 @@ private:
     float         _progressPos   = 0;  // reference for PROGRESS_MM steps in; follows the belt out
     unsigned long _progressTime = 0;
     unsigned long _spinMs        = 0;  // time spent turning freely in this pull
+    bool          _winding       = false;  // spinning freely before the take-up: winding in hidden slack
     float         _lastPos      = 0;
     float         _speed        = 0;
     unsigned long _phaseStart   = 0;

@@ -21,6 +21,7 @@ void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos
     _takeUpMm      = TAKEUP_MM;
     _takeUpCap     = TAKEUP_CAP * targetAdc;
     _spinMs        = 0;
+    _winding       = false;
     _lastPos     = pos;
     _speed       = 0;
     _phaseStart  = now;
@@ -38,6 +39,7 @@ void BeltPull::setTarget(unsigned long now, float targetAdc, float pos, float ta
     _takeUpMm      = takeUpMm;
     _takeUpCap     = takeUpCap;
     _spinMs        = 0;
+    _winding       = false;
     _holdWhenTight = false;
     _stableSince   = 0;
     _progressTime  = now;
@@ -116,20 +118,29 @@ int BeltPull::update(unsigned long now, float current, float pos) {
         _progressTime = now;
     }
     // Turning freely while the encoder stands still: winding in slack inside the arm
-    if (_pwm >= SPIN_MIN_PWM && current < SPIN_ADC_PER_PWM * _pwm && current >= DEAD_ADC && std::fabs(_speed) < STILL_MM_S) {
+    bool spinning = _pwm >= SPIN_MIN_PWM && current < SPIN_ADC_PER_PWM * _pwm && current >= DEAD_ADC && std::fabs(_speed) < STILL_MM_S;
+    if (spinning) {
         _spinMs += (unsigned long)(dt * 1000);
         if (_spinMs > SPIN_LIMIT_MS) {
             return fail("belt did not come in");
         }
         _progressTime = now;
     }
+    if (spinning && !_takenUp) {
+        _winding = true;
+    } else if (_winding) {  // the hidden slack has run out (or the belt is coming in where the encoder sees it)
+        _winding = false;
+        _pwm     = std::min(_pwm, std::max(20.0f, 0.6f * _target / ADC_PER_PWM));
+    }
+    float cap    = _winding ? PWM_WIND_MAX : PWM_MAX;
+    float rise   = _winding ? PWM_WIND_RISE : PWM_RISE;
     bool  moving = std::fabs(_speed) > MOVING_MM_S;
     float delta  = GAIN * (_target - current);
     if (!_takenUp && (_takeUpCap <= 0 || current < _takeUpCap)) {
-        delta = std::max(delta, PWM_RISE);  // the belt hasn't come in yet: keep raising the PWM until it does
+        delta = std::max(delta, rise);  // the belt hasn't come in yet: keep raising the PWM until it does
     }
-    delta    = std::max(-PWM_FALL, std::min(delta, moving ? 0.0f : PWM_RISE));
-    _pwm     = std::max(0.0f, std::min(PWM_MAX, _pwm + delta));
+    delta    = std::max(-PWM_FALL, std::min(delta, moving ? 0.0f : rise));
+    _pwm     = std::max(0.0f, std::min(cap, _pwm + delta));
     _command = -int(_pwm + 0.5f);
 
     if (!_takenUp && now - _progressTime > TAKEUP_TIMEOUT_MS) {
