@@ -2,6 +2,8 @@
 #include <Arduino.h>
 #include "MaslowEnums.h"
 
+struct BalancedMeasure;  // Calibration.cpp: state of a balanced belt measurement
+
 class Calibration {
 public:
     // Constructor
@@ -74,6 +76,11 @@ public:
 
     //Variables used by retraction
     int32_t retractCurrentThreshold = 1300;
+
+    //How Find Anchors and Apply Tension measure the belts (Maslow_Measure_Tension, experimental). 0 pulls the belts
+    //tight one or two at a time and stops each when its current spikes. A tension in kg pulls every free belt at once
+    //with a force-balanced pull averaging that tension, and reads them while pulling (see take_measurement_balanced()).
+    float measureTensionKg        = 0;
     bool axisHomed[ARM_COUNT]    = { false, false, false, false };
 
     //Variables used by extension
@@ -109,6 +116,11 @@ private:
 
     //Variables used by take slack
     bool takeSlack = false;
+
+    //Balanced measurement (Maslow_Measure_Tension > 0). Its state lives on the heap only while a measurement runs.
+    bool take_measurement_balanced(float result[4]);
+    bool readBeltDistances(float result[4]);
+    void planBalancedPull(BalancedMeasure& plan);
 
     // Apply Tension from UNKNOWN with some belts restored at boot (recoverBeltsFunc): hold the
     // restored belts, pull the others tight one at a time, then check them against their saved

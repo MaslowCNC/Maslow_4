@@ -33,6 +33,7 @@ public:
     double   recomputePID();
     void     decompressBelt();
     void     driveOut(int speed);  // Drive motor outward at specified PWM speed (0-1023)
+    void     pullIn(int speed);    // Drive motor inward at specified PWM speed (0-1023); stalled, this is a set pull
     bool     comply();
     bool     retract();
     double   getLastRetractOffset() const;

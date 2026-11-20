@@ -388,6 +388,13 @@ void MotorUnit::driveOut(int speed) {
     _commandPWM = speed;
 }
 
+//Drives the motor inward at a specified PWM speed. Once the belt is tight the motor stalls, and the
+//stall current, and so the pull on the belt, is set by the PWM (docs/arm-behavior.md)
+void MotorUnit::pullIn(int speed) {
+    motor.backward(speed);
+    _commandPWM = -speed;
+}
+
 //Runs the motor at full speed out
 void MotorUnit::fullOut() {
     motor.fullOut();
