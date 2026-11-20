@@ -1956,7 +1956,9 @@ namespace {
     // A move can leave a belt far tighter than the pull (~4000 ADC was seen), and relaxing it to the pull
     // lengthens it by up to ~1 mm, so the first run may end this much longer than the waypoint started.
     // After that the reference is the first run's settled length.
-    constexpr float FIRST_RUN_EXTRA_MM = 1.0f;
+    // While some belts are still taking up slack the others can drag the sled a few mm (2026-11-20: ~2 mm),
+    // which doesn't matter for the measurement, so the first run is allowed this much more.
+    constexpr float FIRST_RUN_EXTRA_MM = 3.0f;
 }
 
 // The measurement at one waypoint (all its runs). Allocated when it starts and freed with the waypoint's

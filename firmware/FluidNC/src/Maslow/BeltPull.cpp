@@ -20,6 +20,7 @@ void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos
     _takenUp     = false;
     _takeUpMm      = TAKEUP_MM;
     _takeUpCap     = 0;
+    _spinMs        = 0;
     _lastPos     = pos;
     _speed       = 0;
     _phaseStart  = now;
@@ -36,6 +37,7 @@ void BeltPull::setTarget(unsigned long now, float targetAdc, float pos, float ta
     _pullFrom      = pos;
     _takeUpMm      = takeUpMm;
     _takeUpCap     = takeUpCap;
+    _spinMs        = 0;
     _holdWhenTight = false;
     _stableSince   = 0;
     _progressTime  = now;
@@ -109,6 +111,14 @@ int BeltPull::update(unsigned long now, float current, float pos) {
     }
     if (_progressPos - pos >= PROGRESS_MM) {
         _progressPos  = pos;
+        _progressTime = now;
+    }
+    // Turning freely while the encoder stands still: winding in slack inside the arm
+    if (_pwm >= SPIN_MIN_PWM && current < SPIN_ADC_PER_PWM * _pwm && current >= DEAD_ADC && std::fabs(_speed) < STILL_MM_S) {
+        _spinMs += (unsigned long)(dt * 1000);
+        if (_spinMs > SPIN_LIMIT_MS) {
+            return fail("belt did not come in");
+        }
         _progressTime = now;
     }
     bool  moving = std::fabs(_speed) > MOVING_MM_S;

@@ -50,6 +50,12 @@ public:
     // a lot of slack (after Extend) is reeled in as long as it keeps coming, up to PULL_LIMIT_MS
     static constexpr float         PROGRESS_MM       = 0.5f;
     static constexpr unsigned long TAKEUP_TIMEOUT_MS = 3000;
+    // A motor turning freely (low current for its PWM) is winding in slack the encoder can't see, which
+    // counts as progress too, for at most SPIN_LIMIT_MS of spinning per pull. A stalled motor here draws
+    // ~9-12 ADC per PWM (Maslow Mini, 2026-11-20); one winding slack inside an arm drew ~1.5 at 160 PWM.
+    static constexpr float         SPIN_MIN_PWM      = 60;
+    static constexpr float         SPIN_ADC_PER_PWM  = 3.2f;
+    static constexpr unsigned long SPIN_LIMIT_MS     = 15000;
     static constexpr unsigned long PULL_LIMIT_MS     = 60000;
     // A free-spinning motor at 100 PWM still draws a few hundred ADC, so this much PWM with almost no
     // current for 300 ms means the current sense is dead (the pull would otherwise ramp to PWM_MAX)
@@ -104,6 +110,7 @@ private:
     bool          _holdWhenTight = false;
     float         _progressPos  = 0;  // shortest length so far, in PROGRESS_MM steps
     unsigned long _progressTime = 0;
+    unsigned long _spinMs        = 0;  // time spent turning freely in this pull
     float         _lastPos      = 0;
     float         _speed        = 0;
     unsigned long _phaseStart   = 0;

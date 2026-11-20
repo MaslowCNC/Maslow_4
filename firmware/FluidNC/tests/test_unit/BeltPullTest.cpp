@@ -192,6 +192,19 @@ namespace {
         EXPECT_NEAR(arm.pos, start - 80 - arm.tension / Arm::K_BELT, 0.1f);
     }
 
+    // 2026-11-20: a top belt with slack inside its arm sat at 160 PWM drawing ~250 ADC (spinning, winding
+    // it in) with its encoder still, and the take-up timed out after 3 s
+    TEST(BeltPull, WindingHiddenSlackCountsAsProgress) {
+        Arm arm;
+        arm.intSlack     = 30;  // takes far longer than TAKEUP_TIMEOUT_MS to wind in
+        float      start = arm.pos;
+        BeltPull   p;
+        PullResult r = pull(p, arm, start, 30000);
+        ASSERT_TRUE(r.settled) << p.failure();
+        EXPECT_GT(r.time, BeltPull::TAKEUP_TIMEOUT_MS);
+        EXPECT_FLOAT_EQ(arm.intSlack, 0.0f);
+    }
+
     TEST(BeltPull, SlackInsideTheArmIsWoundInWithoutSlammingTheBelt) {
         Arm arm;
         arm.intSlack = 6;
