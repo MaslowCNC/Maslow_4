@@ -1651,7 +1651,11 @@ bool Calibration::computeXYfromLengths(double TL, double TR, float& x, float& y)
 bool Calibration::take_measurement(float result[4], int dir, int run, int current, int waypoint) {
     serviceCalibrationWatchdogs(false);
 
-    if (measureTensionKg > 0) {
+    // Balanced measurement: the first run at each point (thrown away) is the classic one. Moves leave belt loose
+    // on the spools inside the arms, and only a hard pull tightens those wraps again; a belt with loose wraps
+    // can't hold, and the balanced pull would wind the slack on loosely (2026-11-20: TL, BR and BL each paid out
+    // 4+ mm). The kept runs are balanced.
+    if (measureTensionKg > 0 && run > 0) {
         return take_measurement_balanced(result);
     }
 
@@ -2235,8 +2239,9 @@ bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
         howHardToPull = retractCurrentThreshold + 500;
     }
 
-    // The classic method throws away two runs and keeps four. Balanced runs each start from released belts, so they
-    // are independent: one is thrown away (it takes up any slack left by the move) and three are kept, and they must agree closely.
+    // The classic method throws away two runs and keeps four. With the balanced measurement the run thrown away is a
+    // classic one (it pulls hard, taking up slack the move left, wraps on the spools included), and the three kept runs
+    // are balanced: each starts from released belts, so they are independent and must agree closely.
     const bool  isBalanced = measureTensionKg > 0;
     const int   discard    = isBalanced ? 1 : 2;
     const int   keep       = isBalanced ? 3 : 4;  // at most 4: the rows of measurements
