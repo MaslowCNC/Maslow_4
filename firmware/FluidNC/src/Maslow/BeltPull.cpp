@@ -7,8 +7,9 @@
 #include <algorithm>
 #include <cmath>
 
-void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos) {
-    _phase       = Phase::Release;
+void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos, bool holdWhenTight) {
+    _holdWhenTight = holdWhenTight;
+    _phase         = Phase::Release;
     _failure     = "";
     _target      = targetAdc;
     _pwm         = 0;
@@ -17,6 +18,8 @@ void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos
     _releaseFrom = pos;
     _pullFrom    = pos;
     _takenUp     = false;
+    _takeUpMm      = TAKEUP_MM;
+    _takeUpCap     = 0;
     _lastPos     = pos;
     _speed       = 0;
     _phaseStart  = now;
@@ -25,6 +28,23 @@ void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos
     _deadSince   = 0;
     _weakSince   = 0;
     _overTicks   = 0;
+}
+
+void BeltPull::setTarget(unsigned long now, float targetAdc, float pos, float takeUpMm, float takeUpCap) {
+    _target        = targetAdc;
+    _takenUp       = false;
+    _pullFrom      = pos;
+    _takeUpMm      = takeUpMm;
+    _takeUpCap     = takeUpCap;
+    _holdWhenTight = false;
+    _stableSince   = 0;
+    _progressTime  = now;
+    _weakSince     = 0;
+    if (_phase == Phase::Hold) {
+        _phase      = Phase::Pull;
+        _phaseStart = now;
+        _command    = -int(_pwm + 0.5f);
+    }
 }
 
 int BeltPull::fail(const char* why) {
@@ -63,6 +83,11 @@ int BeltPull::update(unsigned long now, float current, float pos) {
         _overTicks = 0;
     }
 
+    if (_phase == Phase::Hold) {  // motor off, the gearbox holds the belt; only the pay-out check above runs
+        _command = 0;
+        return 0;
+    }
+
     if (_phase == Phase::Release) {
         if (pos - _releaseFrom >= RELEASE_MM || now - _phaseStart >= RELEASE_MS) {
             _phase        = Phase::Pull;
@@ -79,7 +104,7 @@ int BeltPull::update(unsigned long now, float current, float pos) {
     }
 
     // Pull: integral control of the PWM on the current; never raised while the belt moves
-    if (!_takenUp && _pullFrom - pos >= TAKEUP_MM) {
+    if (!_takenUp && (_pullFrom - pos >= _takeUpMm || (_takeUpCap > 0 && current >= _takeUpCap && std::fabs(_speed) < STILL_MM_S))) {
         _takenUp = true;
     }
     if (_progressPos - pos >= PROGRESS_MM) {
@@ -88,7 +113,7 @@ int BeltPull::update(unsigned long now, float current, float pos) {
     }
     bool  moving = std::fabs(_speed) > MOVING_MM_S;
     float delta  = GAIN * (_target - current);
-    if (!_takenUp) {
+    if (!_takenUp && (_takeUpCap <= 0 || current < _takeUpCap)) {
         delta = std::max(delta, PWM_RISE);  // the belt hasn't come in yet: keep raising the PWM until it does
     }
     delta    = std::max(-PWM_FALL, std::min(delta, moving ? 0.0f : PWM_RISE));
@@ -102,6 +127,11 @@ int BeltPull::update(unsigned long now, float current, float pos) {
     if (_takenUp && onTarget(current) && std::fabs(_speed) < STILL_MM_S) {
         if (_stableSince == 0) {
             _stableSince = now;
+        }
+        if (_holdWhenTight && now - _stableSince >= HOLD_STILL_MS) {
+            _phase   = Phase::Hold;
+            _command = 0;
+            return 0;
         }
     } else {
         _stableSince = 0;
@@ -132,4 +162,62 @@ int BeltPull::update(unsigned long now, float current, float pos) {
         return fail("did not settle");
     }
     return _command;
+}
+
+void BeltPullGroup::start(unsigned long now, const float target[N], const float pos[N], const float refPos[N]) {
+    _stage  = 1;
+    _failed = -1;
+    for (int i = 0; i < N; i++) {
+        _pull[i]  = target[i] > 0;
+        _final[i] = target[i];
+        if (_pull[i]) {
+            float takeUp = std::min(target[i], std::max(STAGE1_MIN_ADC, STAGE1_FRACTION * target[i]));
+            _belt[i].start(now, takeUp, pos[i], refPos[i], true);
+        }
+    }
+}
+
+bool BeltPullGroup::update(unsigned long now, const float current[N], const float pos[N], int command[N]) {
+    if (_failed >= 0 || _stage == 0) {
+        return false;
+    }
+    for (int i = 0; i < N; i++) {
+        if (!_pull[i]) {
+            continue;
+        }
+        command[i] = _belt[i].update(now, current[i], pos[i]);
+        if (_belt[i].failed()) {
+            _failed = i;
+            for (int j = 0; j < N; j++) {
+                if (_pull[j]) {
+                    command[j] = 0;
+                }
+            }
+            return false;
+        }
+    }
+    if (_stage == 1) {
+        for (int i = 0; i < N; i++) {
+            if (_pull[i] && _belt[i].phase() != BeltPull::Phase::Hold) {
+                return false;
+            }
+        }
+        for (int i = 0; i < N; i++) {  // every belt is tight and holding: pull them all to their targets together
+            if (_pull[i]) {
+                _belt[i].setTarget(now, _final[i], pos[i], STAGE2_TAKEUP_MM, STAGE2_CAP * _final[i]);
+                command[i] = _belt[i].command();
+            }
+        }
+        _stage = 2;
+        return false;
+    }
+    for (int i = 0; i < N; i++) {
+        if (_pull[i]) {
+            unsigned long since = _belt[i].stableSince();
+            if (since == 0 || now - since < STILL_MS) {
+                return false;
+            }
+        }
+    }
+    return true;
 }

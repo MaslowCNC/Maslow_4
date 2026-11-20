@@ -272,4 +272,122 @@ namespace {
         EXPECT_LT(out, 1.6f);  // at most this much belt, outside or inside the arm
     }
 
+    // ---- BeltPullGroup: the four belts of a measurement
+
+    struct GroupRun {
+        bool          done                 = false;
+        unsigned long time                 = 0;
+        float         maxTakeUpTarget      = 0;  // highest target any tight belt had while another was still taking up
+        unsigned long heldWhileOthersSlack = 0;  // ms belt 0 spent stopped (Hold) while belt 2 was still taking up
+    };
+
+    GroupRun runGroup(BeltPullGroup& g, Arm (&arm)[4], const float (&target)[4], int (&cmd)[4]) {
+        GroupRun      r;
+        float         pos[4], ref[4], cur[4];
+        unsigned long t = 1000;
+        for (int i = 0; i < 4; i++) {
+            pos[i] = ref[i] = arm[i].pos;
+        }
+        g.start(t, target, pos, ref);
+        for (; t < 40000 && !r.done && !g.failed(); t += 5) {
+            for (int i = 0; i < 4; i++) {
+                cur[i] = arm[i].current;
+                pos[i] = arm[i].pos;
+            }
+            r.done = g.update(t, cur, pos, cmd);
+            for (int i = 0; i < 4; i++) {
+                if (g.pulled(i)) {
+                    arm[i].step(cmd[i], 0.005f);
+                }
+            }
+            if (g.stage() == 1) {
+                for (int i = 0; i < 4; i++) {
+                    if (g.pulled(i) && i != 2) {
+                        r.maxTakeUpTarget = std::max(r.maxTakeUpTarget, g.belt(i).target());
+                    }
+                }
+                if (g.belt(0).phase() == BeltPull::Phase::Hold && g.belt(2).phase() != BeltPull::Phase::Hold) {
+                    r.heldWhileOthersSlack += 5;
+                }
+            }
+        }
+        r.time = t - 1000;
+        return r;
+    }
+
+    TEST(BeltPullGroup, TightBeltsWaitAtTheTakeUpCurrentUntilEveryBeltIsTight) {
+        Arm arm[4];
+        arm[0].tension          = 12;
+        arm[1].tension          = 12;
+        arm[2].intSlack         = 6;  // what Find Anchors' orientation check left in the top arms on 2026-11-20
+        arm[3].tension          = 12;
+        const float   target[4] = { 800, 800, 800, 800 };
+        int           cmd[4]    = {};
+        BeltPullGroup g;
+        GroupRun      r = runGroup(g, arm, target, cmd);
+        ASSERT_TRUE(r.done) << "belt " << g.failedBelt() << ": " << g.failure();
+        EXPECT_LE(r.maxTakeUpTarget, BeltPullGroup::STAGE1_FRACTION * 800 + 1);  // never pulled hard while a belt was slack
+        EXPECT_GT(r.heldWhileOthersSlack, 300u);                                 // it stopped and waited instead
+        for (int i = 0; i < 4; i++) {
+            EXPECT_TRUE(arm[i].taut()) << i;
+            EXPECT_NEAR(arm[i].current, 800, 80) << i;  // read while pulling at the target
+        }
+        EXPECT_LT(r.time, 10000u);
+    }
+
+    TEST(BeltPullGroup, FourTightBeltsEndAtTheSameTension) {
+        Arm         arm[4];
+        const float start[4] = { 4, 12, 20, 28 };
+        for (int i = 0; i < 4; i++) {
+            arm[i].tension = start[i];
+        }
+        const float   target[4] = { 800, 800, 800, 800 };
+        int           cmd[4]    = {};
+        BeltPullGroup g;
+        GroupRun      r = runGroup(g, arm, target, cmd);
+        ASSERT_TRUE(r.done) << "belt " << g.failedBelt() << ": " << g.failure();
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < 4; i++) {
+            lo = std::min(lo, arm[i].tension);
+            hi = std::max(hi, arm[i].tension);
+        }
+        EXPECT_LT(hi - lo, 3.0f) << lo << " to " << hi << " kg";
+        EXPECT_LT(r.time, 5000u);
+    }
+
+    TEST(BeltPullGroup, OneFailedBeltStopsThemAll) {
+        Arm arm[4];
+        for (auto& a : arm) {
+            a.tension = 10;
+        }
+        arm[1].deadSense        = true;
+        const float   target[4] = { 800, 800, 800, 800 };
+        int           cmd[4]    = {};
+        BeltPullGroup g;
+        GroupRun      r = runGroup(g, arm, target, cmd);
+        EXPECT_FALSE(r.done);
+        ASSERT_TRUE(g.failed());
+        EXPECT_EQ(g.failedBelt(), 1);
+        EXPECT_EQ(std::string(g.failure()), "no motor current");
+        for (int i = 0; i < 4; i++) {
+            EXPECT_EQ(cmd[i], 0) << i;
+        }
+    }
+
+    TEST(BeltPullGroup, BeltsThatAreNotPulledAreLeftAlone) {
+        Arm arm[4];
+        for (auto& a : arm) {
+            a.tension = 10;
+        }
+        const float   target[4] = { 0, 0, 800, 800 };  // vertical: the top belts hold their position
+        int           cmd[4]    = { 99, 99, 0, 0 };
+        BeltPullGroup g;
+        GroupRun      r = runGroup(g, arm, target, cmd);
+        ASSERT_TRUE(r.done) << g.failure();
+        EXPECT_EQ(cmd[0], 99);
+        EXPECT_EQ(cmd[1], 99);
+        EXPECT_FALSE(g.pulled(0));
+        EXPECT_TRUE(g.pulled(3));
+    }
+
 }  // namespace

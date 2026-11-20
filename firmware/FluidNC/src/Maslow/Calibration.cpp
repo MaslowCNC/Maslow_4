@@ -1952,7 +1952,6 @@ namespace {
         return PULL_TABLE_ADC[PULL_TABLE_SIZE - 1];
     }
 
-    constexpr unsigned long BAL_STILL_MS = 300;  // every pulled belt on target and still this long: read them
     constexpr unsigned long BAL_STALE_MS = 500;  // not called for this long: the measurement was interrupted
     // A move can leave a belt far tighter than the pull (~4000 ADC was seen), and relaxing it to the pull
     // lengthens it by up to ~1 mm, so the first run may end this much longer than the waypoint started.
@@ -1971,7 +1970,7 @@ struct BalancedMeasure {
     bool          pull[ARM_COUNT]   = {};
     float         kg[ARM_COUNT]     = {};
     float         target[ARM_COUNT] = {};  // motor current, ADC
-    BeltPull      belt[ARM_COUNT];
+    BeltPullGroup group;                   // take-up, then all belts to their targets together
 };
 static BalancedMeasure* balanced        = nullptr;
 static const char*      balancedFailure = nullptr;  // set when a run fails: the caller stops the measurement
@@ -2087,9 +2086,10 @@ void Calibration::planBalancedPull(BalancedMeasure& plan) {
  * holds the four XY-plane distances; false while it is working, or when it failed (balancedFailure is set).
  *
  * Every belt that is pulled (horizontal: all four; vertical: the bottom two, while the top two hold their
- * position) is driven by a BeltPull: a short release, then a pull with the motor current held at the
- * force-balanced target from planBalancedPull(). The four encoders are read, while still pulling, once
- * every pulled belt has been reeled in, is on its target current and has stopped moving for BAL_STILL_MS.
+ * position) is driven by a BeltPullGroup: each belt is released, reeled in to a low current and stopped,
+ * and once all of them are tight they are pulled together to the force-balanced targets from
+ * planBalancedPull(). The four encoders are read, while still pulling, once every pulled belt has come in,
+ * is on its target current and has stopped moving for BeltPullGroup::STILL_MS.
  * Any belt that pays out more than BeltPull::PAYOUT_LIMIT_MM over the waypoint's starting length, does not
  * come in, has no current reading, or does not settle fails the run, and the measurement stops.
  */
@@ -2114,53 +2114,59 @@ bool Calibration::take_measurement_balanced(float result[4]) {
     BalancedMeasure& b = *balanced;
     b.lastCall         = now;
 
+    float current[ARM_COUNT], pos[ARM_COUNT];
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        current[arm] = Maslow.axis[arm].getMotorCurrent();
+        pos[arm]     = Maslow.axis[arm].getPosition();
+    }
+
     if (!b.running) {
         planBalancedPull(b);
+        float target[ARM_COUNT], ref[ARM_COUNT];
         for (int arm = 0; arm < ARM_COUNT; arm++) {
-            if (b.pull[arm]) {
-                float ref = b.refPos[arm] + (b.settledOnce ? 0 : FIRST_RUN_EXTRA_MM);
-                b.belt[arm].start(now, b.target[arm], Maslow.axis[arm].getPosition(), ref);
-            }
+            target[arm] = b.pull[arm] ? b.target[arm] : 0;
+            ref[arm]    = b.refPos[arm] + (b.settledOnce ? 0 : FIRST_RUN_EXTRA_MM);
         }
+        b.group.start(now, target, pos, ref);
         b.running  = true;
         b.runStart = now;
     }
 
-    bool allStill = true;
+    int  cmd[ARM_COUNT] = { 0, 0, 0, 0 };
+    bool done           = b.group.update(now, current, pos, cmd);
     for (int arm = 0; arm < ARM_COUNT; arm++) {
-        MotorUnit& axis = Maslow.axis[arm];
         if (!b.pull[arm]) {
-            axis.recomputePID();  // vertical: the top belts hold their position
-            continue;
-        }
-        int cmd = b.belt[arm].update(now, axis.getMotorCurrent(), axis.getPosition());
-        if (b.belt[arm].failed()) {
-            for (int a = 0; a < ARM_COUNT; a++) {
-                if (b.pull[a]) {
-                    Maslow.axis[a].stop();
-                }
-            }
-            static const char* const ARM_NAMES[ARM_COUNT] = { "TL", "TR", "BL", "BR" };
-            log_error("Balanced measure failed on " << ARM_NAMES[arm] << ": " << b.belt[arm].failure() << " (length " << axis.getPosition()
-                                                    << ", started at " << b.refPos[arm] << ", current " << axis.getMotorCurrent()
-                                                    << ", target " << b.target[arm] << ", pwm " << b.belt[arm].pwm() << ")");
-            balancedFailure = b.belt[arm].failure();
-            b.running       = false;
-            return false;
-        }
-        if (cmd > 0) {
-            axis.driveOut(cmd);
-        } else if (cmd < 0) {
-            axis.pullIn(-cmd);
-        } else {
-            axis.stop();
-        }
-        unsigned long since = b.belt[arm].stableSince();
-        if (since == 0 || now - since < BAL_STILL_MS) {
-            allStill = false;
+            Maslow.axis[arm].recomputePID();  // vertical: the top belts hold their position
         }
     }
-    if (!allStill) {
+    if (b.group.failed()) {
+        for (int arm = 0; arm < ARM_COUNT; arm++) {
+            if (b.pull[arm]) {
+                Maslow.axis[arm].stop();
+            }
+        }
+        static const char* const ARM_NAMES[ARM_COUNT] = { "TL", "TR", "BL", "BR" };
+        int                      arm                  = b.group.failedBelt();
+        log_error("Balanced measure failed on " << ARM_NAMES[arm] << ": " << b.group.failure() << " (stage " << b.group.stage() << ", length "
+                                                << pos[arm] << ", started at " << b.refPos[arm] << ", current " << current[arm]
+                                                << ", target " << b.group.belt(arm).target() << ", pwm " << b.group.belt(arm).pwm() << ")");
+        balancedFailure = b.group.failure();
+        b.running       = false;
+        return false;
+    }
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        if (!b.pull[arm]) {
+            continue;
+        }
+        if (cmd[arm] > 0) {
+            Maslow.axis[arm].driveOut(cmd[arm]);
+        } else if (cmd[arm] < 0) {
+            Maslow.axis[arm].pullIn(-cmd[arm]);
+        } else {
+            Maslow.axis[arm].stop();
+        }
+    }
+    if (!done) {
         return false;
     }
 
@@ -2168,10 +2174,8 @@ bool Calibration::take_measurement_balanced(float result[4]) {
     if (!readBeltDistances(result)) {
         return false;
     }
-    int current[ARM_COUNT];
     for (int arm = 0; arm < ARM_COUNT; arm++) {
-        current[arm]  = lround(Maslow.axis[arm].getMotorCurrent());
-        b.refPos[arm] = Maslow.axis[arm].getPosition();  // later runs may not walk the belt out from here
+        b.refPos[arm] = pos[arm];  // later runs may not walk the belt out from here
         if (b.pull[arm]) {
             Maslow.axis[arm].stop();
         }
@@ -2182,9 +2186,10 @@ bool Calibration::take_measurement_balanced(float result[4]) {
     log_info("Balanced measure: TL " << result[0] << " TR " << result[1] << " BL " << result[2] << " BR " << result[3] << " kg " << b.kg[0]
                                      << "," << b.kg[1] << "," << b.kg[2] << "," << b.kg[3] << " target " << lround(b.target[0]) << ","
                                      << lround(b.target[1]) << "," << lround(b.target[2]) << "," << lround(b.target[3]) << " adc "
-                                     << current[0] << "," << current[1] << "," << current[2] << "," << current[3] << " pwm "
-                                     << lround(b.belt[0].pwm()) << "," << lround(b.belt[1].pwm()) << "," << lround(b.belt[2].pwm()) << ","
-                                     << lround(b.belt[3].pwm()) << " took " << (now - b.runStart) << "ms");
+                                     << lround(current[0]) << "," << lround(current[1]) << "," << lround(current[2]) << ","
+                                     << lround(current[3]) << " pwm " << lround(b.group.belt(0).pwm()) << ","
+                                     << lround(b.group.belt(1).pwm()) << "," << lround(b.group.belt(2).pwm()) << ","
+                                     << lround(b.group.belt(3).pwm()) << " took " << (now - b.runStart) << "ms");
     return true;
 }
 

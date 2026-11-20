@@ -60,11 +60,19 @@ public:
     static constexpr float         OVER_ADC          = 3500;
     static constexpr int           OVER_TICKS        = 3;
     static constexpr unsigned long SETTLE_TIMEOUT_MS = 8000;
+    static constexpr unsigned long HOLD_STILL_MS     = 100;  // holdWhenTight: settled this long, then stop and hold
 
-    enum class Phase { Idle, Release, Pull, Failed };
+    enum class Phase { Idle, Release, Pull, Hold, Failed };
 
-    // refPos: the belt's length before the measurement started; it may never get PAYOUT_LIMIT_MM longer
-    void start(unsigned long now, float targetAdc, float pos, float refPos);
+    // refPos: the belt's length before the measurement started; it may never get PAYOUT_LIMIT_MM longer.
+    // holdWhenTight: once settled, stop the motor (the gearbox holds the belt) and wait in Hold for setTarget().
+    void start(unsigned long now, float targetAdc, float pos, float refPos, bool holdWhenTight = false);
+
+    // New target current; a belt in Hold starts pulling again from where it stopped. A raised target only
+    // counts once the belt has come in takeUpMm more (a stopped gearbox needs ~3 kg more than the load
+    // before it moves, so a current on target alone doesn't mean the tension rose), or once its current
+    // reaches takeUpCap without it moving (the other belts are holding it that tight).
+    void setTarget(unsigned long now, float targetAdc, float pos, float takeUpMm, float takeUpCap);
 
     // Call every loop; acts once per TICK_MS. Returns the motor command: > 0 out, < 0 in, 0 off.
     int update(unsigned long now, float current, float pos);
@@ -72,7 +80,7 @@ public:
     Phase       phase() const { return _phase; }
     bool        failed() const { return _phase == Phase::Failed; }
     const char* failure() const { return _failure; }
-    // Taken up, on target and still since this time (0 = not now)
+    // Taken up, on target and still since this time (0 = not now; kept while in Hold)
     unsigned long stableSince() const { return _stableSince; }
     float         target() const { return _target; }
     float         pwm() const { return _pwm; }
@@ -91,6 +99,9 @@ private:
     float         _releaseFrom  = 0;
     float         _pullFrom     = 0;  // where the belt was when the pull began
     bool          _takenUp      = false;
+    float         _takeUpMm      = TAKEUP_MM;
+    float         _takeUpCap     = 0;  // 0: no cap (the first take-up must move the belt)
+    bool          _holdWhenTight = false;
     float         _progressPos  = 0;  // shortest length so far, in PROGRESS_MM steps
     unsigned long _progressTime = 0;
     float         _lastPos      = 0;
@@ -101,4 +112,42 @@ private:
     unsigned long _deadSince    = 0;
     unsigned long _weakSince    = 0;
     int           _overTicks    = 0;
+};
+
+// The belts of one measurement pulled together without dragging the sled. Pulling every belt to its
+// force-balanced target at once only stays balanced if every belt is already tight: on the Maslow Mini
+// (2026-11-20) the bottom belts got tight first and dragged the sled ~2 mm while the top belts were still
+// winding in slack from the start of Find Anchors. So:
+//  1. take-up: each belt is reeled in to a low current (STAGE1_FRACTION of its target) and then stopped;
+//     the stopped gearbox holds it, so it can't drag the sled while the others finish;
+//  2. ramp: once every belt is tight and holding, all of them are pulled to their targets together.
+// Done when every pulled belt has been on its target and still for STILL_MS.
+class BeltPullGroup {
+public:
+    static constexpr int           N                = 4;
+    static constexpr float         STAGE1_FRACTION  = 0.4f;
+    static constexpr float         STAGE1_MIN_ADC   = 300;
+    static constexpr unsigned long STILL_MS         = 300;
+    static constexpr float         STAGE2_TAKEUP_MM = 0.05f;  // each belt must come in this much as the targets rise
+    static constexpr float         STAGE2_CAP       = 1.4f;   // ... or reach this times its target current without moving
+
+    // target[i] <= 0: belt i is not pulled (the caller holds it); refPos as for BeltPull::start
+    void start(unsigned long now, const float target[N], const float pos[N], const float refPos[N]);
+
+    // Fills command[i] for the pulled belts (> 0 out, < 0 in, 0 off). True once the measurement can be read.
+    bool update(unsigned long now, const float current[N], const float pos[N], int command[N]);
+
+    bool            failed() const { return _failed >= 0; }
+    int             failedBelt() const { return _failed; }
+    const char*     failure() const { return _failed >= 0 ? _belt[_failed].failure() : ""; }
+    int             stage() const { return _stage; }
+    bool            pulled(int i) const { return _pull[i]; }
+    const BeltPull& belt(int i) const { return _belt[i]; }
+
+private:
+    BeltPull _belt[N];
+    bool     _pull[N]  = {};
+    float    _final[N] = {};
+    int      _stage    = 0;  // 1 take-up, 2 ramp
+    int      _failed   = -1;
 };
