@@ -2501,30 +2501,45 @@ bool Calibration::move_with_slack(double fromX, double fromY, double toX, double
         Maslow.setTargets(fromX, fromY, 0);
     }
 
-    //Decompress belts for 500ms...this happens by returning right away before running any of the rest of the code
-    if (millis() - moveBeginTimer < 750 && withSlack) {
+    // Decompressing drives the trailing belts out at 800 PWM for 750 ms. A belt that goes slack meanwhile
+    // keeps unwinding off its spool inside the arm, where the encoder can't see it (2026-11-20: ~54 mm on BR
+    // after three such moves). The balanced measurement winds that back at low tension, leaving loose wraps
+    // that let the belt pay out under load, so with it the decompress is short and gentle: 300 PWM for
+    // 150 ms relaxes a belt at measuring tension (~0.3 mm) but can unwind at most ~1.6 mm of a slack one.
+    const bool          gentle         = measureTensionKg > 0;
+    const unsigned long decompressMs   = gentle ? 150 : 750;
+    auto                decompressBelt = [gentle](MotorUnit& axis) {
+        if (gentle) {
+            axis.driveOut(300);
+        } else {
+            axis.decompressBelt();
+        }
+    };
+
+    //Decompress belts...this happens by returning right away before running any of the rest of the code
+    if (millis() - moveBeginTimer < decompressMs && withSlack) {
         if (orientation == VERTICAL) {
             Maslow.axis[_TL].recomputePID();
             Maslow.axis[_TR].recomputePID();
-            Maslow.axis[_BL].decompressBelt();
-            Maslow.axis[_BR].decompressBelt();
+            decompressBelt(Maslow.axis[_BL]);
+            decompressBelt(Maslow.axis[_BR]);
         } else {
             switch (direction) {
                 case UP:
-                    Maslow.axis[_BL].decompressBelt();
-                    Maslow.axis[_BR].decompressBelt();
+                    decompressBelt(Maslow.axis[_BL]);
+                    decompressBelt(Maslow.axis[_BR]);
                     break;
                 case DOWN:
-                    Maslow.axis[_TL].decompressBelt();
-                    Maslow.axis[_TR].decompressBelt();
+                    decompressBelt(Maslow.axis[_TL]);
+                    decompressBelt(Maslow.axis[_TR]);
                     break;
                 case LEFT:
-                    Maslow.axis[_TR].decompressBelt();
-                    Maslow.axis[_BR].decompressBelt();
+                    decompressBelt(Maslow.axis[_TR]);
+                    decompressBelt(Maslow.axis[_BR]);
                     break;
                 case RIGHT:
-                    Maslow.axis[_TL].decompressBelt();
-                    Maslow.axis[_BL].decompressBelt();
+                    decompressBelt(Maslow.axis[_TL]);
+                    decompressBelt(Maslow.axis[_BL]);
                     break;
             }
         }
@@ -2534,7 +2549,7 @@ bool Calibration::move_with_slack(double fromX, double fromY, double toX, double
 
     //Stop for 50ms
     //we need to stop motors after decompression was finished once
-    else if (millis() - moveBeginTimer < 800) {
+    else if (millis() - moveBeginTimer < decompressMs + 50) {
         Maslow.stopMotors();
         return false;
     }

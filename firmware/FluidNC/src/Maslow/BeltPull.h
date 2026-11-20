@@ -65,6 +65,10 @@ public:
     // slack has run out) the PWM drops back to the start PWM, so the belt isn't yanked tight at speed.
     static constexpr float         PWM_WIND_MAX      = 350;
     static constexpr float         PWM_WIND_RISE     = 5;
+    // Winding is limited by an estimate of the belt wound onto the spool (free speed ~46 mm/s at full PWM,
+    // nothing below ~75 PWM: docs/arm-behavior.md), not just by time: on 2026-11-20 BR spun for 10 s at up to
+    // 350 PWM with ~54 mm loose on its spool. More than this much hidden slack fails the pull.
+    static constexpr float         WIND_LIMIT_MM     = 40;
     static constexpr unsigned long PULL_LIMIT_MS     = 60000;
     // A free-spinning motor at 100 PWM still draws a few hundred ADC, so this much PWM with almost no
     // current for 300 ms means the current sense is dead (the pull would otherwise ramp to PWM_MAX)
@@ -121,6 +125,7 @@ private:
     unsigned long _progressTime = 0;
     unsigned long _spinMs        = 0;  // time spent turning freely in this pull
     bool          _winding       = false;  // spinning freely before the take-up: winding in hidden slack
+    float         _woundMm       = 0;      // estimate of the hidden slack wound in by this pull
     float         _lastPos      = 0;
     float         _speed        = 0;
     unsigned long _phaseStart   = 0;

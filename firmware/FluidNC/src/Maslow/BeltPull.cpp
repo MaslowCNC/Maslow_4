@@ -22,6 +22,7 @@ void BeltPull::start(unsigned long now, float targetAdc, float pos, float refPos
     _takeUpCap     = TAKEUP_CAP * targetAdc;
     _spinMs        = 0;
     _winding       = false;
+    _woundMm       = 0;
     _lastPos     = pos;
     _speed       = 0;
     _phaseStart  = now;
@@ -40,6 +41,7 @@ void BeltPull::setTarget(unsigned long now, float targetAdc, float pos, float ta
     _takeUpCap     = takeUpCap;
     _spinMs        = 0;
     _winding       = false;
+    _woundMm       = 0;
     _holdWhenTight = false;
     _stableSince   = 0;
     _progressTime  = now;
@@ -121,6 +123,10 @@ int BeltPull::update(unsigned long now, float current, float pos) {
     bool spinning = _pwm >= SPIN_MIN_PWM && current < SPIN_ADC_PER_PWM * _pwm && current >= DEAD_ADC && std::fabs(_speed) < STILL_MM_S;
     if (spinning) {
         _spinMs += (unsigned long)(dt * 1000);
+        _woundMm += 46.0f * std::max(0.0f, _pwm - 75) / (1023 - 75) * dt;
+        if (_woundMm > WIND_LIMIT_MM) {
+            return fail("too much slack inside the arm");
+        }
         if (_spinMs > SPIN_LIMIT_MS) {
             return fail("belt did not come in");
         }

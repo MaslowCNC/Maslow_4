@@ -260,6 +260,17 @@ namespace {
         EXPECT_FLOAT_EQ(arm.intSlack, 0.0f);
     }
 
+    TEST(BeltPull, FarTooMuchHiddenSlackFails) {
+        Arm arm;
+        arm.intSlack = 150;  // more than any bounded move should leave
+        BeltPull   p;
+        PullResult r = pull(p, arm, arm.pos, 30000);
+        EXPECT_FALSE(r.settled);
+        ASSERT_TRUE(p.failed());
+        EXPECT_EQ(std::string(p.failure()), "too much slack inside the arm");
+        EXPECT_GT(arm.intSlack, 80.0f);  // it stopped long before winding it all in
+    }
+
     TEST(BeltPull, SlackInsideTheArmIsWoundInWithoutSlammingTheBelt) {
         Arm arm;
         arm.intSlack = 6;
