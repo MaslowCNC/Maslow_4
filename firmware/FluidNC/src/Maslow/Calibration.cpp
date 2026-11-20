@@ -1,6 +1,7 @@
 #include "Calibration.h"
 #include "Maslow.h"
 #include "BoardId.h"
+#include "BeltPull.h"
 #include "../Kinematics/MaslowKinematics.h"
 #include "../Serial.h"
 #include "../Settings.h"
@@ -1932,53 +1933,48 @@ bool Calibration::take_measurement(float result[4], int dir, int run, int curren
 }
 
 namespace {
-    // Belt force at stall for a given inward PWM, from the bench data in docs/arm-behavior.md (force vs
-    // current, and about 16 ADC of stall current per PWM count). Approached from below, as here.
-    constexpr float PULL_TABLE_KG[]  = { 0.0f, 12.0f, 16.4f, 20.3f, 25.9f };
-    constexpr int   PULL_TABLE_PWM[] = { 16, 63, 101, 127, 145 };
+    // Motor current for a belt tension, approached from below: the force-current table in
+    // docs/arm-behavior.md (bench, reeling in to a stop against a load)
+    constexpr float PULL_TABLE_KG[]  = { 0.0f, 12.0f, 15.0f, 16.4f, 20.3f, 25.9f };
+    constexpr float PULL_TABLE_ADC[] = { 260, 1000, 1200, 1600, 2000, 2400 };
     constexpr int   PULL_TABLE_SIZE  = sizeof(PULL_TABLE_KG) / sizeof(PULL_TABLE_KG[0]);
 
-    int pwmForTensionKg(float kg) {
+    float adcForTensionKg(float kg) {
         if (kg <= PULL_TABLE_KG[0]) {
-            return PULL_TABLE_PWM[0];
+            return PULL_TABLE_ADC[0];
         }
         for (int i = 1; i < PULL_TABLE_SIZE; i++) {
             if (kg <= PULL_TABLE_KG[i]) {
                 float f = (kg - PULL_TABLE_KG[i - 1]) / (PULL_TABLE_KG[i] - PULL_TABLE_KG[i - 1]);
-                return lroundf(PULL_TABLE_PWM[i - 1] + f * (PULL_TABLE_PWM[i] - PULL_TABLE_PWM[i - 1]));
+                return PULL_TABLE_ADC[i - 1] + f * (PULL_TABLE_ADC[i] - PULL_TABLE_ADC[i - 1]);
             }
         }
-        return PULL_TABLE_PWM[PULL_TABLE_SIZE - 1];
+        return PULL_TABLE_ADC[PULL_TABLE_SIZE - 1];
     }
 
-    constexpr unsigned long BAL_RELEASE_MAX_MS = 200;   // longest a belt is paid out before pulling
-    constexpr float         BAL_RELEASE_MM     = 0.5f;  // pay out this far, which drops the tension well below the target
-    constexpr int           BAL_RELEASE_PWM    = 300;
-    constexpr unsigned long BAL_RAMP_MS        = 300;  // pull rises from 40 % to 100 % over this time
-    constexpr unsigned long BAL_SAMPLE_MS      = 50;
-    constexpr float         BAL_STILL_MM       = 0.025f;  // a belt that moved less than this in one sample is still
-    constexpr int           BAL_STILL_SAMPLES  = 4;       // all belts still for this many samples in a row: read them
-    constexpr unsigned long BAL_SETTLE_MAX_MS  = 8000;    // read anyway (and say so) after this long
-    constexpr unsigned long BAL_STALE_MS       = 500;     // not called for this long: the run was interrupted, start it over
+    constexpr unsigned long BAL_STILL_MS = 300;  // every pulled belt on target and still this long: read them
+    constexpr unsigned long BAL_STALE_MS = 500;  // not called for this long: the measurement was interrupted
+    // A move can leave a belt far tighter than the pull (~4000 ADC was seen), and relaxing it to the pull
+    // lengthens it by up to ~1 mm, so the first run may end this much longer than the waypoint started.
+    // After that the reference is the first run's settled length.
+    constexpr float FIRST_RUN_EXTRA_MM = 1.0f;
 }
 
-// One balanced measurement in progress. Allocated when it starts and freed when it is read (or calibration is reset),
-// so it costs no memory the rest of the time.
+// The measurement at one waypoint (all its runs). Allocated when it starts and freed with the waypoint's
+// measurements, so it costs no memory the rest of the time.
 struct BalancedMeasure {
-    int           phase               = 1;  // 1 release, 2 pull, 3 settle
-    unsigned long phaseStart          = 0;
-    unsigned long cycleStart          = 0;
-    unsigned long sampleTime          = 0;
-    unsigned long lastCall            = 0;
-    int           stillSamples        = 0;
-    bool          pull[ARM_COUNT]     = {};
-    int           pwm[ARM_COUNT]      = {};
-    float         kg[ARM_COUNT]       = {};
-    float         startPos[ARM_COUNT] = {};
-    float         lastPos[ARM_COUNT]  = {};
-    bool          released[ARM_COUNT] = {};
+    float         refPos[ARM_COUNT] = {};  // belt lengths when the waypoint's measurement began, then after its first run
+    bool          settledOnce       = false;
+    unsigned long lastCall          = 0;
+    bool          running           = false;  // a run (release, pull, read) is in progress
+    unsigned long runStart          = 0;
+    bool          pull[ARM_COUNT]   = {};
+    float         kg[ARM_COUNT]     = {};
+    float         target[ARM_COUNT] = {};  // motor current, ADC
+    BeltPull      belt[ARM_COUNT];
 };
-static BalancedMeasure* balanced = nullptr;
+static BalancedMeasure* balanced        = nullptr;
+static const char*      balancedFailure = nullptr;  // set when a run fails: the caller stops the measurement
 
 // Reads the four encoders and turns them into XY-plane distances from each anchor to the router centre,
 // the form the anchor solver takes
@@ -2082,27 +2078,25 @@ void Calibration::planBalancedPull(BalancedMeasure& plan) {
         Maslow.axis[_TR].setTarget(Maslow.axis[_TR].getPosition());
     }
     for (int arm = 0; arm < ARM_COUNT; arm++) {
-        plan.pwm[arm] = plan.pull[arm] ? pwmForTensionKg(plan.kg[arm]) : 0;
+        plan.target[arm] = plan.pull[arm] ? adcForTensionKg(plan.kg[arm]) : 0;
     }
 }
 
 /**
- * One measurement with every free belt pulling at once (Maslow_Measure_Mode 1, experimental).
+ * One run of a balanced measurement (Maslow_Measure_Tension > 0, experimental). Returns true when result
+ * holds the four XY-plane distances; false while it is working, or when it failed (balancedFailure is set).
  *
- * The classic method stops each belt as soon as its current spikes. A stopped gearbox lets the belt slide
- * back when the pull drops, a later pull can drag the sled toward a belt that is already stopped (slack), and
- * a pair of belts that line up through the sled can be loaded far above the threshold. Here:
- *  1. release: each pulled belt pays out about 0.5 mm, so every belt approaches its pull from below;
- *  2. pull: all pulled belts ramp together to a set PWM. A stalled motor's pull is set by its PWM, and the
- *     pulls are chosen by planBalancedPull() so they cancel and the sled is not dragged;
- *  3. settle: keep pulling until no belt has moved for BAL_STILL_SAMPLES samples, then read all four encoders
- *     while they are still pulling. A belt that is being pulled cannot be slack.
- * Returns true when result holds the four XY-plane distances.
+ * Every belt that is pulled (horizontal: all four; vertical: the bottom two, while the top two hold their
+ * position) is driven by a BeltPull: a short release, then a pull with the motor current held at the
+ * force-balanced target from planBalancedPull(). The four encoders are read, while still pulling, once
+ * every pulled belt has been reeled in, is on its target current and has stopped moving for BAL_STILL_MS.
+ * Any belt that pays out more than BeltPull::PAYOUT_LIMIT_MM over the waypoint's starting length, does not
+ * come in, has no current reading, or does not settle fails the run, and the measurement stops.
  */
 bool Calibration::take_measurement_balanced(float result[4]) {
     unsigned long now = millis();
 
-    // A run that stopped being called ($STOP, an error, a restart) is never resumed with its old plan
+    // A measurement that stopped being called ($STOP, an error, a restart) is never resumed with its old plan
     if (balanced && now - balanced->lastCall > BAL_STALE_MS) {
         delete balanced;
         balanced = nullptr;
@@ -2110,87 +2104,63 @@ bool Calibration::take_measurement_balanced(float result[4]) {
     if (!balanced) {
         balanced = new (std::nothrow) BalancedMeasure();
         if (!balanced) {
-            log_error("Balanced measure: out of memory");
+            balancedFailure = "out of memory";
             return false;
         }
-        planBalancedPull(*balanced);
         for (int arm = 0; arm < ARM_COUNT; arm++) {
-            balanced->startPos[arm] = Maslow.axis[arm].getPosition();
-            balanced->released[arm] = !balanced->pull[arm];
+            balanced->refPos[arm] = Maslow.axis[arm].getPosition();
         }
-        balanced->cycleStart = balanced->phaseStart = now;
     }
     BalancedMeasure& b = *balanced;
     b.lastCall         = now;
 
-    // The belts that are not pulled (vertical: the top two) hold their position throughout
-    for (int arm = 0; arm < ARM_COUNT; arm++) {
-        if (!b.pull[arm]) {
-            Maslow.axis[arm].recomputePID();
-        }
-    }
-
-    if (b.phase == 1) {  // release
-        bool allReleased = true;
-        for (int arm = 0; arm < ARM_COUNT; arm++) {
-            if (b.released[arm]) {
-                continue;
-            }
-            if (Maslow.axis[arm].getPosition() - b.startPos[arm] >= BAL_RELEASE_MM || now - b.phaseStart >= BAL_RELEASE_MAX_MS) {
-                Maslow.axis[arm].stop();
-                b.released[arm] = true;
-            } else {
-                Maslow.axis[arm].driveOut(BAL_RELEASE_PWM);
-                allReleased = false;
-            }
-        }
-        if (allReleased) {
-            b.phase      = 2;
-            b.phaseStart = now;
-        }
-        return false;
-    }
-
-    if (b.phase == 2) {  // pull: ramp from 40 % to 100 % of the set PWM
-        float f = std::min(1.0f, 0.4f + 0.6f * float(now - b.phaseStart) / BAL_RAMP_MS);
+    if (!b.running) {
+        planBalancedPull(b);
         for (int arm = 0; arm < ARM_COUNT; arm++) {
             if (b.pull[arm]) {
-                Maslow.axis[arm].pullIn(lroundf(f * b.pwm[arm]));
+                float ref = b.refPos[arm] + (b.settledOnce ? 0 : FIRST_RUN_EXTRA_MM);
+                b.belt[arm].start(now, b.target[arm], Maslow.axis[arm].getPosition(), ref);
             }
         }
-        if (now - b.phaseStart >= BAL_RAMP_MS) {
-            b.phase        = 3;
-            b.phaseStart   = now;
-            b.sampleTime   = now;
-            b.stillSamples = 0;
-            for (int arm = 0; arm < ARM_COUNT; arm++) {
-                b.lastPos[arm] = Maslow.axis[arm].getPosition();
-            }
-        }
-        return false;
+        b.running  = true;
+        b.runStart = now;
     }
 
-    // settle: keep pulling until every belt has stopped moving
+    bool allStill = true;
     for (int arm = 0; arm < ARM_COUNT; arm++) {
-        if (b.pull[arm]) {
-            Maslow.axis[arm].pullIn(b.pwm[arm]);
+        MotorUnit& axis = Maslow.axis[arm];
+        if (!b.pull[arm]) {
+            axis.recomputePID();  // vertical: the top belts hold their position
+            continue;
+        }
+        int cmd = b.belt[arm].update(now, axis.getMotorCurrent(), axis.getPosition());
+        if (b.belt[arm].failed()) {
+            for (int a = 0; a < ARM_COUNT; a++) {
+                if (b.pull[a]) {
+                    Maslow.axis[a].stop();
+                }
+            }
+            static const char* const ARM_NAMES[ARM_COUNT] = { "TL", "TR", "BL", "BR" };
+            log_error("Balanced measure failed on " << ARM_NAMES[arm] << ": " << b.belt[arm].failure() << " (length " << axis.getPosition()
+                                                    << ", started at " << b.refPos[arm] << ", current " << axis.getMotorCurrent()
+                                                    << ", target " << b.target[arm] << ", pwm " << b.belt[arm].pwm() << ")");
+            balancedFailure = b.belt[arm].failure();
+            b.running       = false;
+            return false;
+        }
+        if (cmd > 0) {
+            axis.driveOut(cmd);
+        } else if (cmd < 0) {
+            axis.pullIn(-cmd);
+        } else {
+            axis.stop();
+        }
+        unsigned long since = b.belt[arm].stableSince();
+        if (since == 0 || now - since < BAL_STILL_MS) {
+            allStill = false;
         }
     }
-    if (now - b.sampleTime < BAL_SAMPLE_MS) {
-        return false;
-    }
-    b.sampleTime = now;
-    bool still   = true;
-    for (int arm = 0; arm < ARM_COUNT; arm++) {
-        float pos = Maslow.axis[arm].getPosition();
-        if (fabsf(pos - b.lastPos[arm]) > BAL_STILL_MM) {
-            still = false;
-        }
-        b.lastPos[arm] = pos;
-    }
-    b.stillSamples = still ? b.stillSamples + 1 : 0;
-    bool timedOut  = now - b.phaseStart > BAL_SETTLE_MAX_MS;
-    if (b.stillSamples < BAL_STILL_SAMPLES && !timedOut) {
+    if (!allStill) {
         return false;
     }
 
@@ -2200,20 +2170,21 @@ bool Calibration::take_measurement_balanced(float result[4]) {
     }
     int current[ARM_COUNT];
     for (int arm = 0; arm < ARM_COUNT; arm++) {
-        current[arm] = lround(Maslow.axis[arm].getMotorCurrent());
-    }
-    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        current[arm]  = lround(Maslow.axis[arm].getMotorCurrent());
+        b.refPos[arm] = Maslow.axis[arm].getPosition();  // later runs may not walk the belt out from here
         if (b.pull[arm]) {
             Maslow.axis[arm].stop();
         }
     }
+    b.running     = false;
+    b.settledOnce = true;
 
-    log_info("Balanced measure" << (timedOut ? " (not settled)" : "") << ": TL " << result[0] << " TR " << result[1] << " BL " << result[2]
-                                << " BR " << result[3] << " kg " << b.kg[0] << "," << b.kg[1] << "," << b.kg[2] << "," << b.kg[3] << " pwm "
-                                << b.pwm[0] << "," << b.pwm[1] << "," << b.pwm[2] << "," << b.pwm[3] << " adc " << current[0] << ","
-                                << current[1] << "," << current[2] << "," << current[3] << " took " << (now - b.cycleStart) << "ms");
-    delete balanced;  // the next run plans afresh
-    balanced = nullptr;
+    log_info("Balanced measure: TL " << result[0] << " TR " << result[1] << " BL " << result[2] << " BR " << result[3] << " kg " << b.kg[0]
+                                     << "," << b.kg[1] << "," << b.kg[2] << "," << b.kg[3] << " target " << lround(b.target[0]) << ","
+                                     << lround(b.target[1]) << "," << lround(b.target[2]) << "," << lround(b.target[3]) << " adc "
+                                     << current[0] << "," << current[1] << "," << current[2] << "," << current[3] << " pwm "
+                                     << lround(b.belt[0].pwm()) << "," << lround(b.belt[1].pwm()) << "," << lround(b.belt[2].pwm()) << ","
+                                     << lround(b.belt[3].pwm()) << " took " << (now - b.runStart) << "ms");
     return true;
 }
 
@@ -2232,6 +2203,8 @@ void freeMeasurements() {
     }
     delete[] measurements;
     measurements = nullptr;
+    delete balanced;  // the waypoint's measurement is over
+    balanced = nullptr;
 }
 
 // Takes a series of measurements, calculates average and records calibration data;  Returns true when it's done and the result has been stored
@@ -2259,7 +2232,18 @@ bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
     const int   keep       = isBalanced ? 3 : 4;  // at most 4: the rows of measurements
     const float tolerance  = isBalanced ? 1.0f : 2.5f;
 
-    if (take_measurement(measurements[max(run - discard, 0)], dir, run, howHardToPull, waypoint)) {  //Throw away measurements are stored in [0]
+    bool measured = take_measurement(measurements[max(run - discard, 0)], dir, run, howHardToPull, waypoint);
+    if (balancedFailure) {  // a balanced run failed: stop rather than try again (a retry pays the belts out again)
+        log_error("Belt measurement stopped: " << balancedFailure);
+        balancedFailure = nullptr;
+        run             = 0;
+        Maslow.stopMotors();
+        resetCalibrationState();
+        freeMeasurements();
+        requestStateChange(EXTENDEDOUT);
+        return false;
+    }
+    if (measured) {  //Throw away measurements are stored in [0]
         if (run < discard) {
             run++;
             return false;  //discard the first measurements
@@ -2285,7 +2269,8 @@ bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
                 maxDeviationAbs = max(maxDeviationAbs, maxDeviation[i]);
             }
             if (maxDeviationAbs > tolerance) {
-                log_error("Measurement error, measurements are not within " << tolerance << " mm of each other, trying again");
+                log_error("Measurement error, measurements are not within " << tolerance << " mm of each other, "
+                                                                            << (isBalanced ? "stopping" : "trying again"));
                 log_info("Max deviation: " << maxDeviationAbs);
 
                 //print all the measurements in readable form:
@@ -2294,6 +2279,14 @@ bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
                         //use axis id to label:
                         log_info(Maslow.axis_id_to_label(i).c_str() << " " << measurements[j][i]);
                     }
+                }
+                if (isBalanced) {  // balanced runs start from released belts: if they disagree, something is wrong
+                    criticalCounter = 0;
+                    Maslow.stopMotors();
+                    resetCalibrationState();
+                    freeMeasurements();
+                    requestStateChange(EXTENDEDOUT);
+                    return false;
                 }
                 //reset the run counter to run the measurements again
                 if (criticalCounter++ > 8) {  //This updates the counter and checks
@@ -2954,7 +2947,8 @@ void Calibration::resetCalibrationState() {
     calibrationDirection  = UP;    // Default direction
     measurementInProgress = true;  // Start by taking a measurement
     delete balanced;               // A balanced measurement starts over with a fresh plan
-    balanced = nullptr;
+    balanced        = nullptr;
+    balancedFailure = nullptr;
 
     // Reset orientation detection variables so it runs on next calibration
     orientationDetectionDone = false;
