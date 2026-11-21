@@ -1,0 +1,88 @@
+// Copyright (c) 2026 Maslow CNC. All rights reserved.
+// Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file with
+// following exception: it may not be used for any reason by MakerMade or anyone with a business or personal connection to MakerMade
+
+#pragma once
+
+// One belt reeled in at a set motor current while the sled moves (the spiral Find Anchors, Maslow_Spiral).
+//
+// BeltPull is for a sled that is standing still: it raises the PWM only while the belt isn't moving, so it never
+// slams a belt tight. Here the belt has to keep coming in at the speed the path needs, so the PWM is a
+// feed-forward (the PWM that holds the target current against a stalled motor, plus what turning at the expected
+// speed takes) with an integral trim on the measured current.
+//
+// Current only means tension while a belt is reeling in: paying out, the gearbox back-drives at 8-21 kg
+// (docs/arm-behavior.md). So a pulling belt that gets longer is a fault, and it fails the pull.
+//
+// No hardware access: the caller passes the time, the target and measured motor current (ADC), the expected
+// reel-in speed and the encoder position (mm, larger = longer belt), and applies the returned command.
+class MovingPull {
+public:
+    static constexpr unsigned long TICK_MS      = 20;
+    static constexpr float         ADC_PER_PWM  = 16;     // stall current per PWM count (docs/arm-behavior.md)
+    static constexpr float         PWM_PER_MM_S = 22;     // free speed ~46 mm/s at full PWM
+    static constexpr float         GAIN         = 0.04f;  // integral trim, PWM per ADC of error, per tick
+    static constexpr float         TRIM_RISE    = 4;      // the trim rises at most this much per tick (200 PWM/s)
+    static constexpr float         TRIM_FALL    = 20;     // and falls at most this much
+    static constexpr float         TRIM_MAX     = 250;
+    static constexpr float         PWM_MAX      = 700;
+    static constexpr float         ON_TARGET    = 0.25f;  // within this fraction of the target current: on target
+    // More current than this times the target: the belt is tighter than wanted (the sled may have stopped), so the
+    // speed feed-forward is dropped and the trim may not stay positive. A stalled gearbox holds whatever tension it
+    // was pulled to (docs/arm-behavior.md), so overshoot doesn't go away by itself.
+    static constexpr float OVER_TARGET = 1.25f;
+    // At or over its target current, the speed feed-forward follows how fast the belt is really coming in (plus this
+    // much), never more than the path expects. A stalled motor's current shows its PWM, not the belt tension, so a
+    // belt that has stopped (the sled stopped, or the gearbox stuck) must not be driven harder on the strength of the
+    // expected speed: that ratchets the tension up to the motor's limit.
+    static constexpr float FOLLOW_MARGIN_MM_S = 0.5f;
+    static constexpr float TURNING_MM_S       = 1.0f;  // coming in faster than this, the motor is turning
+    static constexpr float SPEED_ALPHA        = 0.3f;  // smoothing of the measured speed, per tick
+    // Reeling in, the belt may not get this much longer than the shortest it has been since the pull began
+    static constexpr float PAYOUT_LIMIT_MM = 5.0f;
+    // The target current moves at most this much per tick (~0.24 kg): a sudden drop in pull of ~5 kg lets a gearbox
+    // slide back (docs/arm-behavior.md), and the plan steps when the other pulling belt changes
+    static constexpr float         TARGET_SLEW_ADC = 15;
+    static constexpr float         OVER_ADC        = 3500;
+    static constexpr int           OVER_TICKS      = 3;
+    static constexpr float         DEAD_PWM        = 100;  // this much PWM with almost no current: the sense is dead
+    static constexpr float         DEAD_ADC        = 40;
+    static constexpr unsigned long DEAD_MS         = 300;
+
+    // Motor current for a belt tension, approached from below: the force-current table in docs/arm-behavior.md
+    // (bench, reeling in to a stop against a load). Shared with the balanced measurement.
+    static float adcForKg(float kg);
+
+    void start(unsigned long now, float pos);
+
+    // targetAdc: the current to pull at; speedMmS: how fast the belt is expected to come in (>= 0).
+    // Returns the motor command: < 0 in, > 0 out (never, today), 0 off. Acts once per TICK_MS.
+    int update(unsigned long now, float targetAdc, float speedMmS, float current, float pos);
+
+    bool        running() const { return _running; }
+    bool        failed() const { return _failure != nullptr; }
+    const char* failure() const { return _failure ? _failure : ""; }
+    bool        onTarget() const { return _onTarget; }
+    float       pwm() const { return _pwm; }
+    float       trim() const { return _trim; }
+    int         command() const { return _command; }
+
+private:
+    int fail(const char* why);
+
+    bool          _running     = false;
+    bool          _primed      = false;  // the current read on the first tick still shows the motor's earlier state
+    bool          _overLatched = false;  // went over OVER_TARGET; cleared once below the target again
+    const char*   _failure     = nullptr;
+    float         _pwm         = 0;
+    float         _trim        = 0;
+    int           _command     = 0;
+    float         _shortest    = 0;
+    float         _target      = 0;  // the target current in use (slewed)
+    float         _lastPos     = 0;
+    float         _speed       = 0;  // measured reel-in speed, mm/s (> 0 coming in)
+    bool          _onTarget    = false;
+    int           _overTicks   = 0;
+    unsigned long _lastTick    = 0;
+    unsigned long _deadSince   = 0;
+};

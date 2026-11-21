@@ -1,0 +1,172 @@
+// Tests for MovingPull (Maslow/MovingPull.h): a belt reeled in at a set current while the sled moves.
+//
+// The arm is the quasi-static DC motor and gearbox of BeltPullTest (docs/arm-behavior.md): stall force ~0.016 kg per
+// ADC above ~260 ADC, ~16 ADC per PWM count when stalled, the current follows the load while turning, a stopped
+// gearbox needs BREAKAWAY kg more than the load to start, and a pulling motor is back-driven once the belt pulls
+// BACKDRIVE kg harder than the motor does. The belt spans a distance `geo` set by the sled; it is tight (and
+// stretched) while the encoder length is shorter than that.
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+#include "Maslow/MovingPull.h"
+
+namespace {
+    struct Arm {
+        double pos     = 1000;  // encoder: belt paid out, mm
+        double geo     = 1001;  // the distance the belt must span, mm
+        bool   moving  = false;
+        double current = 0;
+
+        static constexpr double K_BELT      = 6;   // kg/mm (a ~1.7 m belt)
+        static constexpr double V_MAX       = 46;  // mm/s free at full PWM
+        static constexpr double DRAG        = 1;   // kg, gearbox drag while turning
+        static constexpr double BREAKAWAY   = 3;   // kg more than the load to start a stopped gearbox
+        static constexpr double BACKDRIVE   = 12;  // kg more than the motor's pull to back-drive it
+        static constexpr double ADC_PER_PWM = 16;
+
+        static double stallKg(double pwm) { return std::max(0.0, 0.016 * (ADC_PER_PWM * pwm - 260)); }
+        double        tension() const { return std::max(0.0, K_BELT * (geo - pos)); }
+
+        // command < 0 reels in (PWM)
+        void step(int command, double dt) {
+            const double pwm = std::fabs(double(command)), fs = stallKg(pwm);
+            if (command < 0) {
+                const double load = tension() + DRAG;
+                if (fs > load + (moving ? 0 : BREAKAWAY)) {
+                    moving     = true;
+                    double v   = V_MAX * (fs - load) / stallKg(1023) * dt;
+                    double cap = tension() > 0 ? (fs - DRAG - tension()) / K_BELT : v;  // stop where the pull balances
+                    pos -= std::max(0.0, std::min(v, cap + std::max(0.0, pos - geo)));
+                    current = 260 + 62.5 * tension();  // turning, the current follows the load, as on the bench table
+                } else {
+                    moving  = false;
+                    current = ADC_PER_PWM * pwm;
+                    if (tension() > fs + BACKDRIVE) {
+                        pos = geo - (fs + BACKDRIVE) / K_BELT;  // the belt drags the gearbox round
+                    }
+                }
+            } else {
+                moving  = false;
+                current = 0;
+            }
+        }
+    };
+
+    struct Result {
+        bool        failed = false;
+        std::string failure;
+        double      meanKg   = 0;
+        double      minKg    = 1e9;
+        double      maxKg    = 0;
+        double      onTarget = 0;  // fraction of ticks on target
+    };
+
+    // Runs a pull for `seconds` while the sled changes the belt's span at `geoRate` mm/s (< 0: towards the anchor)
+    Result run(double targetKg, double geoRate, double seconds, double (*sense)(double) = nullptr) {
+        Arm        arm;
+        MovingPull pull;
+        Result     r;
+        pull.start(0, float(arm.pos));
+        const double adc = MovingPull::adcForKg(float(targetKg));
+        double       sum = 0;
+        long         n = 0, on = 0;
+        for (unsigned long ms = 1; ms <= (unsigned long)(seconds * 1000); ms++) {
+            arm.geo += geoRate * 0.001;
+            const double current = sense ? sense(arm.current) : arm.current;
+            const int    cmd     = pull.update(ms, float(adc), float(std::max(0.0, -geoRate)), float(current), float(arm.pos));
+            if (pull.failed()) {
+                r.failed  = true;
+                r.failure = pull.failure();
+                return r;
+            }
+            arm.step(cmd, 0.001);
+            if (ms > 2000) {  // after it has caught up
+                const double t = arm.tension();
+                sum += t;
+                n++;
+                r.minKg = std::min(r.minKg, t);
+                r.maxKg = std::max(r.maxKg, t);
+                on += pull.onTarget() ? 1 : 0;
+            }
+        }
+        r.meanKg   = n ? sum / n : 0;
+        r.onTarget = n ? double(on) / n : 0;
+        return r;
+    }
+}
+
+TEST(MovingPull, TensionTableMatchesTheBench) {
+    EXPECT_FLOAT_EQ(MovingPull::adcForKg(0), 260);
+    EXPECT_FLOAT_EQ(MovingPull::adcForKg(12), 1000);
+    EXPECT_FLOAT_EQ(MovingPull::adcForKg(16.4f), 1600);
+    EXPECT_FLOAT_EQ(MovingPull::adcForKg(6), 630);
+    EXPECT_FLOAT_EQ(MovingPull::adcForKg(40), 2400);
+}
+
+TEST(MovingPull, KeepsTensionWhileTheSledApproaches) {
+    for (double speed : { 3.0, 10.0, 20.0 }) {
+        Result r = run(9, -speed, 20);
+        ASSERT_FALSE(r.failed) << r.failure << " at " << speed << " mm/s";
+        EXPECT_NEAR(r.meanKg, 9, 2.0) << "mean tension at " << speed << " mm/s";
+        EXPECT_GT(r.minKg, 3) << "the belt nearly went slack at " << speed << " mm/s";
+        // Slowly, the gearbox sticks and slips (docs/arm-behavior.md), so the current is off target more often
+        EXPECT_GT(r.onTarget, speed < 5 ? 0.7 : 0.8) << "on target at " << speed << " mm/s";
+    }
+}
+
+TEST(MovingPull, StaysTightWithoutOvershootWhenTheSledStands) {
+    // Standing still, a gearbox holds whatever tension it got to (docs/arm-behavior.md): the pull may only take the
+    // belt from its 6 kg start up to around its target, not past it
+    Result r = run(9, 0, 10);
+    ASSERT_FALSE(r.failed) << r.failure;
+    EXPECT_GT(r.minKg, 5.5);
+    EXPECT_LT(r.maxKg, 13);
+}
+
+TEST(MovingPull, NoTensionSpikeWhenTheSledStopsUnexpectedly) {
+    // The path still expects the belt to come in at 15 mm/s, but the sled has stopped (a held belt stalled)
+    Arm        arm;
+    MovingPull pull;
+    pull.start(0, float(arm.pos));
+    const float adc   = MovingPull::adcForKg(9);
+    double      maxKg = 0;
+    for (unsigned long ms = 1; ms <= 10000; ms++) {
+        if (ms <= 5000) {
+            arm.geo -= 15 * 0.001;
+        }
+        const int cmd = pull.update(ms, adc, 15, float(arm.current), float(arm.pos));
+        ASSERT_FALSE(pull.failed()) << pull.failure();
+        arm.step(cmd, 0.001);
+        if (ms > 2000) {
+            maxKg = std::max(maxKg, arm.tension());
+        }
+    }
+    EXPECT_LT(maxKg, 18) << "a 9 kg pull overshot to " << maxKg << " kg";
+}
+
+TEST(MovingPull, FailsWhenTheBeltIsPulledOut) {
+    Result r = run(9, +6, 10);  // the sled moves away: the pulling belt is dragged out
+    EXPECT_TRUE(r.failed);
+    EXPECT_EQ(r.failure, "pulled out while reeling in");
+}
+
+TEST(MovingPull, FailsWithoutCurrentSense) {
+    Result r = run(9, -5, 5, [](double) { return 0.0; });
+    EXPECT_TRUE(r.failed);
+    EXPECT_EQ(r.failure, "no motor current");
+}
+
+TEST(MovingPull, FailsOnOverCurrent) {
+    Result r = run(9, -5, 5, [](double) { return 3600.0; });
+    EXPECT_TRUE(r.failed);
+    EXPECT_EQ(r.failure, "motor current too high");
+}
+
+TEST(MovingPull, DoesNothingUntilStarted) {
+    MovingPull pull;
+    EXPECT_EQ(pull.update(100, 800, 5, 800, 1000), 0);
+    EXPECT_FALSE(pull.running());
+}

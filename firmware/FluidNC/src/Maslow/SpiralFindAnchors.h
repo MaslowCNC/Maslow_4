@@ -1,0 +1,97 @@
+// Copyright (c) 2026 Maslow CNC. All rights reserved.
+// Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file with
+// following exception: it may not be used for any reason by MakerMade or anyone with a business or personal connection to MakerMade
+
+#pragma once
+
+#include "MovingPull.h"
+#include "SpiralSolver.h"
+#include "SpiralSweep.h"
+
+// The spiral Find Anchors run (Maslow_Spiral), without the hardware: the sweep (SpiralSweep), a current loop for
+// each pulling belt (MovingPull), anchor estimates while it moves (SpiralSolver, a few samples per loop), the
+// uncertainty check that lets the spiral grow, and the final solve. Calibration.cpp reads the sensors, applies the
+// output to the motors, logs progress, and checks and saves the result.
+
+struct SpiralFindAnchorsConfig {
+    SpiralSweepConfig  sweep;
+    SpiralSolverConfig solver;
+    unsigned long      resolveMs        = 4000;  // a new anchor estimate this often while moving
+    int                onlineIterations = 4;
+    int                sliceSamples     = 32;  // solver work per update() while moving
+    int                finalIterations  = 60;
+    int                minSamples       = 20;  // before the first estimate
+    // The spiral grows while 2 x covInflate x the predicted move error on the next ring stays under gateMm. That
+    // limits how far off the path can be, not the calibration accuracy (the pulling belts keep tension anyway).
+    float gateMm     = 15;
+    float covInflate = 2;  // samples along a path are correlated: the formal covariance is optimistic
+    // After abortAfterLaps, an estimate whose residual is this bad stops the run: a belt is slipping or snagged, or
+    // a setting such as encoderTeeth is wrong (on the Mini, 22 instead of 35 fitted at ~1.1 mm rms)
+    float abortRmsMm     = 1.5f;
+    float abortAfterLaps = 1.0f;
+};
+
+struct SpiralOutput {
+    SpiralBeltMode mode[4]    = { SpiralBeltMode::Hold, SpiralBeltMode::Hold, SpiralBeltMode::Hold, SpiralBeltMode::Hold };
+    float          holdMm[4]  = {};  // Hold: the XY-plane distance to hold
+    float          pullKg[4]  = {};  // Pull: the tension target
+    float          pullAdc[4] = {};  // Pull: the motor current target
+    int            pwm[4]     = {};  // Pull: the motor command (< 0 reels in)
+};
+
+class SpiralFindAnchors {
+public:
+    enum class Status { Idle, Running, Swept, Solving, Done, Failed };
+
+    void                           configure(const SpiralFindAnchorsConfig& config);
+    const SpiralFindAnchorsConfig& config() const { return _cfg; }
+
+    // d: XY-plane distances (readBeltDistances()); pos: encoder positions (mm); anchors: tlX, tlY, trX, trY, brX
+    void begin(unsigned long now, const float d[4], const float pos[4], const double anchors[5], SpiralSample* buffer, int capacity);
+
+    // Call every loop while Running; afterwards it returns a hold for every belt
+    const SpiralOutput& update(unsigned long now, const float d[4], const float pos[4], const float current[4]);
+
+    // Once the sweep is over (Swept), call until it returns true (then Done or Failed). Each call processes at most
+    // `budget` samples.
+    bool finalSolve(int budget);
+
+    Status              status() const { return _status; }
+    const char*         failure() const { return _failure; }
+    const SpiralSweep&  sweep() const { return _sweep; }
+    const SpiralSolver& solver() const { return _solver; }
+    const SpiralOutput& output() const { return _out; }
+    const double*       params() const { return _params; }  // the latest estimate: anchors, then tension terms
+    int                 estimates() const { return _estimates; }
+    double              estimateRms() const { return _estimateRms; }
+    double              finalRms() const { return _finalRms; }
+    double              finalMaxResidual() const { return _finalMax; }
+    bool                finalConverged() const { return _finalConverged; }
+    const MovingPull&   pull(int belt) const { return _pulls[belt]; }
+
+private:
+    void holdAll(const float d[4]);
+    void fail(const char* why, const char* detail = nullptr);
+
+    SpiralFindAnchorsConfig _cfg;
+    SpiralSweep             _sweep;
+    SpiralSolver            _solver;
+    MovingPull              _pulls[4];
+    SpiralBeltMode          _mode[4] = {};
+    SpiralOutput            _out;
+    Status                  _status = Status::Idle;
+
+    SpiralSample* _buf = nullptr;
+    int           _cap = 0;
+
+    double        _params[SpiralSolver::MAX_PARAMS] = {};
+    bool          _solving                          = false;
+    unsigned long _nextSolve                        = 0;
+    int           _estimates                        = 0;
+    double        _estimateRms                      = 0;
+    double        _finalRms = 0, _finalMax = 0;
+    bool          _finalConverged = false;
+
+    const char* _failure      = "";
+    char        _failText[80] = {};
+};

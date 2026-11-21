@@ -1,0 +1,124 @@
+// Copyright (c) 2026 Maslow CNC. All rights reserved.
+// Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file with
+// following exception: it may not be used for any reason by MakerMade or anyone with a business or personal connection to MakerMade
+
+#include "MovingPull.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+    constexpr float PULL_TABLE_KG[]  = { 0.0f, 12.0f, 15.0f, 16.4f, 20.3f, 25.9f };
+    constexpr float PULL_TABLE_ADC[] = { 260, 1000, 1200, 1600, 2000, 2400 };
+    constexpr int   PULL_TABLE_SIZE  = sizeof(PULL_TABLE_KG) / sizeof(PULL_TABLE_KG[0]);
+}
+
+float MovingPull::adcForKg(float kg) {
+    if (kg <= PULL_TABLE_KG[0]) {
+        return PULL_TABLE_ADC[0];
+    }
+    for (int i = 1; i < PULL_TABLE_SIZE; i++) {
+        if (kg <= PULL_TABLE_KG[i]) {
+            float f = (kg - PULL_TABLE_KG[i - 1]) / (PULL_TABLE_KG[i] - PULL_TABLE_KG[i - 1]);
+            return PULL_TABLE_ADC[i - 1] + f * (PULL_TABLE_ADC[i] - PULL_TABLE_ADC[i - 1]);
+        }
+    }
+    return PULL_TABLE_ADC[PULL_TABLE_SIZE - 1];
+}
+
+void MovingPull::start(unsigned long now, float pos) {
+    _running     = true;
+    _primed      = false;
+    _overLatched = false;
+    _failure     = nullptr;
+    _pwm         = 0;
+    _trim        = 0;
+    _command     = 0;
+    _shortest    = pos;
+    _target      = 0;  // taken from the first target given
+    _lastPos     = pos;
+    _speed       = 0;
+    _onTarget    = false;
+    _overTicks   = 0;
+    _lastTick    = now - TICK_MS;  // act on the first update
+    _deadSince   = 0;
+}
+
+int MovingPull::fail(const char* why) {
+    _failure  = why;
+    _running  = false;
+    _command  = 0;
+    _pwm      = 0;
+    _onTarget = false;
+    return 0;
+}
+
+int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float current, float pos) {
+    if (!_running) {
+        return 0;
+    }
+    if (now - _lastTick < TICK_MS) {
+        return _command;
+    }
+    const float dt = (now - _lastTick) / 1000.0f;
+    _lastTick      = now;
+    _speed += SPEED_ALPHA * ((_lastPos - pos) / dt - _speed);
+    _lastPos = pos;
+
+    _shortest = std::min(_shortest, pos);
+    if (pos - _shortest > PAYOUT_LIMIT_MM) {
+        return fail("pulled out while reeling in");
+    }
+
+    if (current > OVER_ADC) {
+        if (++_overTicks >= OVER_TICKS) {
+            return fail("motor current too high");
+        }
+    } else {
+        _overTicks = 0;
+    }
+
+    // Move the target in steps small enough not to let the gearbox slide
+    _target   = _primed ? _target + std::max(-TARGET_SLEW_ADC, std::min(TARGET_SLEW_ADC, targetAdc - _target)) : targetAdc;
+    targetAdc = _target;
+
+    const float error = targetAdc - current;
+    if (_primed) {
+        const float delta = std::max(-TRIM_FALL, std::min(TRIM_RISE, GAIN * error));
+        _trim             = std::max(-TRIM_MAX, std::min(TRIM_MAX, _trim + delta));
+    }
+    _primed = true;
+    // The current only shows the belt tension while the motor turns: stalled, it follows the PWM. So only a turning
+    // belt that is looser than wanted is driven in at the speed the path needs (to catch up). Otherwise the speed
+    // feed-forward follows how fast the belt really comes in, so a belt that has stopped isn't driven harder.
+    const bool turning = _speed > TURNING_MM_S;
+    float      follow  = std::max(0.0f, speedMmS);
+    if (!turning || current >= targetAdc) {
+        follow = std::min(follow, std::max(0.0f, _speed) + FOLLOW_MARGIN_MM_S);
+    }
+    float ffSpeed = PWM_PER_MM_S * follow;
+    // Much too tight: no speed feed-forward until a turning belt is looser than wanted again
+    if (current > OVER_TARGET * targetAdc) {
+        _overLatched = true;
+    } else if (turning && current < targetAdc) {
+        _overLatched = false;
+    }
+    if (_overLatched) {
+        ffSpeed = 0;
+        _trim   = std::min(_trim, 0.0f);
+    }
+    _pwm      = std::max(0.0f, std::min(PWM_MAX, targetAdc / ADC_PER_PWM + ffSpeed + _trim));
+    _command  = -int(_pwm + 0.5f);
+    _onTarget = std::fabs(error) <= ON_TARGET * targetAdc;
+
+    if (_pwm >= DEAD_PWM && current < DEAD_ADC) {
+        if (_deadSince == 0) {
+            _deadSince = now;
+        } else if (now - _deadSince > DEAD_MS) {
+            return fail("no motor current");
+        }
+    } else {
+        _deadSince = 0;
+    }
+    return _command;
+}
