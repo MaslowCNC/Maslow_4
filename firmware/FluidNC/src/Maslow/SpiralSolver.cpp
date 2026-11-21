@@ -340,10 +340,10 @@ void SpiralSolver::passDone() {
         _lambda = std::max(_lambda * LAMBDA_DOWN, LAMBDA_MIN);
     }
     for (int i = 0; i < _np * _np; i++) {
-        _S[i] = _aS[i];
+        _sysS[i] = _aS[i];
     }
     for (int i = 0; i < _np; i++) {
-        _g[i] = _ag[i];
+        _sysG[i] = _ag[i];
     }
     _ssr         = ssr;
     _dataSsr     = dataSsr;
@@ -363,15 +363,15 @@ void SpiralSolver::passDone() {
 void SpiralSolver::solveStep() {
     // The two work arrays are members: on the machine this object lives in PSRAM, not on the update loop's stack
     static_assert(MAX_PARAMS * MAX_PARAMS <= sizeof(_aS) / sizeof(_aS[0]), "work space");
-    double* M   = _aS;  // the pass totals are copied into _S already, so they can be reused as work space
+    double* M   = _aS;  // the pass totals are copied into _sysS already, so they can be reused as work space
     double* rhs = _ag;
     while (true) {
         for (int a = 0; a < _np; a++) {
             for (int b = 0; b < _np; b++) {
-                M[a * _np + b] = _S[a * _np + b];
+                M[a * _np + b] = _sysS[a * _np + b];
             }
-            M[a * _np + a] += _lambda * std::max(_S[a * _np + a], 1e-9);
-            rhs[a] = -_g[a];
+            M[a * _np + a] += _lambda * std::max(_sysS[a * _np + a], 1e-9);
+            rhs[a] = -_sysG[a];
         }
         if (solveInPlace(M, rhs, _np)) {
             break;
@@ -403,7 +403,7 @@ void SpiralSolver::finish(bool converged) {
     _haveCov            = true;
     for (int col = 0; col < ANCHOR_PARAMS && _haveCov; col++) {
         for (int i = 0; i < _np * _np; i++) {
-            _aS[i] = _S[i];
+            _aS[i] = _sysS[i];
         }
         for (int i = 0; i < _np; i++) {
             _ag[i] = i == col ? 1.0 : 0.0;

@@ -7,7 +7,11 @@
 #include "../Settings.h"
 #include "../System.h"
 #include "SquareCalculation.h"
+#include "SpiralFindAnchors.h"
 #include <esp_task_wdt.h>
+#if __has_include(<esp_heap_caps.h>)
+#    include <esp_heap_caps.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <new>
@@ -510,6 +514,8 @@ bool Calibration::requestStateChange(int newState) {
                     recomputeCountIndex = 0;
                     previousFitnessRms  = -1.0;
                     lastRecomputePassed = false;
+                    releaseSpiral();
+                    spiralThisRun = true;
                 }
 
                 currentState = CALIBRATION_IN_PROGRESS;
@@ -1250,6 +1256,274 @@ bool Calibration::updateExtendDistanceFromAnchors() {
     return true;
 }
 
+//------------------------------------------------------
+//------------------------------------------------------ Spiral Find Anchors (Maslow_Spiral)
+//------------------------------------------------------
+
+namespace {
+    constexpr float  BELT_EA_N          = 100000;  // belt stiffness: ~19 kg/mm on the Mini's ~0.55 m belts (BeltPull.h)
+    constexpr float  SPIRAL_FRICTION_KG = 2.0f;    // sliding friction of a ~8 kg sled
+    constexpr int    SPIRAL_CAPACITY    = 3000;    // samples, one per ~10 mm of path (~1,500 on a 4340 x 3230 frame)
+    constexpr int    SPIRAL_FINAL_SLICE = 128;     // final-fit samples per loop, while the belts hold still
+    constexpr float  SPIRAL_TRACE_MM    = 50;      // one "Waypoint N coordinates" line (the WebUI's trace) per this much path
+    constexpr double SPIRAL_WARN_RMS_MM = 0.5;     // a fit this rough is saved, with a warning
+}
+
+// The whole spiral run in one block: the samples (~140 KB) and the run's state, solver included. It is allocated in
+// PSRAM explicitly: a plain allocation that PSRAM can't serve falls back to internal RAM (the framework keeps none in
+// reserve, CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=0), and internal RAM is what this board is short of.
+struct SpiralRun {
+    SpiralFindAnchors fa;
+    SpiralSample      samples[SPIRAL_CAPACITY];
+    float             loggedLaps = 0;
+    float             tracedMm   = 0;
+    int               traceCount = 0;
+    bool              holding    = false;  // the sweep is over: the belts hold still while the final fit runs
+};
+
+void Calibration::releaseSpiral() {
+    if (!spiral) {
+        return;
+    }
+    spiral->~SpiralRun();
+#if __has_include(<esp_heap_caps.h>)
+    heap_caps_free(spiral);
+#else
+    free(spiral);
+#endif
+    spiral = nullptr;
+}
+
+bool Calibration::spiralStart() {
+    auto kinematics = getKinematics();
+    if (!kinematics) {
+        return false;
+    }
+#if __has_include(<esp_heap_caps.h>)
+    void* mem = heap_caps_malloc(sizeof(SpiralRun), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#else
+    void* mem = malloc(sizeof(SpiralRun));
+#endif
+    if (!mem) {
+        log_warn("Spiral Find Anchors needs " << unsigned(sizeof(SpiralRun) / 1024) << " KB of PSRAM, which isn't free: using the grid");
+        return false;
+    }
+    spiral = new (mem) SpiralRun();
+
+    // The same area as the grid: 40 % of the frame (or the grid size the user set), inside a work area the user set
+    float frameWidth = 0, frameHeight = 0;
+    kinematics->getFrameSize(frameWidth, frameHeight);
+    float halfW = 0.2f * frameWidth, halfH = 0.2f * frameHeight;
+    if (calibration_grid_width_mm_X > 0 && calibration_grid_height_mm_Y > 0) {
+        halfW = 0.5f * calibration_grid_width_mm_X;
+        halfH = 0.5f * calibration_grid_height_mm_Y;
+    }
+    const float workAreaMarginMm = 100.0;
+    if (Maslow.workAreaX > 0) {
+        halfW = std::min(halfW, 0.5f * (Maslow.workAreaX - 2 * (fabsf(Maslow.workAreaCenterOffsetX) + workAreaMarginMm)));
+    }
+    if (Maslow.workAreaY > 0) {
+        halfH = std::min(halfH, 0.5f * (Maslow.workAreaY - 2 * (fabsf(Maslow.workAreaCenterOffsetY) + workAreaMarginMm)));
+    }
+    if (halfW < 50 || halfH < 50) {
+        log_warn("No room for a spiral (" << 2 * halfW << " x " << 2 * halfH << " mm): using the grid");
+        releaseSpiral();
+        return false;
+    }
+
+    const float armExt  = kinematics->getArmLength() + kinematics->getBeltEndExtension();
+    const float stretch = 9.81f / BELT_EA_N;
+    float       cx = 0, cy = 0;
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        cx += 0.25f * kinematics->getAnchorCoord(arm, Coord_X);
+        cy += 0.25f * kinematics->getAnchorCoord(arm, Coord_Y);
+    }
+
+    SpiralFindAnchorsConfig cfg;
+    cfg.sweep.centerX            = cx;
+    cfg.sweep.centerY            = cy;
+    cfg.sweep.halfWidth          = halfW;
+    cfg.sweep.halfHeight         = halfH;
+    cfg.sweep.firstRing          = BoardId::board() == BoardId::Board::Maslow41 ? 150 : 50;  // the grid's first ring
+    cfg.sweep.speed              = spiralSpeed;
+    cfg.sweep.turns              = spiralTurns;
+    cfg.sweep.tensionKg          = measureTensionKg > 0 ? measureTensionKg : 9.0f;
+    cfg.sweep.frictionKg         = SPIRAL_FRICTION_KG;
+    cfg.sweep.armExtMm           = armExt;
+    cfg.sweep.stretchPerKgPerMm  = stretch;
+    cfg.solver.armExtMm          = armExt;
+    cfg.solver.stretchPerKgPerMm = stretch;
+    cfg.solver.tensionTerms      = 8;
+    spiral->fa.configure(cfg);
+
+    float d[ARM_COUNT], pos[ARM_COUNT];
+    if (!readBeltDistances(d)) {
+        releaseSpiral();
+        return false;
+    }
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        pos[arm] = Maslow.axis[arm].getPosition();
+    }
+    const double anchors[5] = { kinematics->getTlX(), kinematics->getTlY(), kinematics->getTrX(), kinematics->getTrY(), kinematics->getBrX() };
+    spiral->fa.begin(millis(), d, pos, anchors, spiral->samples, SPIRAL_CAPACITY);
+
+    log_info("Spiral Find Anchors: " << 2 * halfW << " x " << 2 * halfH << " mm, " << spiralTurns << " laps at " << spiralSpeed << " mm/s, "
+                                     << cfg.sweep.tensionKg << " kg, " << unsigned(sizeof(SpiralRun) / 1024) << " KB of PSRAM");
+    return true;
+}
+
+// Runs from calibration_loop() every loop while the spiral is on
+void Calibration::spiral_loop() {
+    if (!spiral && !spiralStart()) {
+        spiralThisRun = false;  // carry on with the grid from here
+        return;
+    }
+    auto kinematics = getKinematics();
+    if (!kinematics) {
+        return;
+    }
+    SpiralFindAnchors&  fa  = spiral->fa;
+    const unsigned long now = millis();
+
+    float d[ARM_COUNT], pos[ARM_COUNT], current[ARM_COUNT], z[ARM_COUNT];
+    if (!readBeltDistances(d)) {
+        return;
+    }
+    const float stackZ = get_mpos()[2] + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        pos[arm]     = Maslow.axis[arm].getPosition();
+        current[arm] = Maslow.axis[arm].getMotorCurrent();
+        z[arm]       = kinematics->getAnchorCoord(arm, Coord_Z) + stackZ;
+    }
+
+    if (fa.status() == SpiralFindAnchors::Status::Running) {
+        const SpiralOutput& out = fa.update(now, d, pos, current);
+        if (fa.status() == SpiralFindAnchors::Status::Failed) {
+            spiralFail(fa.failure());
+            return;
+        }
+        if (fa.status() == SpiralFindAnchors::Status::Running) {
+            for (int arm = 0; arm < ARM_COUNT; arm++) {
+                if (out.mode[arm] == SpiralBeltMode::Pull) {
+                    if (out.pwm[arm] < 0) {
+                        Maslow.axis[arm].pullIn(-out.pwm[arm]);
+                    } else if (out.pwm[arm] > 0) {
+                        Maslow.axis[arm].driveOut(out.pwm[arm]);
+                    } else {
+                        Maslow.axis[arm].stop();
+                    }
+                } else {
+                    Maslow.axis[arm].setTarget(measurementFromXYPlane(out.holdMm[arm], z[arm]));
+                    Maslow.axis[arm].recomputePID();
+                }
+            }
+
+            const SpiralSweep& sweep = fa.sweep();
+            Maslow.x                 = sweep.targetX() - kinematics->getCenterX();
+            Maslow.y                 = sweep.targetY() - kinematics->getCenterY();
+            if (sweep.pathMm() - spiral->tracedMm >= SPIRAL_TRACE_MM) {
+                spiral->tracedMm = sweep.pathMm();
+                log_info("Waypoint " << ++spiral->traceCount << " coordinates: X=" << Maslow.x << " Y=" << Maslow.y);
+            }
+            if (fa.estimates() > 0 && sweep.laps() >= spiral->loggedLaps + 0.5f) {
+                spiral->loggedLaps = sweep.laps();
+                const double* p    = fa.params();
+                log_info("Spiral Find Anchors: lap " << sweep.laps() << ", " << sweep.sampleCount() << " samples, fit rms "
+                                                     << fa.estimateRms() << " mm, spiral at " << int(100 * sweep.rho()) << " %, tl=("
+                                                     << p[0] << "," << p[1] << ") tr=(" << p[2] << "," << p[3] << ") brX=" << p[4]);
+            }
+            return;
+        }
+    }
+
+    // The sweep is over: hold all four belts where they are while the final fit runs a slice per loop
+    if (!spiral->holding) {
+        spiral->holding = true;
+        for (int arm = 0; arm < ARM_COUNT; arm++) {
+            Maslow.axis[arm].setTarget(Maslow.axis[arm].getPosition());
+        }
+        log_info("Spiral Find Anchors: fitting " << fa.sweep().sampleCount() << " samples from " << fa.sweep().pathMm() / 1000
+                                                 << " m of path (" << int(100 * fa.sweep().keptFraction()) << " % kept)");
+    }
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        Maslow.axis[arm].recomputePID();
+    }
+    fa.finalSolve(SPIRAL_FINAL_SLICE);
+    if (fa.status() == SpiralFindAnchors::Status::Done) {
+        spiralFinish();
+    } else if (fa.status() == SpiralFindAnchors::Status::Failed) {
+        spiralFail(fa.failure());
+    }
+}
+
+void Calibration::spiralFinish() {
+    SpiralFindAnchors& fa         = spiral->fa;
+    auto               kinematics = getKinematics();
+    const double*      p          = fa.params();
+    const int          n          = fa.sweep().sampleCount();
+    log_info("Spiral Find Anchors fit: rms=" << fa.finalRms() << "mm max=" << fa.finalMaxResidual() << "mm samples=" << n
+                                             << " converged=" << fa.finalConverged() << " arm tension errors (kg): TL " << p[5] << " TR "
+                                             << p[6] << " BL " << p[7] << " BR " << p[8]);
+    logSpiralClbm();
+
+    if (!kinematics || !fa.finalConverged() || fa.finalRms() > FITNESS_RMS_FAIL_MM || fa.finalMaxResidual() > FITNESS_MAX_RES_FAIL_MM) {
+        log_error("Find Anchors completed but final fit failed quality gates; anchors NOT saved");
+        Maslow.stopMotors();
+        resetCalibrationState();  // frees the spiral too
+        requestStateChange(EXTENDEDOUT);
+        return;
+    }
+    if (fa.finalRms() > SPIRAL_WARN_RMS_MM) {
+        log_warn("Spiral Find Anchors fit rms " << fa.finalRms() << " mm is high: check encoderTeeth, the arm length and the anchor heights");
+    }
+
+    kinematics->setCalibrationAnchors(p[0], p[1], p[2], p[3], p[4]);
+    log_info("Find Anchors recompute complete: tl=(" << p[0] << "," << p[1] << ") tr=(" << p[2] << "," << p[3] << ") brX=" << p[4]
+                                                     << " points=" << n);
+
+    // Where the sled is in the new coordinates (updateExtendDistanceFromAnchors() works from it)
+    float d[ARM_COUNT];
+    if (readBeltDistances(d)) {
+        const float ax[4] = { float(p[0]), float(p[2]), 0, float(p[4]) }, ay[4] = { float(p[1]), float(p[3]), 0, 0 };
+        float       x = (ax[0] + ax[1] + ax[3]) / 4, y = (ay[0] + ay[1]) / 4;
+        SpiralSolver::fitPosition(d, ax, ay, x, y);
+        Maslow.x = x - kinematics->getCenterX();
+        Maslow.y = y - kinematics->getCenterY();
+    }
+
+    lastRecomputePassed = true;
+    releaseSpiral();
+    waypoint = pointCount + 1;  // the completion at the top of calibration_loop() saves and finishes
+}
+
+void Calibration::spiralFail(const char* why) {
+    Maslow.stopMotors();
+    log_error("Spiral Find Anchors stopped: " << why);
+    resetCalibrationState();  // frees the spiral too
+    requestStateChange(EXTENDEDOUT);
+}
+
+// The same CLBM line the grid logs, thinned to at most 100 samples, for checking a run offline
+void Calibration::logSpiralClbm() const {
+    const int n = spiral ? spiral->fa.sweep().sampleCount() : 0;
+    if (n <= 0) {
+        return;
+    }
+    const int   step = std::max(1, (n + 99) / 100);
+    std::string clbm = "CLBM:[";
+    char        item[64];
+    for (int k = 0; k < n; k += step) {
+        const SpiralSample& s = spiral->samples[k];
+        snprintf(item, sizeof(item), "{bl:%g, br:%g, tr:%g, tl:%g}", s.d[_BL], s.d[_BR], s.d[_TR], s.d[_TL]);
+        if (k > 0) {
+            clbm += ",";
+        }
+        clbm += item;
+    }
+    clbm += "]";
+    log_info(clbm.c_str());
+}
+
 // --Maslow calibration loop
 void Calibration::calibration_loop() {
     serviceCalibrationWatchdogs(false);
@@ -1289,6 +1563,19 @@ void Calibration::calibration_loop() {
     // (2026-11-20: TL then paid out 4 mm under load from the loose wraps). Maslow_vertical is used instead.
     if (waypoint == 0 && measureTensionKg <= 0 && !detectOrientation()) {
         return;  // Exit early while detection is in progress
+    }
+
+    // Spiral Find Anchors: once the centre has been measured, measure while moving instead of visiting the grid
+    if (spiralFindAnchors && spiralThisRun && waypoint >= 1) {
+        if (orientation == VERTICAL) {
+            log_warn(M << "_Spiral works on horizontal machines only: using the grid");
+            spiralThisRun = false;
+        } else {
+            spiral_loop();
+            if (spiralThisRun) {
+                return;
+            }
+        }
     }
 
     //Taking measurment once we've reached the point
@@ -1941,22 +2228,9 @@ bool Calibration::take_measurement(float result[4], int dir, int run, int curren
 
 namespace {
     // Motor current for a belt tension, approached from below: the force-current table in
-    // docs/arm-behavior.md (bench, reeling in to a stop against a load)
-    constexpr float PULL_TABLE_KG[]  = { 0.0f, 12.0f, 15.0f, 16.4f, 20.3f, 25.9f };
-    constexpr float PULL_TABLE_ADC[] = { 260, 1000, 1200, 1600, 2000, 2400 };
-    constexpr int   PULL_TABLE_SIZE  = sizeof(PULL_TABLE_KG) / sizeof(PULL_TABLE_KG[0]);
-
+    // docs/arm-behavior.md (bench, reeling in to a stop against a load), shared with the spiral's current loop
     float adcForTensionKg(float kg) {
-        if (kg <= PULL_TABLE_KG[0]) {
-            return PULL_TABLE_ADC[0];
-        }
-        for (int i = 1; i < PULL_TABLE_SIZE; i++) {
-            if (kg <= PULL_TABLE_KG[i]) {
-                float f = (kg - PULL_TABLE_KG[i - 1]) / (PULL_TABLE_KG[i] - PULL_TABLE_KG[i - 1]);
-                return PULL_TABLE_ADC[i - 1] + f * (PULL_TABLE_ADC[i] - PULL_TABLE_ADC[i - 1]);
-            }
-        }
-        return PULL_TABLE_ADC[PULL_TABLE_SIZE - 1];
+        return MovingPull::adcForKg(kg);
     }
 
     constexpr unsigned long BAL_STALE_MS = 500;  // not called for this long: the measurement was interrupted
@@ -2991,6 +3265,8 @@ void Calibration::resetCalibrationState() {
 
     // Deallocate memory if allocated
     deallocateCalibrationMemory();
+    releaseSpiral();
+    spiralThisRun = true;
 
     log_info("Find Anchors state reset");
 }

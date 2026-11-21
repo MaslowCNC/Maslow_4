@@ -1167,6 +1167,7 @@ void Maslow_::reset_all_axis() {
 void Maslow_::stop() {
     stopMotors();
     calibration.calibrationInProgress = false;
+    calibration.releaseSpiral();  // a stopped spiral Find Anchors starts over; its ~140 KB of PSRAM goes back now
     test                              = false;
     takeSlack                         = false;
 

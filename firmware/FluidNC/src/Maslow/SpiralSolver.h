@@ -115,8 +115,8 @@ private:
     double _pt[MAX_PARAMS] = {};  // trial parameters
 
     // Reduced system at _p: S (row-major), g, and the sums of squares (with and without the prior)
-    double _S[MAX_PARAMS * MAX_PARAMS] = {};
-    double _g[MAX_PARAMS]              = {};
+    double _sysS[MAX_PARAMS * MAX_PARAMS] = {};
+    double _sysG[MAX_PARAMS]              = {};
     double _ssr = 0, _dataSsr = 0, _maxResidual = 0;
 
     // Totals of the pass in progress, and the float chunk being summed

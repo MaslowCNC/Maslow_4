@@ -3,6 +3,7 @@
 #include "MaslowEnums.h"
 
 struct BalancedMeasure;  // Calibration.cpp: state of a balanced belt measurement
+struct SpiralRun;        // Calibration.cpp: the spiral Find Anchors, one PSRAM block while it runs
 
 class Calibration {
 public:
@@ -81,6 +82,15 @@ public:
     //tight one or two at a time and stops each when its current spikes. A tension in kg pulls every free belt at once
     //with a force-balanced pull averaging that tension, and reads them while pulling (see take_measurement_balanced()).
     float measureTensionKg        = 0;
+
+    //Spiral Find Anchors (Maslow_Spiral, experimental). After the measurement at the centre, the sled spirals out and
+    //back in while all four belts stay tight, and the anchors are estimated as it goes, instead of stopping at grid
+    //points (SpiralFindAnchors.h). Horizontal machines only.
+    bool    spiralFindAnchors = false;
+    float   spiralSpeed       = 15;  // mm/s along the path (Maslow_Spiral_Speed)
+    int32_t spiralTurns       = 4;   // laps, out and back together (Maslow_Spiral_Turns)
+    void    releaseSpiral();         // frees the spiral's memory; safe when there is none
+
     bool axisHomed[ARM_COUNT]    = { false, false, false, false };
 
     //Variables used by extension
@@ -116,6 +126,15 @@ private:
 
     //Variables used by take slack
     bool takeSlack = false;
+
+    //Spiral Find Anchors (Maslow_Spiral)
+    SpiralRun* spiral        = nullptr;
+    bool       spiralThisRun = true;  // false once this run has fallen back to the grid
+    void       spiral_loop();
+    bool       spiralStart();
+    void       spiralFinish();
+    void       spiralFail(const char* why);
+    void       logSpiralClbm() const;
 
     //Balanced measurement (Maslow_Measure_Tension > 0). Its state lives on the heap only while a measurement runs.
     bool take_measurement_balanced(float result[4]);

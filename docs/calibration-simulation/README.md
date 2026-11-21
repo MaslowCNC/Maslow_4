@@ -313,3 +313,20 @@ Potential improvements:
 ## License
 
 This simulation is part of the Maslow CNC project and follows the same open-source license as the main repository.
+
+---
+
+# Spiral Find Anchors simulator
+
+`spiral-simulator.js` is the design study behind the spiral Find Anchors (`Maslow_Spiral`,
+[docs/spiral-find-anchors.md](../spiral-find-anchors.md)). It compares a spiral that measures while it moves with
+the stop-and-measure grid, under the arm behaviour in [docs/arm-behavior.md](../arm-behavior.md): per-arm
+current → tension errors and their drift, stick-slip, sliding friction, belt stretch and encoder read timing.
+
+```
+node spiral-simulator-compare.js m4 16 base,pessimistic   # spiral variants vs the balanced grid, 16 frames each
+node spiral-simulator-ablation.js m4 12                   # which error sources limit each method
+```
+
+It is a study, not a port: the machine runs `SpiralSweep`, `SpiralSolver`, `MovingPull` and `SpiralFindAnchors`
+in the firmware, which are tested natively against a virtual machine (`firmware/FluidNC/tests/test_unit/Spiral*`).
