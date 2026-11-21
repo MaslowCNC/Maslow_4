@@ -46,10 +46,10 @@ public:
     // ~4 mm/s, so the belt doesn't slam tight when it runs out
     static constexpr float PWM_MAX         = 160;
     static constexpr float ADC_PER_PWM     = 16;    // stall current per PWM count (docs/arm-behavior.md)
-    static constexpr float MOVING_MM_S     = 3.2f;   // faster than this, the PWM is not raised
-    static constexpr float STILL_MM_S      = 0.8f;   // slower than this, the belt counts as still
-    static constexpr float SPEED_ALPHA     = 0.3f;   // smoothing of the belt speed, per tick
-    static constexpr float PAYOUT_LIMIT_MM = 2.4f;   // longer than the reference by this much: fail
+    static constexpr float MOVING_MM_S     = 3.2f;  // faster than this, the PWM is not raised
+    static constexpr float STILL_MM_S      = 0.8f;  // slower than this, the belt counts as still
+    static constexpr float SPEED_ALPHA     = 0.3f;  // smoothing of the belt speed, per tick
+    static constexpr float PAYOUT_LIMIT_MM = 2.4f;  // longer than the reference by this much: fail
     static constexpr float TAKEUP_MM       = 0.16f;  // the pull must reel the belt in this far from the farthest it got
     // ... or stall at this times its target current without moving (it is too tight to move: tight enough)
     static constexpr float TAKEUP_CAP = 2.0f;
