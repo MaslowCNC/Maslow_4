@@ -25,15 +25,19 @@
 //
 // No hardware access: the caller passes the time, the averaged motor current (ADC) and the encoder
 // position (mm, larger = longer belt), and applies the returned command.
+//
+// Distances are true belt mm. They were tuned on a Maslow Mini set to encoderTeeth 22 instead of 35, whose
+// encoder read 22/35 of the true length, so each is its tuned value x 35/22. WIND_LIMIT_MM is not scaled:
+// it is estimated from the motor drive, not read from the encoder.
 
 class BeltPull {
 public:
     static constexpr unsigned long TICK_MS = 20;
-    // 0.8 mm takes ~24 kg off a tight belt (~30 kg/mm), more than a move leaves on it, so every belt
+    // 1.3 mm takes ~24 kg off a tight belt (~19 kg/mm), more than a move leaves on it, so every belt
     // approaches its pull from below and ends at the same tension. On a slack belt 250 ms at 160 PWM
-    // can unwind at most ~1 mm, which the pull winds back.
+    // can unwind at most ~1.5 mm, which the pull winds back.
     static constexpr int           RELEASE_PWM = 160;
-    static constexpr float         RELEASE_MM  = 0.8f;
+    static constexpr float         RELEASE_MM  = 1.3f;
     static constexpr unsigned long RELEASE_MS  = 250;
     static constexpr float         GAIN        = 0.04f;  // PWM per ADC of error, per tick
     static constexpr float         PWM_RISE    = 2;      // most the PWM rises per tick (100/s)
@@ -42,16 +46,16 @@ public:
     // ~4 mm/s, so the belt doesn't slam tight when it runs out
     static constexpr float PWM_MAX         = 160;
     static constexpr float ADC_PER_PWM     = 16;    // stall current per PWM count (docs/arm-behavior.md)
-    static constexpr float MOVING_MM_S     = 2.0f;  // faster than this, the PWM is not raised
-    static constexpr float STILL_MM_S      = 0.5f;  // slower than this, the belt counts as still
-    static constexpr float SPEED_ALPHA     = 0.3f;  // smoothing of the belt speed, per tick
-    static constexpr float PAYOUT_LIMIT_MM = 1.5f;  // longer than the reference by this much: fail
-    static constexpr float TAKEUP_MM       = 0.1f;  // the pull must reel the belt in this far from the farthest it got
+    static constexpr float MOVING_MM_S     = 3.2f;   // faster than this, the PWM is not raised
+    static constexpr float STILL_MM_S      = 0.8f;   // slower than this, the belt counts as still
+    static constexpr float SPEED_ALPHA     = 0.3f;   // smoothing of the belt speed, per tick
+    static constexpr float PAYOUT_LIMIT_MM = 2.4f;   // longer than the reference by this much: fail
+    static constexpr float TAKEUP_MM       = 0.16f;  // the pull must reel the belt in this far from the farthest it got
     // ... or stall at this times its target current without moving (it is too tight to move: tight enough)
     static constexpr float TAKEUP_CAP = 2.0f;
     // The take-up and settle timeouts count from the last PROGRESS_MM the belt came in, so a belt with
     // a lot of slack (after Extend) is reeled in as long as it keeps coming, up to PULL_LIMIT_MS
-    static constexpr float         PROGRESS_MM       = 0.5f;
+    static constexpr float         PROGRESS_MM       = 0.8f;
     static constexpr unsigned long TAKEUP_TIMEOUT_MS = 3000;
     // A motor turning freely (low current for its PWM) is winding in slack the encoder can't see, which
     // counts as progress too, for at most SPIN_LIMIT_MS of spinning per pull. A stalled motor here draws
@@ -150,7 +154,7 @@ public:
     static constexpr float         STAGE1_FRACTION  = 0.4f;
     static constexpr float         STAGE1_MIN_ADC   = 300;
     static constexpr unsigned long STILL_MS         = 300;
-    static constexpr float         STAGE2_TAKEUP_MM = 0.05f;  // each belt must come in this much as the targets rise
+    static constexpr float         STAGE2_TAKEUP_MM = 0.08f;  // each belt must come in this much as the targets rise
     static constexpr float         STAGE2_CAP       = 1.4f;   // ... or reach this times its target current without moving
 
     // target[i] <= 0: belt i is not pulled (the caller holds it); refPos as for BeltPull::start
