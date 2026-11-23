@@ -9,8 +9,8 @@
 #include <cstdio>
 
 namespace {
-    const char* const BELT_NAMES[4] = { "TL", "TR", "BL", "BR" };
-    constexpr int     RING_CHECKS   = 16;  // points of the next ring checked before the spiral may grow
+    const char    BELT_NAMES[4][3] = { "TL", "TR", "BL", "BR" };  // not pointers: a pointer table lands in RAM
+    constexpr int RING_CHECKS      = 16;                          // points of the next ring checked before the spiral may grow
 }
 
 void SpiralFindAnchors::configure(const SpiralFindAnchorsConfig& config) {
@@ -87,6 +87,19 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
     if (_sweep.done()) {
         _status  = Status::Swept;
         _solving = false;  // the final solve starts over with every sample
+        holdAll(d);
+        return _out;
+    }
+    // Almost nothing usable after the first laps: stop now rather than circle for the rest of the run and then fail
+    if (_sweep.laps() >= _cfg.noDataLaps && _sweep.sampleCount() < _cfg.noDataSamples) {
+        char detail[80];
+        snprintf(detail,
+                 sizeof(detail),
+                 "%d samples in %.1f laps, most lost to %s",
+                 _sweep.sampleCount(),
+                 double(_sweep.laps()),
+                 SpiralSweep::lossName(_sweep.mainLoss()));
+        fail("too little usable data", detail);
         holdAll(d);
         return _out;
     }

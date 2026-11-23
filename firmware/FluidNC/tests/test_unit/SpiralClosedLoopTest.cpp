@@ -49,8 +49,9 @@ namespace {
     Outcome run(VirtualMaslow&                              m,
                 const double*                               est,
                 SpiralFindAnchorsConfig                     cfg,
-                int                                         capacity = 4000,
-                std::function<void(double, VirtualMaslow&)> perturb  = nullptr) {
+                int                                         capacity     = 4000,
+                std::function<void(double, VirtualMaslow&)> perturb      = nullptr,
+                double                                      currentScale = 1) {
         std::vector<SpiralSample> buf(capacity);
         SpiralFindAnchors         fa;
         fa.configure(cfg);
@@ -75,7 +76,8 @@ namespace {
                 cmd.mode[i]   = out.mode[i];
                 cmd.holdMm[i] = out.holdMm[i];
                 cmd.pullKg[i] = out.pullKg[i];
-                cur[i]        = out.mode[i] == SpiralBeltMode::Pull ? out.pullAdc[i] : 0;  // the current loop holds its target
+                // the current loop holds its target (times currentScale, for a belt that can't)
+                cur[i] = out.mode[i] == SpiralBeltMode::Pull ? float(currentScale * out.pullAdc[i]) : 0;
             }
             if (fa.status() != SpiralFindAnchors::Status::Running) {
                 break;
@@ -205,6 +207,21 @@ TEST(SpiralClosedLoop, StopsWhenABeltSlips) {
     });
     ASSERT_EQ(o.status, SpiralFindAnchors::Status::Failed);
     EXPECT_EQ(o.failure.rfind("BR ", 0), 0u) << o.failure;
+}
+
+TEST(SpiralClosedLoop, StopsEarlyWhenAlmostNoDataIsUsable) {
+    // The pulling belts never get near their target currents, so no sample passes the gate. The run must stop after
+    // the first laps and say why, not circle for the rest of the run.
+    VirtualMaslow m;
+    for (int i = 0; i < 5; i++) {
+        m.P[i] = MINI[i];
+    }
+    m.armExt  = 151;
+    Outcome o = run(m, MINI, configFor(MINI, 151, 50), 4000, nullptr, 0.5);
+    ASSERT_EQ(o.status, SpiralFindAnchors::Status::Failed);
+    EXPECT_NE(o.failure.find("too little usable data"), std::string::npos) << o.failure;
+    EXPECT_NE(o.failure.find("current off target"), std::string::npos) << o.failure;
+    EXPECT_LT(o.seconds, 120) << "it took " << o.seconds << " s to give up";
 }
 
 TEST(SpiralClosedLoop, FinishesWithAFullBuffer) {

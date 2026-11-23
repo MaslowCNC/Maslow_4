@@ -60,6 +60,11 @@ struct SpiralCommand {
 class SpiralSweep {
 public:
     enum class Phase { Idle, LeadIn, Out, Ring, Back, LeadOut, Done, Failed };
+    // Why a tick's data was not kept (the first reason that applied), for tuning on a machine: three belts were
+    // held; the tension plan could not be solved; starting or stopping; a belt that had just started pulling was
+    // still taking up; a pulling belt's current was off its target; a held belt was too far from its target.
+    enum class Loss : uint8_t { None, ThreeHeld, NoPlan, Ramp, TakeUp, Current, Lag, COUNT };
+    static const char* lossName(Loss why);
 
     static constexpr unsigned long TICK_MS          = 10;
     static constexpr unsigned long HOLD_ERROR_MS    = 300;
@@ -105,6 +110,11 @@ public:
     float                targetY() const { return _y; }
     int                  forcedGrowth() const { return _forced; }
     float                keptFraction() const { return _movingTicks ? float(_keptTicks) / _movingTicks : 0; }
+    long                 movingTicks() const { return _movingTicks; }
+    long                 keptTicks() const { return _keptTicks; }
+    long                 lostTicks(Loss why) const { return _lost[int(why)]; }
+    Loss                 mainLoss() const;                                     // the reason that cost the most ticks so far
+    float                holdError(int belt) const { return _holdErr[belt]; }  // held belt: reading minus target, mm
     bool                 pulling(int belt) const { return _pull[belt]; }
 
 private:
@@ -161,6 +171,8 @@ private:
 
     float       _pathMm      = 0;
     long        _movingTicks = 0, _keptTicks = 0;
-    const char* _failure      = "";
-    char        _failText[48] = {};
+    long        _lost[int(Loss::COUNT)] = {};
+    float       _holdErr[4]             = {};
+    const char* _failure                = "";
+    char        _failText[48]           = {};
 };

@@ -68,10 +68,13 @@ Format: **title** — what goes wrong, where, and how we found it.
 ## Low: state machine and storage
 
 - [ ] **STOP during other belt operations leaves the in-progress state.** STOP during
-  Extend, Find Anchors or Release Tension leaves state 3, 6 or 8 with no motion, and Extend,
-  Find Anchors and Release Tension are each refused from their own state, so only a retract
-  gets out of it. Apply Tension (5) is handled (`Calibration::stopTakingSlack`). Seen by reading
-  the code (2026-11-04), not tested.
+  Extend or Release Tension leaves state 3 or 8 with no motion, and each is refused from its
+  own state, so only a retract gets out of it. Apply Tension (5) and Find Anchors (6) are
+  handled (`Calibration::stopTakingSlack`, `Calibration::stopFindAnchors`: both end where a
+  failed run ends). Seen by reading the code (2026-11-04), not tested. The Find Anchors fix
+  (2026-11-23) also resets the state `move_with_slack()` and the measurement keep between
+  calls: a run restarted after a stop mid-move would otherwise have stepped on in the old
+  move's direction. Not yet tested on a machine.
 - [ ] **CALIBRATION_COMPUTING (9) is unreachable.** Nothing requests it.
 - [ ] **`$CALRESET` from READY_TO_CUT is silently rejected.**
 - [ ] **NVS state isn't tied to the config file.** Belt positions, Z and G54 are shared

@@ -29,6 +29,10 @@ struct SpiralFindAnchorsConfig {
     // a setting such as encoderTeeth is wrong (on the Mini, 22 instead of 35 fitted at ~1.1 mm rms)
     float abortRmsMm     = 1.5f;
     float abortAfterLaps = 1.0f;
+    // Fewer than noDataSamples samples after noDataLaps: the data gate is rejecting nearly everything (the belts
+    // can't hold their currents or follow their targets), and the run stops
+    float noDataLaps    = 1.5f;
+    int   noDataSamples = 10;
 };
 
 struct SpiralOutput {
@@ -92,6 +96,6 @@ private:
     double        _finalRms = 0, _finalMax = 0;
     bool          _finalConverged = false;
 
-    const char* _failure      = "";
-    char        _failText[80] = {};
+    const char* _failure       = "";
+    char        _failText[128] = {};
 };

@@ -261,6 +261,89 @@ TEST(SpiralSweep, FailsWhenAPullingBeltIsPulledOut) {
     EXPECT_NE(std::string(h.sweep.failure()).find("was pulled out"), std::string::npos) << h.sweep.failure();
 }
 
+TEST(SpiralSweep, EveryTickIsKeptOrHasAReason) {
+    Harness h(MINI, MINI);
+    h.begin();
+    while (h.tick()) {}
+    ASSERT_TRUE(h.sweep.done());
+    long lost = 0;
+    for (int i = 1; i < int(SpiralSweep::Loss::COUNT); i++) {
+        lost += h.sweep.lostTicks(SpiralSweep::Loss(i));
+    }
+    EXPECT_EQ(h.sweep.movingTicks(), h.sweep.keptTicks() + lost);
+    EXPECT_EQ(h.sweep.lostTicks(SpiralSweep::Loss::None), 0);
+    EXPECT_GT(h.sweep.lostTicks(SpiralSweep::Loss::TakeUp), 0);     // after every handover
+    EXPECT_GT(h.sweep.lostTicks(SpiralSweep::Loss::ThreeHeld), 0);  // a few percent of the path
+    EXPECT_GT(h.sweep.lostTicks(SpiralSweep::Loss::Ramp), 0);       // the start, the turn and the end
+    EXPECT_EQ(h.sweep.lostTicks(SpiralSweep::Loss::Current), 0);    // this harness always reports the current on target
+}
+
+TEST(SpiralSweep, NamesTheMainReasonDataWasLost) {
+    Harness h(MINI, MINI);
+    h.begin();
+    const bool never[4] = { false, false, false, false };  // no pulling belt ever reaches its current
+    for (int k = 0; k < 6000; k++) {
+        h.now += SpiralSweep::TICK_MS;
+        h.m.readings(h.d);
+        const SpiralCommand& cmd = h.sweep.update(h.now, h.d, never);
+        ASSERT_FALSE(h.sweep.failed()) << h.sweep.failure();
+        h.m.step(cmd, h.now / 1000.0);
+    }
+    EXPECT_EQ(h.sweep.sampleCount(), 0);
+    EXPECT_EQ(h.sweep.mainLoss(), SpiralSweep::Loss::Current);
+    EXPECT_STREQ(SpiralSweep::lossName(h.sweep.mainLoss()), "current off target");
+}
+
+TEST(SpiralSweep, OffsetsAreWorkedOutOnlyWhileTwoBeltsHold) {
+    // With the anchors wrong, a belt that starts holding is off the model's distance by some mm (its offset), and
+    // its target then closes on the model at offsetDecayMmS. While three belts hold, the targets must follow the
+    // model's distance exactly instead: shortening one would pull it against the two that set the sled's position.
+    const double wrong[5] = { MINI[0] + 40, MINI[1] - 35, MINI[2] - 30, MINI[3] + 45, MINI[4] + 38 };
+    Harness      h(MINI, wrong);
+    h.begin();
+    double ex[4], ey[4];
+    spiraltest::anchorsOf(wrong, ex, ey);
+    SpiralBeltMode lastMode[4];
+    double         lastTarget[4] = {}, lastModel[4] = {};
+    bool           have            = false;
+    long           threeHeldChecks = 0, twoHeldDecays = 0;
+    double         worstThreeHeld = 0;
+    const double   step           = h.cfg.offsetDecayMmS * SpiralSweep::TICK_MS / 1000.0;
+    while (true) {
+        h.now += SpiralSweep::TICK_MS;
+        h.m.readings(h.d);
+        const bool           ok[4] = { true, true, true, true };
+        const SpiralCommand& cmd   = h.sweep.update(h.now, h.d, ok);
+        if (h.sweep.done() || h.sweep.failed()) {
+            break;
+        }
+        int held = 0;
+        for (int i = 0; i < 4; i++) {
+            held += cmd.mode[i] == SpiralBeltMode::Hold;
+        }
+        for (int i = 0; i < 4; i++) {
+            const double model = std::hypot(h.sweep.targetX() - ex[i], h.sweep.targetY() - ey[i]);
+            if (have && cmd.mode[i] == SpiralBeltMode::Hold && lastMode[i] == SpiralBeltMode::Hold) {
+                const double drift = std::fabs((cmd.holdMm[i] - lastTarget[i]) - (model - lastModel[i]));
+                if (held == 3) {
+                    worstThreeHeld = std::max(worstThreeHeld, drift);
+                    threeHeldChecks++;
+                } else if (drift > 0.5 * step) {
+                    twoHeldDecays++;
+                }
+            }
+            lastMode[i]   = cmd.mode[i];
+            lastTarget[i] = cmd.holdMm[i];
+            lastModel[i]  = model;
+        }
+        have = true;
+        h.m.step(cmd, h.now / 1000.0);
+    }
+    ASSERT_GT(threeHeldChecks, 100);
+    EXPECT_GT(twoHeldDecays, 1000);  // the offsets are being worked out the rest of the time
+    EXPECT_LT(worstThreeHeld, 0.2 * step) << "a held belt's target moved off the model's path while three belts held";
+}
+
 TEST(SpiralSweep, KeepsTheBeltsTightWithAWrongAnchorEstimate) {
     const double wrong[5] = { MINI[0] + 40, MINI[1] - 35, MINI[2] - 30, MINI[3] + 45, MINI[4] + 38 };
     Harness      h(MINI, wrong);

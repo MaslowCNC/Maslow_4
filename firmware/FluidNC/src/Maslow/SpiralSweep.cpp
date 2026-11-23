@@ -9,9 +9,9 @@
 #include <cstdio>
 
 namespace {
-    constexpr float   TWO_PI        = 6.28318531f;
-    constexpr float   MIN_SPEED     = 1.0f;  // mm/s at the very start and end of a segment
-    const char* const BELT_NAMES[4] = { "TL", "TR", "BL", "BR" };
+    constexpr float TWO_PI           = 6.28318531f;
+    constexpr float MIN_SPEED        = 1.0f;                        // mm/s at the very start and end of a segment
+    const char      BELT_NAMES[4][3] = { "TL", "TR", "BL", "BR" };  // not pointers: a pointer table lands in RAM
 
     void anchorsOf(const double* a, float ax[4], float ay[4]) {
         ax[0] = float(a[0]);
@@ -34,6 +34,37 @@ namespace {
         tj = (uix * fy - uiy * fx) / det;
         return true;
     }
+}
+
+const char* SpiralSweep::lossName(Loss why) {
+    switch (why) {
+        case Loss::ThreeHeld:
+            return "three belts held";
+        case Loss::NoPlan:
+            return "no tension plan";
+        case Loss::Ramp:
+            return "starting or stopping";
+        case Loss::TakeUp:
+            return "belts taking up";
+        case Loss::Current:
+            return "current off target";
+        case Loss::Lag:
+            return "held belts lagging";
+        default:
+            return "none";
+    }
+}
+
+SpiralSweep::Loss SpiralSweep::mainLoss() const {
+    Loss worst = Loss::None;
+    long most  = 0;
+    for (int i = 1; i < int(Loss::COUNT); i++) {
+        if (_lost[i] > most) {
+            most  = _lost[i];
+            worst = Loss(i);
+        }
+    }
+    return worst;
 }
 
 void SpiralSweep::configure(const SpiralSweepConfig& config) {
@@ -79,12 +110,15 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
     _t             = 0;
     _pathMm        = 0;
     _movingTicks = _keptTicks = 0;
-    _failure                  = "";
-    _segDist                  = 0;
-    _speedNow                 = 0;
-    _rolesSet                 = false;
-    _wn                       = 0;
-    _wLen                     = 0;
+    for (long& n : _lost) {
+        n = 0;
+    }
+    _failure  = "";
+    _segDist  = 0;
+    _speedNow = 0;
+    _rolesSet = false;
+    _wn       = 0;
+    _wLen     = 0;
     for (int i = 0; i < 4; i++) {
         _pull[i]          = false;
         _offset[i]        = 0;
@@ -392,18 +426,6 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     }
 
     assignRoles(rate, d, D);
-
-    float       target[4] = {};
-    const float decay     = _cfg.offsetDecayMmS * dt;
-    for (int i = 0; i < 4; i++) {
-        if (!_pull[i]) {
-            _offset[i] = _offset[i] > decay ? _offset[i] - decay : (_offset[i] < -decay ? _offset[i] + decay : 0.0f);
-            target[i]  = D[i] + _offset[i];
-        }
-    }
-
-    // Tension plan: the pulling targets that leave the held belts at the measuring tension, with friction along the
-    // path. The coefficients say how the held tensions follow an error in the pulling ones (for the solver).
     int pl[4], hl[4], npl = 0, nhl = 0;
     for (int i = 0; i < 4; i++) {
         if (_pull[i]) {
@@ -412,6 +434,22 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
             hl[nhl++] = i;
         }
     }
+
+    // A held belt follows the model's distance plus the offset it started with, which is worked out slowly. Not while
+    // three belts hold: two set the sled's position, so shortening a third one's target would pull it against them.
+    float       target[4] = {};
+    const float decay     = nhl == 2 ? _cfg.offsetDecayMmS * dt : 0.0f;
+    for (int i = 0; i < 4; i++) {
+        _holdErr[i] = 0;
+        if (!_pull[i]) {
+            _offset[i]  = _offset[i] > decay ? _offset[i] - decay : (_offset[i] < -decay ? _offset[i] + decay : 0.0f);
+            target[i]   = D[i] + _offset[i];
+            _holdErr[i] = d[i] - target[i];
+        }
+    }
+
+    // Tension plan: the pulling targets that leave the held belts at the measuring tension, with friction along the
+    // path. The coefficients say how the held tensions follow an error in the pulling ones (for the solver).
     const float t0 = _cfg.tensionKg, f = _cfg.frictionKg;
     float       plan[4] = { t0, t0, t0, t0 }, coef[4] = {};
     bool        planOk = false;
@@ -467,15 +505,34 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     if (moving) {
         _movingTicks++;
     }
-    bool    ok   = moving && npl == 2 && planOk && v >= 0.5f * _cfg.speed;
-    uint8_t mask = 0;
+    uint8_t mask     = 0;
+    bool    takingUp = false, offCurrent = false, lagging = false;
     for (int i = 0; i < 4; i++) {
         if (_pull[i]) {
             mask |= uint8_t(1 << i);
-            ok = ok && _roleStart[i] - d[i] >= _cfg.takeUpMm && pullOk[i];
+            takingUp   = takingUp || _roleStart[i] - d[i] < _cfg.takeUpMm;
+            offCurrent = offCurrent || !pullOk[i];
         } else {
-            ok = ok && std::fabs(d[i] - target[i]) <= FOLLOW_MM;
+            lagging = lagging || std::fabs(d[i] - target[i]) > FOLLOW_MM;
         }
+    }
+    Loss why = Loss::None;
+    if (npl != 2) {
+        why = Loss::ThreeHeld;
+    } else if (!planOk) {
+        why = Loss::NoPlan;
+    } else if (v < 0.5f * _cfg.speed) {
+        why = Loss::Ramp;
+    } else if (takingUp) {
+        why = Loss::TakeUp;
+    } else if (offCurrent) {
+        why = Loss::Current;
+    } else if (lagging) {
+        why = Loss::Lag;
+    }
+    const bool ok = moving && why == Loss::None;
+    if (moving && !ok) {
+        _lost[int(why)]++;
     }
     if (_wn > 0 && (!ok || mask != _wMask)) {
         emitWindow();

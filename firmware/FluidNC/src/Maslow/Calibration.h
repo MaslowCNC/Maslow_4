@@ -62,6 +62,7 @@ public:
     void printCurrentState();
     bool requestStateChange(int newState);
     void stopTakingSlack();  // $STOP during Apply Tension
+    void stopFindAnchors();  // $STOP during Find Anchors
 
     // Set extended state variables (used when restoring from NVS)
     void setExtendedState(bool tl, bool tr, bool bl, bool br);

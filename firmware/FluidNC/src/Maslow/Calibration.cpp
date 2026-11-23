@@ -288,6 +288,13 @@ namespace {
     }
 }  // namespace
 
+// State of take_measurement_avg_with_check() and move_with_slack() that outlives one call. A Find Anchors run that
+// ends early ($STOP, a failure) must not hand it to the next run: a move resumed with the last run's direction, step
+// sizes and target would never reach its end point, and a measurement would mix in the readings taken before the stop.
+static int  measurementRun = 0;     // the run within the waypoint's measurement
+static bool moveStarting   = true;  // the next call of move_with_slack() begins a move
+static void endMeasurementRuns();   // forgets a measurement that was in progress
+
 // Helper function to get MaslowKinematics instance
 static Kinematics::MaslowKinematics* getKinematics() {
     using namespace Kinematics;
@@ -340,6 +347,7 @@ void Calibration::stopTakingSlack() {
     bool recovering = recoveringBelts;
     takeSlack       = false;
     recoveringBelts = false;
+    endMeasurementRuns();  // the next measurement starts from its first run
     if (recovering) {
         requestStateChange(UNKNOWN);
     } else {
@@ -348,6 +356,18 @@ void Calibration::stopTakingSlack() {
         }
         requestStateChange(EXTENDEDOUT);
     }
+}
+
+// $STOP during Find Anchors: as with Apply Tension, nothing else left CALIBRATION_IN_PROGRESS once the update loop
+// stopped running it ($CAL is refused from there), so the machine sat in state 6 until a retract or a restart, either
+// of which loses the belt setup. Go where a failed run goes: Belts Extended, from where Find Anchors or Apply Tension
+// can be run again.
+void Calibration::stopFindAnchors() {
+    if (currentState != CALIBRATION_IN_PROGRESS) {
+        return;
+    }
+    resetCalibrationState();
+    requestStateChange(EXTENDEDOUT);
 }
 
 // Set extended state variables (used when restoring from NVS)
@@ -516,6 +536,8 @@ bool Calibration::requestStateChange(int newState) {
                     lastRecomputePassed = false;
                     releaseSpiral();
                     spiralThisRun = true;
+                    endMeasurementRuns();
+                    moveStarting = true;
                 }
 
                 currentState = CALIBRATION_IN_PROGRESS;
@@ -1267,6 +1289,11 @@ namespace {
     constexpr int    SPIRAL_FINAL_SLICE = 128;     // final-fit samples per loop, while the belts hold still
     constexpr float  SPIRAL_TRACE_MM    = 50;      // one "Waypoint N coordinates" line (the WebUI's trace) per this much path
     constexpr double SPIRAL_WARN_RMS_MM = 0.5;     // a fit this rough is saved, with a warning
+    constexpr unsigned long SPIRAL_PROGRESS_MS = 5000;    // one progress line this often while it moves
+    constexpr int           SPIRAL_LOSSES      = int(SpiralSweep::Loss::COUNT);
+    // Char arrays, not pointers: a table of pointers lands in RAM on this build
+    constexpr char SPIRAL_ARM_NAMES[ARM_COUNT][3]       = { "TL", "TR", "BL", "BR" };
+    constexpr char SPIRAL_LOSS_NAMES[SPIRAL_LOSSES][12] = { "", "three held", "no plan", "ramp", "take-up", "current", "lag" };
 }
 
 // The whole spiral run in one block: the samples (~140 KB) and the run's state, solver included. It is allocated in
@@ -1279,7 +1306,70 @@ struct SpiralRun {
     float             tracedMm   = 0;
     int               traceCount = 0;
     bool              holding    = false;  // the sweep is over: the belts hold still while the final fit runs
+    SpiralOutput      lastOut;             // the belts' last commands, for the line logged when a run stops
+    unsigned long     lastProgress = 0;
+    long              seenMoving = 0, seenKept = 0;  // sweep counters at the last progress line
+    long              seenLost[SPIRAL_LOSSES] = {};
+    char              line[400];  // the progress line is built here, not on the update loop's stack
 };
+
+// "kept 61 % (take-up 9, current 21, lag 4)": how much of the data between two counts was kept, and what the rest
+// was lost to (percent of the time moving). Returns the characters written.
+static int spiralKeptText(char* buf, size_t size, const SpiralSweep& sweep, long moving0, long kept0, const long* lost0) {
+    const long moving = sweep.movingTicks() - moving0;
+    auto       pct    = [moving](long n) { return moving > 0 ? int(100.0f * float(n) / float(moving) + 0.5f) : 0; };
+    int        n      = snprintf(buf, size, "kept %d %%", pct(sweep.keptTicks() - kept0));
+    bool       any    = false;
+    for (int i = 1; i < SPIRAL_LOSSES && n < int(size); i++) {
+        const int p = pct(sweep.lostTicks(SpiralSweep::Loss(i)) - (lost0 ? lost0[i] : 0));
+        if (p > 0) {
+            n += snprintf(buf + n, size - n, "%s%s %d", any ? ", " : " (", SPIRAL_LOSS_NAMES[i], p);
+            any = true;
+        }
+    }
+    if (any && n < int(size)) {
+        n += snprintf(buf + n, size - n, ")");
+    }
+    return std::min(n, int(size) - 1);
+}
+
+// One line on how the sweep is going, for tuning it on a machine: where it is, how much of the data since the last
+// line was kept and why the rest wasn't, the latest fit, and each belt (held: reading minus target in mm; pulling:
+// planned tension, measured / target current, PWM)
+static void logSpiralProgress(SpiralRun& run, const SpiralOutput& out, const float current[ARM_COUNT]) {
+    const SpiralFindAnchors& fa    = run.fa;
+    const SpiralSweep&       sweep = fa.sweep();
+    char*                    buf   = run.line;
+    const int                size  = int(sizeof(run.line));
+    int n = snprintf(buf, size, "Spiral: lap %.2f at %d %%, %d samples, ", double(sweep.laps()), int(100 * sweep.rho()), sweep.sampleCount());
+    n += spiralKeptText(buf + n, size - n, sweep, run.seenMoving, run.seenKept, run.seenLost);
+    if (fa.estimates() > 0) {
+        n += snprintf(buf + n, size - n, ", fit %.2f mm", fa.estimateRms());
+    } else {
+        n += snprintf(buf + n, size - n, ", no estimate yet");
+    }
+    for (int arm = 0; arm < ARM_COUNT && n < size - 1; arm++) {
+        if (out.mode[arm] == SpiralBeltMode::Pull) {
+            n += snprintf(buf + n,
+                          size - n,
+                          " | %s pull %.1fkg %d/%d pwm %d",
+                          SPIRAL_ARM_NAMES[arm],
+                          double(out.pullKg[arm]),
+                          int(lroundf(current[arm])),
+                          int(lroundf(out.pullAdc[arm])),
+                          -out.pwm[arm]);
+        } else {
+            n += snprintf(buf + n, size - n, " | %s hold %+.1f", SPIRAL_ARM_NAMES[arm], double(sweep.holdError(arm)));
+        }
+    }
+    log_info(buf);
+
+    run.seenMoving = sweep.movingTicks();
+    run.seenKept   = sweep.keptTicks();
+    for (int i = 0; i < SPIRAL_LOSSES; i++) {
+        run.seenLost[i] = sweep.lostTicks(SpiralSweep::Loss(i));
+    }
+}
 
 void Calibration::releaseSpiral() {
     if (!spiral) {
@@ -1366,6 +1456,7 @@ bool Calibration::spiralStart() {
     }
     const double anchors[5] = { kinematics->getTlX(), kinematics->getTlY(), kinematics->getTrX(), kinematics->getTrY(), kinematics->getBrX() };
     spiral->fa.begin(millis(), d, pos, anchors, spiral->samples, SPIRAL_CAPACITY);
+    spiral->lastProgress = millis();
 
     log_info("Spiral Find Anchors: " << 2 * halfW << " x " << 2 * halfH << " mm, " << spiralTurns << " laps at " << spiralSpeed << " mm/s, "
                                      << cfg.sweep.tensionKg << " kg, " << unsigned(sizeof(SpiralRun) / 1024) << " KB of PSRAM");
@@ -1399,10 +1490,12 @@ void Calibration::spiral_loop() {
     if (fa.status() == SpiralFindAnchors::Status::Running) {
         const SpiralOutput& out = fa.update(now, d, pos, current);
         if (fa.status() == SpiralFindAnchors::Status::Failed) {
+            logSpiralProgress(*spiral, spiral->lastOut, current);  // the belts as they were when it stopped
             spiralFail(fa.failure());
             return;
         }
         if (fa.status() == SpiralFindAnchors::Status::Running) {
+            spiral->lastOut = out;
             for (int arm = 0; arm < ARM_COUNT; arm++) {
                 if (out.mode[arm] == SpiralBeltMode::Pull) {
                     if (out.pwm[arm] < 0) {
@@ -1425,6 +1518,10 @@ void Calibration::spiral_loop() {
                 spiral->tracedMm = sweep.pathMm();
                 log_info("Waypoint " << ++spiral->traceCount << " coordinates: X=" << Maslow.x << " Y=" << Maslow.y);
             }
+            if (now - spiral->lastProgress >= SPIRAL_PROGRESS_MS) {
+                spiral->lastProgress = now;
+                logSpiralProgress(*spiral, out, current);
+            }
             if (fa.estimates() > 0 && sweep.laps() >= spiral->loggedLaps + 0.5f) {
                 spiral->loggedLaps = sweep.laps();
                 const double* p    = fa.params();
@@ -1442,8 +1539,9 @@ void Calibration::spiral_loop() {
         for (int arm = 0; arm < ARM_COUNT; arm++) {
             Maslow.axis[arm].setTarget(Maslow.axis[arm].getPosition());
         }
+        spiralKeptText(spiral->line, sizeof(spiral->line), fa.sweep(), 0, 0, nullptr);
         log_info("Spiral Find Anchors: fitting " << fa.sweep().sampleCount() << " samples from " << fa.sweep().pathMm() / 1000
-                                                 << " m of path (" << int(100 * fa.sweep().keptFraction()) << " % kept)");
+                                                 << " m of path, " << spiral->line);
     }
     for (int arm = 0; arm < ARM_COUNT; arm++) {
         Maslow.axis[arm].recomputePID();
@@ -2487,20 +2585,27 @@ void allocateMeasurements() {
 }
 
 void freeMeasurements() {
-    for (int i = 0; i < 4; ++i) {
-        delete[] measurements[i];
+    if (measurements) {  // may already be freed: resetCalibrationState() ends a measurement in progress too
+        for (int i = 0; i < 4; ++i) {
+            delete[] measurements[i];
+        }
+        delete[] measurements;
+        measurements = nullptr;
     }
-    delete[] measurements;
-    measurements = nullptr;
     delete balanced;  // the waypoint's measurement is over
     balanced = nullptr;
+}
+
+static void endMeasurementRuns() {
+    measurementRun = 0;
+    freeMeasurements();
 }
 
 // Takes a series of measurements, calculates average and records calibration data;  Returns true when it's done and the result has been stored
 // There is way too much being done in this function. It needs to be split apart and cleaned up
 bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
     //take 5 measurements in a row, (ignoring the first one), if they are all within 1mm of each other, take the average and record it to the calibration data array
-    static int   run         = 0;
+    int&         run         = measurementRun;  // file scope, so a run that ends early can reset it
     static float avg         = 0;
     static float sum         = 0;
     static bool  measureFlex = false;
@@ -2721,7 +2826,7 @@ bool Calibration::move_with_slack(double fromX, double fromY, double toX, double
 
     //This is where we want to introduce some slack so the system
     static unsigned long moveBeginTimer = millis();
-    static bool          decompress     = true;
+    bool&                decompress     = moveStarting;  // file scope, so a run that ends early can reset it
     float                stepSize       = 0.09;  // Increased by 50% from 0.06 for faster calibration movement
 
     static int direction = UP;
@@ -3233,11 +3338,13 @@ void Calibration::allocateCalibrationMemory() {
 void Calibration::deallocateCalibrationMemory() {
     delete[] calibrationGrid;
     calibrationGrid = nullptr;
-    for (int i = 0; i < CALIBRATION_GRID_SIZE_MAX; ++i) {
-        delete[] calibration_data[i];
+    if (calibration_data) {  // resetCalibrationState() can run when nothing was allocated
+        for (int i = 0; i < CALIBRATION_GRID_SIZE_MAX; ++i) {
+            delete[] calibration_data[i];
+        }
+        delete[] calibration_data;
+        calibration_data = nullptr;
     }
-    delete[] calibration_data;
-    calibration_data = nullptr;
 }
 
 // Function to reset all calibration state variables to initial values
@@ -3267,6 +3374,8 @@ void Calibration::resetCalibrationState() {
     deallocateCalibrationMemory();
     releaseSpiral();
     spiralThisRun = true;
+    endMeasurementRuns();
+    moveStarting = true;
 
     log_info("Find Anchors state reset");
 }

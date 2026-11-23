@@ -186,9 +186,10 @@ namespace Machine {
 
         handler.item(M + "_Retract_Current_Threshold", Maslow.calibration.retractCurrentThreshold, 0, 3500);
         handler.item(M + "_Measure_Tension", Maslow.calibration.measureTensionKg, 0.0, 16.0);
-        // Spiral Find Anchors (experimental). Left out of a saved config while it is off, so the file stays readable by
-        // older firmware, which rejects keys it does not know. Turn it on with $/Maslow_Spiral=true.
-        if (handler.handlerType() != Configuration::HandlerType::Generator || Maslow.calibration.spiralFindAnchors) {
+        // Spiral Find Anchors (experimental). Never written to a saved or dumped config, so the file stays readable by
+        // firmware without it, which rejects keys it does not know (config alarm). So it is off after every restart:
+        // turn it on with $/Maslow_Spiral=true.
+        if (handler.handlerType() != Configuration::HandlerType::Generator) {
             handler.item(M + "_Spiral", Maslow.calibration.spiralFindAnchors);
             handler.item(M + "_Spiral_Speed", Maslow.calibration.spiralSpeed, 5.0, 30.0);
             handler.item(M + "_Spiral_Turns", Maslow.calibration.spiralTurns, 2, 8);

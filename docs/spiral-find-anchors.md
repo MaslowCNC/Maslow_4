@@ -13,7 +13,6 @@ has not run on a machine yet. See [Before trusting it](#before-trusting-it).
 
 ```
 $/Maslow_Spiral=true
-$CO
 ```
 
 | Setting | Default | |
@@ -22,10 +21,18 @@ $CO
 | `Maslow_Spiral_Speed` | 15 | mm/s along the path (5–30) |
 | `Maslow_Spiral_Turns` | 4 | laps, out and back together (2–8) |
 
+**The spiral settings are never saved.** They are off (and at their defaults) after every restart, and
+`$CO` and `$CD` leave them out. Firmware without the spiral treats a key it does not know as a config
+error and boots into a config alarm, so a `maslow.yaml` that carried them would break every other build.
+They do not show in the web UI's settings either.
+
 The measuring tension is `Maslow_Measure_Tension` if it is set, otherwise 9 kg. The area is the grid's: 40 %
-of the frame, or the grid width and height you set, inside the work area you set. The spiral settings are
-written to `maslow.yaml` only while the spiral is on, so the file stays readable by older firmware. It works
-on horizontal machines only: on a vertical one Find Anchors uses the grid and says so.
+of the frame, or the grid width and height you set, inside the work area you set. It works on horizontal
+machines only: on a vertical one Find Anchors uses the grid and says so.
+
+**Stopping.** Stop (`$STOP`) during the spiral, as during any Find Anchors, ends in Belts Extended: the belts
+stay hooked and their lengths stay known, so Find Anchors can be started again from wherever the sled is.
+The spiral's own safety stops end there too.
 
 Run Find Anchors as usual: Retract, Extend, Apply Tension, then Find Anchors. On a 4340 x 3230 frame the
 simulation takes about 17 minutes, against about 29 for the 89-point grid. On the Mini the two take about the
@@ -44,8 +51,10 @@ doesn't work either, because the anchors are still wrong and the belts would fig
 The pulling targets are chosen so the held belts land at the measuring tension, with the sled's sliding friction
 in the force balance (a moving version of `planBalancedPull()`). The belt directions come from the sled position
 fitted to the four measured lengths. Roles rotate with the direction of travel, and each handover is bumpless:
-a belt that starts holding starts where it is. When three belts get longer at once (~2–3 % of the path), three
-are position-controlled and nothing is recorded.
+a belt that starts holding starts where it is, and its target then closes on the model's distance at 1 mm/s.
+When three belts get longer at once (~2–3 % of the path), three are position-controlled, nothing is recorded,
+and the targets just follow the model's distance: closing one in would pull it against the two that set the
+sled's position.
 
 ## How the anchors are estimated
 
@@ -58,6 +67,10 @@ are position-controlled and nothing is recorded.
   waits at most one lap: circling one ring adds little and lets slow tension drift build up.
 - If, after the first lap, an estimate's residual is above 1.5 mm, the run stops: a belt is slipping or
   snagged, or a setting is wrong.
+- If fewer than 10 samples have passed the data gate after 1.5 laps, the run stops and names what most of
+  the data was lost to. A sample is kept only while two belts pull at known tensions, both have taken up
+  1 mm since they started pulling, both currents are within 25 % of their targets, both held belts are
+  within 2 mm of theirs, and the speed is steady. These thresholds are guesses until tuned on a machine.
 - At the end, all four belts hold still while the final fit runs (in slices). It must pass the grid's
   quality gates (converged, rms ≤ 5 mm, worst residual ≤ 15 mm) before the anchors are saved, as today.
   Above 0.5 mm rms it warns.
@@ -67,7 +80,8 @@ are position-controlled and nothing is recorded.
 One block in PSRAM while it runs: 3,000 samples × 48 bytes plus the run's state, about 150 KB of the
 ~1.9 MB free. It is allocated explicitly with `MALLOC_CAP_SPIRAM`, because a plain allocation that PSRAM
 can't serve would quietly fall back to internal RAM. It is freed on every way out (completion, failure,
-`$STOP`, E-stop). Internal RAM gains only the settings and a pointer.
+`$STOP`, E-stop). Internal RAM gains only the settings, a pointer and two flags. Name tables are kept as
+character arrays: a table of string pointers lands in RAM on this build.
 
 ## Log lines
 
@@ -75,12 +89,20 @@ can't serve would quietly fall back to internal RAM. It is freed on every way ou
 |---|---|
 | `Spiral Find Anchors: W x H mm, N laps at S mm/s, T kg, K KB of PSRAM` | start |
 | `Waypoint N coordinates: X=.. Y=..` | every 50 mm (the WebUI's Find Anchors trace, same format as the grid's) |
-| `Spiral Find Anchors: lap L, N samples, fit rms R mm, spiral at P %, tl=(..) tr=(..) brX=..` | every half lap |
-| `Spiral Find Anchors: fitting N samples from M m of path (K % kept)` | the sweep is over |
+| `Spiral: lap L at P %, N samples, kept K % (take-up 9, current 21, ...), fit R mm \| TL hold +0.8 \| BL pull 9.6kg 846/815 pwm 92 \| ...` | every 5 s, and once more when a run stops itself |
+| `Spiral Find Anchors: lap L, N samples, fit rms R mm, spiral at P %, tl=(..) tr=(..) brX=..` | every half lap, once there is an estimate |
+| `Spiral Find Anchors: fitting N samples from M m of path, kept K % (...)` | the sweep is over |
 | `Spiral Find Anchors fit: rms=..mm max=..mm samples=N converged=.. arm tension errors (kg): ..` | the final fit |
 | `CLBM:[...]` | up to 100 of the samples, for offline checks |
 | `Find Anchors recompute complete: ...`, then the usual `Find Anchors complete` | saved |
-| `Spiral Find Anchors stopped: <reason>` (error) | a guard or the residual check stopped it |
+| `Spiral Find Anchors stopped: <reason>` (error) | a guard, the residual check or the no-data check stopped it |
+
+The `Spiral:` line is for tuning. `kept` is the share of the last 5 s whose data passed the gate, and the
+brackets say what the rest was lost to, in percent: `three held`, `no plan` (the force balance could not be
+solved), `ramp` (starting or stopping), `take-up` (a belt had just started pulling), `current` (a pulling
+belt's current was off its target) and `lag` (a held belt was more than 2 mm from its target). A held belt
+shows its reading minus its target in mm; a pulling belt shows its planned tension, measured / target
+current (ADC) and PWM.
 
 ## Code
 
