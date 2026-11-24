@@ -229,6 +229,15 @@ namespace foc {
         };
         volatile float g_cur2_kr = 0, g_cur2_ki = 0;   // the twice-per-turn compensation's learning gain (background())
 
+#ifdef ONE_MOTOR_TEST
+        // Test build (#ONLY, BRINGUP.md "one motor at a time"): the one motor that is driven, -1 = both.  The other
+        // bridge stays off (MOE clear) and its control does not run: its angle error reads 0 and it never trips.
+        volatile int8_t g_only = -1;
+        inline bool     driven(int k) { return g_only < 0 || g_only == k; }
+#else
+        constexpr bool driven(int) { return true; }
+#endif
+
         void resetControl(Motor& m) {
             m.flux_a = m.flux_b = 0;
             m.ial_prev = m.ibe_prev = 0;
@@ -535,6 +544,7 @@ namespace foc {
             float kp, kd, ki;
             posGains(&kp, &kd, &ki);
             for (int k = 0; k < 2; k++) {
+                if (!driven(k)) continue;
                 Motor& m = mot[k];
                 // The rotor lags the open-loop vector by its load angle: that is the starting error,
                 // so the closed loop pulls the rotor onto the same reference and the Z does not move.
@@ -572,6 +582,7 @@ namespace foc {
             // of the spin current: it could not hold the rotor and the slip check stopped the spin 70 ms
             // after the hand-back (2026-11-20).  The hand-over seeds the same way (handoverToClosed).
             for (int k = 0; k < 2; k++) {
+                if (!driven(k)) continue;
                 Motor& m     = mot[k];
                 float  we_cl = m.obs_w;   // the speed the closed loop fed forward
                 float  vdc   = m.int_d - we_cl * g_tun.l * m.iq_ref;
@@ -694,6 +705,7 @@ namespace foc {
             static int pattern_turn = 0;
             pattern_turn ^= 1;
             for (int k = 0; k < 2; k++) {
+                if (!driven(k)) continue;
                 Motor& m = mot[k];
                 float ref  = wrapPi(m.dir * g_alpha + g_phi + m.c);
                 observerUpdate(m, ref, k == pattern_turn);
@@ -723,6 +735,7 @@ namespace foc {
             g_angle_err_max = fmaxf(fabsf(mot[0].eps), fabsf(mot[1].eps));
 
             for (int k = 0; k < 2; k++) {
+                if (!driven(k)) continue;
                 Motor& m = mot[k];
                 float wref = m.dir * g_omega_cmd + g_phi_rate;   // the reference angle's own speed
                 if (g_mode == Mode::Open) {
@@ -965,8 +978,8 @@ namespace foc {
         g_omega_cmd  = 0;
         hw::writeDuty(0, 0, 0, 0);
         hw::writeDuty(1, 0, 0, 0);
-        bool ok1 = hw::enableOutputs(0);
-        bool ok  = ok1 && hw::enableOutputs(1);
+        bool ok1 = !driven(0) || hw::enableOutputs(0);
+        bool ok  = ok1 && (!driven(1) || hw::enableOutputs(1));
         if (ok) g_enabled = true;
         else {
             g_enable_fail = ok1 ? "TIM8 MOE would not set" : "TIM1 MOE would not set";
@@ -1016,6 +1029,7 @@ namespace foc {
         float w = g_omega_cmd;
         if (w <= 0) return false;
         for (int k = 0; k < 2; k++) {
+            if (!driven(k)) continue;
             const Motor& m = mot[k];
             if (fabsf(m.obs_w_lock - m.dir * w) > tol * w) return false;
             float fl = sqrtf(m.flux_a * m.flux_a + m.flux_b * m.flux_b) / g_tun.flux;
@@ -1294,4 +1308,13 @@ namespace foc {
     void phaseGains(int k, float g[3]) {
         for (int p = 0; p < 3; p++) g[p] = mot[k].gain[p];
     }
+
+#ifdef ONE_MOTOR_TEST
+    bool setOnly(int motor) {
+        if (g_enabled) return false;
+        g_only = (int8_t)motor;
+        return true;
+    }
+    int only() { return g_only; }
+#endif
 }

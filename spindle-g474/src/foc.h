@@ -158,4 +158,10 @@ namespace foc {
     // Per-phase current gain corrections (#GCAL / #GAIN), 1 = nominal.  Not kept across a reboot.
     void setPhaseGains(int m, const float g[3]);
     void phaseGains(int m, float g[3]);
+
+#ifdef ONE_MOTOR_TEST
+    // Test build (#ONLY): drive motor 0 or 1 alone, the other bridge off; -1 = both.  False while the drive is on.
+    bool setOnly(int motor);
+    int  only();
+#endif
 }

@@ -1156,6 +1156,18 @@ static void maintenance(const char* line) {
         linkEvent("MSG", "SLOW: slow ADC2 conversions %s", a < 0.5f ? "free-running" : a < 1.5f ? "after the current samples" : "off");
     } else if (!strcmp(word, "VER")) {
         linkEvent("MSG", "spindle firmware %s, %s %s", FW_VERSION, __DATE__, __TIME__);
+#ifdef ONE_MOTOR_TEST
+    } else if (!strcmp(word, "ONLY")) {
+        // 0 = both motors, 1 / 2 = that motor alone (the other bridge stays off, its rotor is free).
+        if (n >= 2 && (g_spinning || !foc::setOnly(a > 1.5f ? 1 : a > 0.5f ? 0 : -1)))
+            linkEvent("WARN", "ONLY refused: the drive must be off");
+        linkEvent("MSG", "ONLY: %s", foc::only() < 0 ? "both motors" : foc::only() ? "motor 2 alone" : "motor 1 alone");
+        return;
+    } else if (!strcmp(word, "CLK")) {
+        // This chip's clock (the internal oscillator) against the sender's: its microseconds since boot.
+        linkEvent("MSG", "CLK: %lu us", (unsigned long)micros());
+        return;
+#endif
     } else {
         linkEvent("MSG", "# commands: STAT LOG <ms> VLOG <ms> ALIGN [V] [ms] CL <0|1> CUR <kp> <ki> POS <kp> <kd> <ki> POSBW <min> <full rpm> "
                          "OLKI <ki> DTC <ns> [knee A] PLL <Hz> OBSK <gain> HARM [gain] CUR2 [gain] IHOLD/ISPIN/IBOOST/ILIM <A> "

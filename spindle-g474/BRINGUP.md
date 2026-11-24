@@ -645,8 +645,8 @@ the bench, so only differences inside one recording count):
   at the sound's bands either (flat ~2-3 mA/rtHz, the measurement's own noise).
 
 So it is not the control reacting to measurement noise, not the low-frequency current ripple and not the PWM
-ripple current. Not varied yet: the bus voltage (switching edges, common-mode voltage), one motor against two,
-the motor frames' grounding, and where the sound leaves (motors, board or supply).
+ripple current. Not varied yet: the bus voltage (switching edges, common-mode voltage), the motor frames'
+grounding, and where the sound leaves (motors, board or supply). One motor against two: see the next section.
 
 `g474-bench40` (`-D PWM_CARRIER_MULT=2`): the bridges switch at 40 kHz while the sampling and the control stay
 at 20 kHz. Both timers load their duties once per 50 us, on the peak the samples are taken on (RCR = 3; TIM8's
@@ -660,7 +660,71 @@ long.
 **Open, found on the way:** ~13 s after that `E` from 14000 RPM (after 50 s of `#NOISE 4000` every 0.4 s) the
 G474 stopped sending anything on the link - no status lines, no replies, no watchdog reset - until
 `$Spindle/G474=RESET` three minutes later ("previous boot: main loop last at 'trip recorder'", the loop's last
-breadcrumb). Cause not found. `E` is also what the bench scripts send to abort.
+breadcrumb). Cause not found. `E` is also what the bench scripts send to abort. It happened again the same
+afternoon with no `E` at all (next section).
+
+## One motor at a time (board 2, 2026-11-24, loose motors)
+
+`g474-bench1` (`-D ONE_MOTOR_TEST`) adds two bench commands; the normal builds are unchanged by it (same sizes,
+`driven()` is a constant there):
+
+- `#ONLY <0|1|2>`: 0 = both motors, 1 / 2 = that output alone. The other bridge stays off (MOE clear) and its
+  control does not run, so its rotor is free and its angle error reads 0. Refused while the drive is on. The
+  mode lasts until the G474 resets.
+- `#CLK`: the G474's `micros()`, for comparing its clock with the sender's.
+
+Simulation (`test/sim` with `-DONE_MOTOR_TEST` and a scratch `ONLY=` option): either motor alone hands over,
+runs to 24000 RPM and back down with no fault; only the checks that need both rotors fail. On the board: six
+spins, 3 s at 3070 RPM then 17 s at 14000 RPM each, all clean, interrupt 26-27 us with one motor against 38-39
+with two.
+
+| 14000 RPM | output 1: iq sd / id sd A, 2x share | output 2: iq sd / id sd A, 2x share |
+|---|---|---|
+| output 1 alone | 0.20 / 0.25, 3.2 % at -110 deg | off |
+| output 2 alone | off | 0.13 / 0.17, 1.9 % at +158 deg |
+| both | 0.18 / 0.24, 3.2 % | 0.15 / 0.20, 1.8 % |
+| motors swapped: output 1 alone | 0.20 / 0.20, 1.9 % at -178 deg | off |
+| motors swapped: output 2 alone | off | 0.13 / 0.18, 3.0 % at -123 deg |
+| motors swapped: both | 0.18 / 0.18, 1.9 % | 0.16 / 0.20, 3.0 % |
+
+- **The user, listening: before the swap the rough sound was there only with output 2's motor running** (alone
+  or with the other); output 1's motor alone was clean. They then swapped the two motors' wires and the same
+  three spins were repeated; what they heard is not recorded here yet.
+- **The swap shows in the data**: the twice-per-turn share (unequal phases, a property of the motor) moved with
+  the motors - 3.0-3.2 % is the motor first on output 1, 1.9 % the one first on output 2, the one that sounded
+  rough.
+- **The measured current ripple belongs to the output, not the motor**: iq sd 0.20 A on output 1 and 0.13 A on
+  output 2 with either motor. So the rough motor is, by every figure the drive has, the smoother one: smaller
+  twice-per-turn share, and no more ripple than the other on the same output.
+- With one bridge off, its three sense channels still show 0.26-0.28 A sd of common-mode noise (phase sum)
+  while the other motor runs at 14000 RPM, against 0.16 A at 3070. Output 2's own phase-sum noise is 0.30 A
+  alone and 0.44-0.46 A with both running.
+- The mean iq at 14000 RPM is not a usable measure of drag: it reads -0.07 A (braking) on output 2 for a motor
+  that only has friction to overcome, and differs by 0.1-0.17 A between the outputs for the same motor. During
+  the sampled zero vector the current moves along the back-EMF at we x flux / L = 0.15 A per microsecond at
+  14000 RPM, so a sample a fraction of a microsecond off the vector's centre reads that much off. Not looked into.
+- **The G474's clock, measured** (`#CLK` against the computer's clock over 12 minutes): +0.190 %. So "14000 RPM"
+  is 14027 RPM (233.78 Hz, the tone in the recordings), and the companion tone found 0.2 % below it sits at the
+  commanded frequency within +-0.02 % at all four speeds. Nothing else in the system is known to run at that
+  frequency; coincidence with a mechanical 0.2 % slip (a ring creeping on its seat) is not ruled out. Changing the
+  oscillator's trim by one step (0.3 %) would tell the two apart: a slip keeps its ratio, a second clock does not.
+
+**Link problems seen on the way (both open):**
+
+- **Silent link, second time, and no `E` involved.** The G474 booted at 11:53 (flash), ran one spin, then sat
+  idle; from 13:01:25 (about 4106 s after boot) the XY board heard nothing from it for 2 h 9 min ("no data from
+  spindle board for 7752965 ms") and it answered no command, until `$Spindle/G474=RESET`. Its main loop was
+  still running ("previous boot: main loop last at 'slow analog'", the first time 'trip recorder'; no watchdog
+  reset). The first time was at about 12387 s after boot, 13 s after an `E`; in between the same boot had
+  passed 9793 s with the link fine, so it is not a timer wrapping at a fixed time. Next step: keep the UART's
+  state and the transmit queue's fill in the reset-surviving registers, so the next time shows which side is stuck.
+- **A stray byte at boot was read as a command.** After a `$Spindle/G474=FLASH` the first line the G474 received
+  was `RC100`: one stray `R` in front of the XY board's `C100` (fan). `R` is "remove tool", so the tool state
+  machine went to "Unloading Tool" with a 150 mm Z move as its target (`phi 0.0/6750.0 deg`); the drive did not
+  turn on. A reset cleared it. On a machine this is an unrequested Z move after a spindle update. `processLine`
+  takes the first character alone: `R`, `G`, `D`, `E` should require a line of exactly that one character, and
+  `S` / `Z` a number that uses the whole rest of the line. **After every flash, check `#STAT` shows `phi 0.0/0.0`
+  before any spin**, and `$Spindle/G474=RESET` if it does not.
 
 ## Verified without hardware
 
