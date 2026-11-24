@@ -98,8 +98,13 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
 
     const float minHalf = std::max(std::min(_cfg.halfWidth, _cfg.halfHeight), 1.0f);
     _rho0               = std::min(std::max(_cfg.firstRing / minHalf, 0.05f), 0.6f);
-    const float laps    = _cfg.outAndBack ? std::max(_cfg.turns, 2) / 2.0f : float(std::max(_cfg.turns, 1));
-    _pitch              = (1 - _rho0) / laps;
+    // Out to the outer ring in outLaps, then the rest of the laps on the outer ring: that is where the readings say
+    // most about the anchors (the middle says next to nothing). Half of them each way when it goes out and back.
+    const float outLaps  = std::max(_cfg.outLaps, 0.25f);
+    const float ringLaps = std::max(float(_cfg.turns) - outLaps, 1.0f);
+    _ringEach            = _cfg.outAndBack ? ringLaps / 2 : ringLaps;
+    _ringTotal           = 0;
+    _pitch               = (1 - _rho0) / outLaps;
     _theta              = -TWO_PI / 4;  // start at the bottom of the first ring, heading +x (anticlockwise)
     _rho                = _rho0;
     _backTheta          = 0;
@@ -182,7 +187,7 @@ float SpiralSweep::segmentRemaining(float dpdth) const {
         case Phase::Ring:
             return _ringLeft * dpdth;
         case Phase::Back:
-            return std::max(0.0f, (_rho - _rho0) / std::max(_pitch, 1e-3f)) * TWO_PI * dpdth;
+            return std::max(0.0f, _ringTotal - _backTheta) * dpdth;
         default:
             return 1e9f;  // the way out runs straight into the outer ring
     }
@@ -238,8 +243,13 @@ void SpiralSweep::advance(float ds) {
                 }
                 _rho = std::min(want, 1.0f);
                 if (_rho >= 1) {
-                    _phase    = Phase::Ring;
-                    _ringLeft = TWO_PI;
+                    // Round the outer ring, and on to the next side (left or right) to turn back there: at the top
+                    // and bottom one pull is at its limit, and starting from rest there needs more than it may give
+                    _phase            = Phase::Ring;
+                    const float end   = _theta + TWO_PI * _ringEach;
+                    const float atEnd = _cfg.outAndBack ? std::ceil(end / (TWO_PI / 2) - 1e-3f) * (TWO_PI / 2) : end;
+                    _ringLeft         = atEnd - _theta;
+                    _ringTotal        = _ringLeft;
                 }
             } else if (_phase == Phase::Ring) {
                 _theta += dth;
@@ -254,13 +264,11 @@ void SpiralSweep::advance(float ds) {
                     }
                 }
             } else {
-                // Back in the other direction, between the outbound rings: half a pitch further in after the first lap
+                // Back round the outer ring the other way, as far as it came: every belt that pulled on the way
+                // round now holds and the other way about
                 _theta -= dth;
                 _backTheta += dth;
-                const float u = _backTheta / TWO_PI;
-                _rho          = 1 - _pitch * u - 0.5f * _pitch * std::min(u, 1.0f);
-                if (_rho <= _rho0) {
-                    _rho      = _rho0;
+                if (_backTheta >= _ringTotal) {
                     toLeadOut = true;
                 }
             }

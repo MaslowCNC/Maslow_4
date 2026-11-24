@@ -10,9 +10,10 @@
 
 // The motion and data side of the spiral Find Anchors (Maslow_Spiral).
 //
-// The sled follows an elliptical spiral out from the centre and, by default, back in between the outbound rings
-// in the opposite direction, so every part of the area is crossed both ways. All four belts stay tight the whole
-// time:
+// The sled spirals out from the centre to the outer ring in about a lap, goes round the outer ring, turns back at
+// one side and goes round it the other way, so every part of the ring is crossed both ways, then returns to the
+// centre. The outer ring is where the readings pin the anchors down; the way out is only as long as it takes for
+// the anchor estimate to be good enough to go there. All four belts stay tight the whole time:
 //  - the two belts getting longer fastest are position-controlled: they set the path;
 //  - the other two are reeled in at a set current: they take up whatever the real geometry needs, so the belts
 //    stay tight even while the anchor estimate is still wrong.
@@ -33,8 +34,9 @@ struct SpiralSweepConfig {
     float halfHeight        = 500;
     float firstRing         = 150;               // radius of the first ring (mm)
     float speed             = 15;                // along the path (mm/s)
-    int   turns             = 4;                 // laps, out and back together
-    bool  outAndBack        = true;              // spiral back in between the outbound rings, the other way round
+    int   turns             = 4;                 // laps in all: the way out, then the outer ring
+    float outLaps           = 1;                 // laps from the first ring out to the outer one (if allowed to grow)
+    bool  outAndBack        = true;              // half the outer-ring laps one way, half back the other way
     float tensionKg         = 9;                 // measuring tension
     float frictionKg        = 2;                 // sliding friction of the sled
     float armExtMm          = 153.4f;            // arm length + belt end extension (stretch compensation)
@@ -44,7 +46,7 @@ struct SpiralSweepConfig {
     float offsetDecayMmS    = 1.0f;              // how fast a held belt's starting offset is worked out
     float holdErrorMm       = 8;                 // a held belt this far off its target for HOLD_ERROR_MS: fail
     float payoutMm          = 3;                 // a pulling belt this much (+ stretch) longer than its shortest: fail
-    float growStep          = 0.05f;             // how far the spiral may grow per check of the anchor uncertainty
+    float growStep          = 0.1f;              // how far the spiral may grow per check of the anchor uncertainty
     float accel             = 20;                // mm/s^2 when starting and stopping
     // The position loop that drives a held belt (MotorUnit::recomputePID through DCMotor::runAtPWM): its output is
     // holdFloorPwm + holdGainPwmPerMm x (target - reading), and a belt paying out at v needs about holdPwmPerMmS x v.
@@ -170,6 +172,8 @@ private:
     float _theta = 0, _rho = 0, _rho0 = 0, _pitch = 0, _rhoAllowed = 1;
     float _backTheta = 0;  // angle travelled on the way back
     float _ringLeft  = 0;
+    float _ringEach  = 1;  // laps of the outer ring each way
+    float _ringTotal = 0;  // angle of the outer ring travelled before the turn back
     float _heldTheta = 0;  // angle travelled while held at the allowed ring
     int   _forced    = 0;
     float _laps      = 0;

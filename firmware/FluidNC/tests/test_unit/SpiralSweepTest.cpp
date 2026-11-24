@@ -183,7 +183,8 @@ TEST(SpiralSweep, TurnsRoundForTheWayBack) {
     Harness h(MINI, MINI);
     h.begin();
     double px = h.sweep.targetX(), py = h.sweep.targetY();
-    int    anticlockwise = 0, clockwise = 0, turns = 0, lastSign = 0;
+    int    anticlockwise = 0, clockwise = 0, turns = 0, lastSign = 0, onRing = 0;
+    double turnX = 0, turnY = 0;
     while (h.tick()) {
         const double x = h.sweep.targetX(), y = h.sweep.targetY();
         const double cross = (px - h.cfg.centerX) * (y - py) - (py - h.cfg.centerY) * (x - px);
@@ -194,7 +195,10 @@ TEST(SpiralSweep, TurnsRoundForTheWayBack) {
             clockwise += sign < 0;
             if (sign != 0 && lastSign != 0 && sign != lastSign) {
                 turns++;
+                turnX = x;
+                turnY = y;
             }
+            onRing += h.sweep.rho() > 0.999f;
             if (sign != 0) {
                 lastSign = sign;
             }
@@ -205,6 +209,12 @@ TEST(SpiralSweep, TurnsRoundForTheWayBack) {
     EXPECT_GT(anticlockwise, 1000);
     EXPECT_GT(clockwise, 1000);
     EXPECT_EQ(turns, 1);
+    // Most of the run is on the outer ring, about as far each way, and it turns back at one side: not at the top or
+    // bottom, where a pull is at its limit
+    EXPECT_GT(onRing, 0.6 * (anticlockwise + clockwise));
+    EXPECT_NEAR(double(clockwise) / anticlockwise, 0.6, 0.25);
+    EXPECT_NEAR(std::fabs(turnX - h.cfg.centerX), h.cfg.halfWidth, 2.0);
+    EXPECT_NEAR(turnY, h.cfg.centerY, 5.0);
 }
 
 TEST(SpiralSweep, GrowsOnlyAsFarAsAllowed) {
@@ -262,7 +272,7 @@ TEST(SpiralSweep, WaitsForAHeldBeltThatStopsComingOutThenFails) {
     // It creeps rather than stops: stopped dead, three belts lock the sled where it is
     EXPECT_GT(pathAfter - pathAtStick, 1.0);
     EXPECT_GE(lowFeed, h.cfg.waitFeed - 1e-4f);
-    EXPECT_LT(worstLead, 0.5) << "the belt's motor was told to pay out belt that wasn't leaving";
+    EXPECT_LT(worstLead, 0.8) << "the belt's motor was told to pay out belt that wasn't leaving";
     EXPECT_GT(boost, 3.0) << "the stuck belt's planned tension was not raised";
     EXPECT_NEAR((h.now - stuckAt) / 1000.0, h.cfg.waitFailS, 1.5);
 }

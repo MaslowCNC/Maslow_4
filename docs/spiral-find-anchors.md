@@ -2,9 +2,15 @@
 
 Find Anchors normally stops at 17 to 89 grid points and pulls the belts tight at each one. With
 `Maslow_Spiral` on, it measures while it moves instead. After the usual measurement at the centre, the
-sled spirals out over the same area as the grid and back in between the outbound rings, in the
-opposite direction. All four belts stay tight the whole time, and the anchor estimate improves as it
-goes.
+sled spirals out to the edge of the grid's area in about a lap, goes round the outer ring, turns back
+at one side and goes round it the other way, then returns to the centre. All four belts stay tight the
+whole time, and the anchor estimate improves as it goes.
+
+Why the outer ring: with 400 samples and 0.3 mm of random noise, a spiral spread over the whole area pins
+the anchors to 0.81 mm (all five numbers together), the outer ring alone to 0.45 mm. Samples near the
+centre add nothing. A rectangle is no better than the ellipse (0.43 mm) and has corners to stop at.
+Diagonals through the centre can't separate the anchors at all. A 1.5 times larger ring would give
+0.20 mm, but the pulls are already at their limit at the top and bottom of this one.
 
 **Status:** experimental. The first run on a machine (a Mini, 2026-11-23) followed the path for 18 s and then
 stopped itself: a belt that was paying out had lost its tension, because the belts reeling in held their target
@@ -22,8 +28,8 @@ $/Maslow_Spiral=false
 | Setting | Default | |
 |---|---|---|
 | `Maslow_Spiral` | true (on this branch) | use the spiral for Find Anchors |
-| `Maslow_Spiral_Speed` | 15 | mm/s along the path (5–30) |
-| `Maslow_Spiral_Turns` | 4 | laps, out and back together (2–8) |
+| `Maslow_Spiral_Speed` | 25 (on trial on this branch; tuned at 15) | mm/s along the path (5–30) |
+| `Maslow_Spiral_Turns` | 4 | laps in all: about one out, the rest on the outer ring, half each way (2–8) |
 
 **The spiral settings are never saved.** On this branch the spiral is on after every restart (send
 `$/Maslow_Spiral=false` to use the grid until the next restart), the other two are at their defaults, and
