@@ -13,17 +13,20 @@ currents without reaching the planned tension. See [What the first run showed](#
 
 ## Turning it on
 
+On this branch it is on by default. To use the grid instead until the next restart:
+
 ```
-$/Maslow_Spiral=true
+$/Maslow_Spiral=false
 ```
 
 | Setting | Default | |
 |---|---|---|
-| `Maslow_Spiral` | false | use the spiral for Find Anchors |
+| `Maslow_Spiral` | true (on this branch) | use the spiral for Find Anchors |
 | `Maslow_Spiral_Speed` | 15 | mm/s along the path (5–30) |
 | `Maslow_Spiral_Turns` | 4 | laps, out and back together (2–8) |
 
-**The spiral settings are never saved.** They are off (and at their defaults) after every restart, and
+**The spiral settings are never saved.** On this branch the spiral is on after every restart (send
+`$/Maslow_Spiral=false` to use the grid until the next restart), the other two are at their defaults, and
 `$CO` and `$CD` leave them out. Firmware without the spiral treats a key it does not know as a config
 error and boots into a config alarm, so a `maslow.yaml` that carried them would break every other build.
 They do not show in the web UI's settings either.

@@ -87,7 +87,7 @@ public:
     //Spiral Find Anchors (Maslow_Spiral, experimental). After the measurement at the centre, the sled spirals out and
     //back in while all four belts stay tight, and the anchors are estimated as it goes, instead of stopping at grid
     //points (SpiralFindAnchors.h). Horizontal machines only.
-    bool    spiralFindAnchors = false;
+    bool    spiralFindAnchors = true;  // on by default on this branch; never saved (MachineConfig.cpp)
     float   spiralSpeed       = 15;  // mm/s along the path (Maslow_Spiral_Speed)
     int32_t spiralTurns       = 4;   // laps, out and back together (Maslow_Spiral_Turns)
     void    releaseSpiral();         // frees the spiral's memory; safe when there is none
