@@ -65,9 +65,17 @@ constexpr uint32_t PWM_FREQUENCY_HZ = PWM_FREQUENCY_OVERRIDE_HZ;
 #else
 constexpr uint32_t PWM_FREQUENCY_HZ = 20000;
 #endif
-// Centre-aligned: the counter goes 0 -> ARR -> 0 once per PWM period.
-constexpr uint32_t PWM_ARR          = TIMER_CLOCK_HZ / (2 * PWM_FREQUENCY_HZ);   // 4250
-constexpr float    PWM_PERIOD_S     = 1.0f / PWM_FREQUENCY_HZ;
+// Test builds (BRINGUP.md "PWM ripple"): PWM_CARRIER_MULT = 2 switches the bridges at twice PWM_FREQUENCY_HZ while
+// the sampling and the control stay at PWM_FREQUENCY_HZ.  The duties still load once per control period, at the peak
+// the samples are taken on, and hold for two carrier periods (hw.cpp), so the control's timing does not change: only
+// the ripple current (half) and the switching losses (double) do.
+#ifndef PWM_CARRIER_MULT
+#define PWM_CARRIER_MULT 1
+#endif
+// Centre-aligned: the counter goes 0 -> ARR -> 0 once per carrier period.
+constexpr uint32_t PWM_ARR          = TIMER_CLOCK_HZ / (2 * PWM_FREQUENCY_HZ * PWM_CARRIER_MULT);   // 4250
+constexpr float    PWM_PERIOD_S     = 1.0f / PWM_FREQUENCY_HZ;                  // the control period
+constexpr float    PWM_CARRIER_PERIOD_S = PWM_PERIOD_S / PWM_CARRIER_MULT;      // one switching period
 // The ADC trigger (TIM1 OC4REF on TRGO2) is high while CNT > ARR - SAMPLE_LEAD_TICKS: it rises
 // 118 ns before the peak and stays high 235 ns, several ADC clocks (23.5 ns at 42.5 MHz), so the
 // ADCs cannot miss it.  The 0.29 us sampling window then sits about centred on the peak.
@@ -90,9 +98,11 @@ constexpr uint32_t DEADTIME_NS      = 100;
 // 30 is inside both.  Check it again under motor load (the 36 V rail moves, the logic load does not).
 constexpr uint32_t SYNC_PERIOD_TICKS = 340;   // 500 kHz at 170 MHz
 constexpr uint32_t SYNC_HIGH_TICKS   = 17;    // 100 ns high pulse
-constexpr uint32_t SYNC_RISE_TICKS   = 30;    // rising edge, ticks after the PWM peak (0 .. 339)
+// A PWM_CARRIER_MULT build triggers the ADCs from the update event itself, SAMPLE_LEAD_TICKS later than OC4REF does:
+// the clock moves with them.
+constexpr uint32_t SYNC_RISE_TICKS   = PWM_CARRIER_MULT > 1 ? 30 + SAMPLE_LEAD_TICKS : 30;   // rising edge, ticks after the PWM peak (0 .. 339)
 // The clock must divide the PWM period exactly (a PWM_FREQUENCY_OVERRIDE_HZ experiment build leaves it off).
-constexpr bool     SYNC_AVAILABLE    = 2 * PWM_ARR == 25 * SYNC_PERIOD_TICKS;
+constexpr bool     SYNC_AVAILABLE    = 2 * PWM_ARR * PWM_CARRIER_MULT == 25 * SYNC_PERIOD_TICKS;
 // Start the clock at boot, before the current-sense zero is measured: once U9 is locked its ripple lands on the
 // samples as a fixed offset (board 2 on USB power: up to ~100 counts on M1b), which the zero then takes out.
 // A board without the capacitor (v1.0 unmodified) just toggles an unconnected pin.  #SYNC 0 turns it off.

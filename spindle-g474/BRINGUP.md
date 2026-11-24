@@ -619,6 +619,49 @@ learned. It learns in closed loop above 2500 RPM, holds below, and every start l
 **Not tested on hardware:** load (a cut) and a Z move while spinning (simulation only), the XY board's Spindle
 On path (bench `#SPIN` only), and board 1.
 
+## The noise the user hears: what it is not (board 2, 2026-11-24, loose motors, phone recordings)
+
+The user: the motors sound "a bit like a bad bearing vibrating", much rougher than on the ESC1 bench, and the same
+motor is quiet on other ESCs. Four phone recordings of bench spins, analysed off-line (band levels, tones at
+multiples of the turning rate, slow pulsing; levels are dB re the recording's full scale with the phone lying on
+the bench, so only differences inside one recording count):
+
+- **Mostly noise, not tones.** Tones on whole multiples of the turning rate carry 5 % of the 0.06-12 kHz power
+  at 14000 RPM, 7 % at 20030, 16 % at 22000 and 22 % at 24000 (three and six times per turn are the strong
+  ones from 20000 up). The rest is broadband, in bands that do not move with speed (about 0.7-1.3, 2.3-2.9,
+  3.3-4.2 and 5.5-6 kHz), and it is real noise, not a comb of PWM x rotation lines. Level: at the room's floor
+  at 3070 RPM, 20 dB above it at 14000, another 5 dB at 24000.
+- **The 0.7-1.3 kHz band comes in bursts**: +4 dB once per 2.1 s at 14000 RPM and once per 1.34 s at 22000,
+  i.e. once per ~490 turns (weak and irregular at 20030 and 24000). Not the test script (3.3 s cycle).
+- **It needs the drive.** `E` (outputs off, the motors coast) at 14000 RPM: everything above 500 Hz falls by
+  more than 30 dB within half a second, to the room's floor, tones included, while the rotors (3e-6 kg m^2,
+  ~1.4 mNm of drag) should still be above 80 % of their speed. No falling tone of the coasting rotors could be
+  found in the recording, so the "still turning" part rests on that estimate.
+- **None of this changes it** (each within about 1 dB in every band, same recording, same phone position):
+  `#CUR2 0`, `#HARM 0`, `#OBSK 0`; the current loops at half and a quarter of their gain (`#CUR 0.1 500`,
+  `#CUR 0.05 250`); `#NOISE` sampling and link printing; and a 40 kHz carrier (the `g474-bench40` build below).
+  With `#CUR2 0` the measured ripple tripled (iq sd 0.18 -> 0.57 A, id 0.24 -> 0.65 A on motor 1) and the sound
+  stayed the same: currents of that size at 467 Hz are inaudible next to it. The measured currents show no hump
+  at the sound's bands either (flat ~2-3 mA/rtHz, the measurement's own noise).
+
+So it is not the control reacting to measurement noise, not the low-frequency current ripple and not the PWM
+ripple current. Not varied yet: the bus voltage (switching edges, common-mode voltage), one motor against two,
+the motor frames' grounding, and where the sound leaves (motors, board or supply).
+
+`g474-bench40` (`-D PWM_CARRIER_MULT=2`): the bridges switch at 40 kHz while the sampling and the control stay
+at 20 kHz. Both timers load their duties once per 50 us, on the peak the samples are taken on (RCR = 3; TIM8's
+update is moved onto TIM1's), the ADCs are triggered by TIM1's update event instead of OC4REF (118 ns later; the
+U9 sync clock's edge moves with it, 30 -> 50 ticks), and the dead-time compensation is worked out against the
+carrier period. On board 2: boots, 40 control interrupts per 2 ms, sync phase error 0, sense noise at rest as
+the normal build, and one spin 3070 -> 14000 RPM with the same ripple figures as 20 kHz (iq sd 0.19 / 0.17 A,
+id sd 0.22 / 0.20 A, 38 us). Not run above 14000 RPM or under load; the low-side time at high duty is half as
+long.
+
+**Open, found on the way:** ~13 s after that `E` from 14000 RPM (after 50 s of `#NOISE 4000` every 0.4 s) the
+G474 stopped sending anything on the link - no status lines, no replies, no watchdog reset - until
+`$Spindle/G474=RESET` three minutes later ("previous boot: main loop last at 'trip recorder'", the loop's last
+breadcrumb). Cause not found. `E` is also what the bench scripts send to abort.
+
 ## Verified without hardware
 
 - `pio run` and `pio run -e g474-bench` build (87 KB of 128 KB flash, 61 KB of 128 KB RAM).

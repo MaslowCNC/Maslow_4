@@ -1588,7 +1588,7 @@ void setup() {
         linkEvent("ERR", "spindle drive init failed: %s - motors stay off", why);
     } else {
         linkEvent("MSG", "spindle %s ready: G474 FOC, PWM %lu Hz, update on the %s", FW_VERSION,
-                  (unsigned long)PWM_FREQUENCY_HZ, hw::g_update_phase);
+                  (unsigned long)(PWM_FREQUENCY_HZ * PWM_CARRIER_MULT), hw::g_update_phase);
     }
     hw::watchdogStart();
 

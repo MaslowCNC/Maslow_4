@@ -365,7 +365,7 @@ namespace foc {
         // three duties fit in 0..DUTY_MAX (modulate), less the top phase's dead-time compensation - times
         // MAX_MODULATION.  ~20.5 V on a 36.4 V bus.
         inline float voltageLimit() {
-            float vdt = fmaxf(g_tun.deadtime_ns, 0.0f) * 1e-9f / PWM_PERIOD_S;
+            float vdt = fmaxf(g_tun.deadtime_ns, 0.0f) * 1e-9f / PWM_CARRIER_PERIOD_S;
             return MAX_MODULATION * (DUTY_MAX - vdt) * g_vbus * INV_SQRT3;
         }
 
@@ -476,7 +476,7 @@ namespace foc {
             // match it.
             float  comp[3] = { 0, 0, 0 };
             if (dt_comp) {
-                float vdt = g_tun.deadtime_ns * 1e-9f / PWM_PERIOD_S;   // as a duty
+                float vdt = g_tun.deadtime_ns * 1e-9f / PWM_CARRIER_PERIOD_S;   // as a duty
                 const float i[3] = { m.ia, m.ib, m.ic };
                 const float inv_knee = 1.0f / fmaxf(g_tun.dt_knee_a, 0.05f);
                 for (int x = 0; x < 3; x++) comp[x] = vdt * clampf(i[x] * inv_knee, -1.0f, 1.0f);
@@ -757,6 +757,9 @@ namespace foc {
 
     extern "C" void ADC5_IRQHandler(void) {
         uint32_t t0 = DWT->CYCCNT;
+#if PWM_CARRIER_MULT > 1
+        hw::g_adc_isr_cyc = t0;
+#endif
         TAMP->BKP2R = 1;   // inside the interrupt (reset-surviving diagnostics, see link.h)
         ADC5->ISR   = ADC_ISR_JEOS | ADC_ISR_JEOC;
         uint16_t raw[2][3] = {

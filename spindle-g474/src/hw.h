@@ -74,4 +74,8 @@ namespace hw {
 
     // Where the timer update event lands; written at start() for the boot log.
     extern const char* g_update_phase;
+#if PWM_CARRIER_MULT > 1
+    // DWT cycle count at the start of the last control interrupt: which carrier period the main loop is in.
+    extern volatile uint32_t g_adc_isr_cyc;
+#endif
 }

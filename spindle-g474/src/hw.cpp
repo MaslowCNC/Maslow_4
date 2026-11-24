@@ -9,6 +9,9 @@
 
 namespace hw {
     const char* g_update_phase = "unknown";
+#if PWM_CARRIER_MULT > 1
+    volatile uint32_t g_adc_isr_cyc = 0;
+#endif
 
     namespace {
         TIM_HandleTypeDef  htim[2];      // TIM1 = motor 1, TIM8 = motor 2
@@ -67,7 +70,7 @@ namespace hw {
             h.Init.CounterMode       = TIM_COUNTERMODE_CENTERALIGNED1;   // compare flags while counting down
             h.Init.Period            = PWM_ARR;
             h.Init.ClockDivision     = TIM_CLOCKDIVISION_DIV1;
-            h.Init.RepetitionCounter = 1;                                 // one update per PWM period
+            h.Init.RepetitionCounter = 2 * PWM_CARRIER_MULT - 1;          // one update per control period
             h.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
             if (HAL_TIM_PWM_Init(&h) != HAL_OK) { *why = "TIM PWM init"; return false; }
 
@@ -76,7 +79,9 @@ namespace hw {
             // BOTH bridges is on.  All five
             // ADCs start their injected conversion on TIM1's TRGO2 rising edge.
             TIM_MasterConfigTypeDef mc = {};
-            mc.MasterOutputTrigger  = TIM_TRGO_RESET;
+            // A PWM_CARRIER_MULT build samples once per control period: OC4REF comes every carrier period, the
+            // update event (TRGO) only at the peak the duties load on.
+            mc.MasterOutputTrigger  = PWM_CARRIER_MULT > 1 ? TIM_TRGO_UPDATE : TIM_TRGO_RESET;
             mc.MasterOutputTrigger2 = TIM_TRGO2_OC4REF;
             mc.MasterSlaveMode      = TIM_MASTERSLAVEMODE_DISABLE;
             if (HAL_TIMEx_MasterConfigSynchronization(&h, &mc) != HAL_OK) { *why = "TIM master config"; return false; }
@@ -164,16 +169,47 @@ namespace hw {
                 bool     up  = !(t->CR1 & TIM_CR1_DIR);
                 if (cnt > PWM_ARR * 3 / 4 && !up) return true;   // just past the peak, counting down: right phase
                 // Shift by one half period.
-                t->RCR = 0;
+                t->RCR = 2 * PWM_CARRIER_MULT - 2;
                 t->SR  = ~TIM_SR_UIF;
                 t0     = micros();
                 while (!(t->SR & TIM_SR_UIF)) {
                     if (micros() - t0 > 1000) return false;
                 }
-                t->RCR = 1;
+                t->RCR = 2 * PWM_CARRIER_MULT - 1;
             }
             return false;
         }
+
+#if PWM_CARRIER_MULT > 1
+        // With two carrier periods per update each timer could load its duties on either peak: put TIM8's on
+        // TIM1's (the one the samples are taken on).  TIM8's next update after TIM1's comes a whole control
+        // period later when they coincide, one carrier period later when they do not.
+        bool alignUpdatesTogether() {
+            const uint32_t carrier = SystemCoreClock / (PWM_FREQUENCY_HZ * PWM_CARRIER_MULT);   // CPU cycles
+            for (int attempt = 0; attempt < 4; attempt++) {
+                uint32_t t0 = micros();
+                TIM1->SR = ~TIM_SR_UIF;
+                while (!(TIM1->SR & TIM_SR_UIF)) {
+                    if (micros() - t0 > 1000) return false;
+                }
+                uint32_t c0 = DWT->CYCCNT;
+                TIM8->SR = ~TIM_SR_UIF;
+                while (!(TIM8->SR & TIM_SR_UIF)) {
+                    if (DWT->CYCCNT - c0 > 4 * carrier) return false;
+                }
+                if (DWT->CYCCNT - c0 > carrier + carrier / 2) return true;
+                // One update interval of a single carrier period moves TIM8's update to the other peak.
+                TIM8->RCR = 1;
+                TIM8->SR  = ~TIM_SR_UIF;
+                t0        = micros();
+                while (!(TIM8->SR & TIM_SR_UIF)) {
+                    if (micros() - t0 > 1000) return false;
+                }
+                TIM8->RCR = 2 * PWM_CARRIER_MULT - 1;
+            }
+            return false;
+        }
+#endif
 
         // ---------------------------------------------------------------- OPAMP PGAs
         bool initOpamps(const char** why) {
@@ -235,7 +271,7 @@ namespace hw {
             j.InjectedDiscontinuousConvMode = DISABLE;
             j.AutoInjectedConv              = DISABLE;
             j.QueueInjectedContext          = DISABLE;
-            j.ExternalTrigInjecConv         = ADC_EXTERNALTRIGINJEC_T1_TRGO2;
+            j.ExternalTrigInjecConv         = PWM_CARRIER_MULT > 1 ? ADC_EXTERNALTRIGINJEC_T1_TRGO : ADC_EXTERNALTRIGINJEC_T1_TRGO2;
             j.ExternalTrigInjecConvEdge     = ADC_EXTERNALTRIGINJECCONV_EDGE_RISING;
             j.InjecOversamplingMode         = DISABLE;
             if (HAL_ADCEx_InjectedConfigChannel(&hadc[idx], &j) != HAL_OK) { *why = "ADC injected channel"; return false; }
@@ -445,6 +481,9 @@ namespace hw {
         BOOT_TRACE_POINT("PWM counters running");
         bool ok1 = alignUpdateToPeak(TIM1);
         bool ok8 = alignUpdateToPeak(TIM8);
+#if PWM_CARRIER_MULT > 1
+        ok8 = ok8 && alignUpdatesTogether();
+#endif
         g_update_phase = (ok1 && ok8) ? "peak" : "NOT ALIGNED";
         if (!ok1 || !ok8) { *why = "PWM update event not on the peak"; return false; }
 
@@ -705,14 +744,30 @@ namespace hw {
         // Read both counters back to back and work out TIM3's count expected from TIM1's position.
         int32_t lo = 1 << 30, hi = -(1 << 30), sum = 0;
         const int N = 16;
+#if PWM_CARRIER_MULT > 1
+        int tries = 0;
+#endif
         for (int i = 0; i < N; i++) {
             __disable_irq();
             uint32_t c1  = TIM1->CNT;
             uint32_t dir = TIM1->CR1 & TIM_CR1_DIR;
             uint32_t c3  = TIM3->CNT;
+#if PWM_CARRIER_MULT > 1
+            uint32_t el = DWT->CYCCNT - g_adc_isr_cyc;   // since the control interrupt began, ~200 ticks after its peak
+#endif
             __enable_irq();
             // Ticks since the peak: counting down from ARR, or up again after the valley.
             uint32_t since = dir ? (PWM_ARR - c1) : (PWM_ARR + c1);
+#if PWM_CARRIER_MULT > 1
+            // The clock's phase is against the peak the samples are taken on, every second one.  Right after a
+            // peak its interrupt may not have run yet: read again.
+            if (since < 400 && ++tries < 64) {
+                i--;
+                delayMicroseconds(5);
+                continue;
+            }
+            if (el + 200 > since + PWM_ARR) since += 2 * PWM_ARR;
+#endif
             int32_t  want  = (int32_t)((since + SYNC_PERIOD_TICKS - g_sync_rise) % SYNC_PERIOD_TICKS);
             int32_t  e     = (int32_t)c3 - want;
             if (e > (int32_t)SYNC_PERIOD_TICKS / 2) e -= SYNC_PERIOD_TICKS;
