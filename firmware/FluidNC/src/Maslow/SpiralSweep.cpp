@@ -639,7 +639,7 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         if (_pull[i]) {
             _cmd.mode[i]      = SpiralBeltMode::Pull;
             _cmd.pullKg[i]    = plan[i];
-            _cmd.pullSpeed[i] = std::max(0.0f, -rate[i]);
+            _cmd.pullSpeed[i] = std::max(_feed < 0.999f ? _cfg.catchUpMmS : 0.0f, -rate[i]);
         } else {
             // Never further ahead of the belt than paying out a little faster than it is really leaving would take:
             // more would only unwind belt inside the arm

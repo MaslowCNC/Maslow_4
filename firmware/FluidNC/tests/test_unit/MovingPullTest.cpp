@@ -23,7 +23,7 @@ namespace {
         static constexpr double K_BELT      = 6;   // kg/mm (a ~1.7 m belt)
         static constexpr double V_MAX       = 46;  // mm/s free at full PWM
         static constexpr double DRAG        = 1;   // kg, gearbox drag while turning
-        static constexpr double BREAKAWAY   = 3;   // kg more than the load to start a stopped gearbox
+        double                  BREAKAWAY        = 3;   // kg more than the load to start a stopped gearbox
         static constexpr double BACKDRIVE   = 12;  // kg more than the motor's pull to back-drive it
         static constexpr double ADC_PER_PWM = 16;
         static constexpr double RUN_ADC_PER_MM_S = 910 / 43.975;  // no-load current at speed (free retractions)
@@ -174,6 +174,27 @@ TEST(MovingPull, StartsAgainAfterTheLatchStoppedIt) {
     }
     EXPECT_LT(slackMm, 0.5) << "the belt was left " << slackMm << " mm slack";
     EXPECT_GT(arm.tension(), 2.0);
+}
+
+// A belt standing at its target current against a sticky gearbox, with the path expecting it in (the path is waiting
+// for the sled, which only this belt can bring): it must get moving, not stand there on target
+TEST(MovingPull, NudgesABeltThatStandsStillOnTarget) {
+    Arm arm;
+    arm.BREAKAWAY = 8;
+    MovingPull pull;
+    pull.start(0, float(arm.pos));
+    const float  adc   = MovingPull::adcForKg(9);
+    const double start = arm.pos;
+    double       maxKg = 0;
+    for (unsigned long ms = 1; ms <= 6000; ms++) {
+        arm.geo -= 4 * 0.001;  // the rest of the machine lets the sled come at 4 mm/s
+        const int cmd = pull.update(ms, adc, 4, float(arm.current), float(arm.pos));
+        ASSERT_FALSE(pull.failed()) << pull.failure();
+        arm.step(cmd, 0.001);
+        maxKg = std::max(maxKg, arm.tension());
+    }
+    EXPECT_LT(arm.pos, start - 15) << "the belt came in only " << start - arm.pos << " mm in 6 s";
+    EXPECT_LT(maxKg, 18);
 }
 
 TEST(MovingPull, FailsWhenTheBeltIsPulledOut) {

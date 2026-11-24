@@ -64,6 +64,10 @@ struct SpiralSweepConfig {
     float boostRiseKgS  = 3;
     float boostFallKgS  = 0.2f;
     float boostMaxKg    = 6;
+    // While the path waits for the sled, the pulling belts are still expected in at this speed: it is their pull that
+    // brings the sled, and a pull that expects no movement lets its belt stand (a Mini, 2026-11-23: the path stopped
+    // for a held belt, the pulling belt stopped with it, and nothing moved again)
+    float catchUpMmS = 4;
 };
 
 enum class SpiralBeltMode : uint8_t { Hold, Pull };

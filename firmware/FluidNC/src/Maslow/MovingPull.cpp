@@ -40,6 +40,8 @@ void MovingPull::start(unsigned long now, float pos) {
     _latchedAt   = now;
     _latchPos    = pos;
     _latchHold   = RETRY_MS / 2;  // doubled at each latch: the first wait is RETRY_MS
+    _nudge       = 0;
+    _stallTicks  = 0;
     _failure     = nullptr;
     _pwm         = 0;
     _trim        = 0;
@@ -133,7 +135,14 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
         ffSpeed = 0;
         _trim   = std::min(_trim, 0.0f);
     }
-    _pwm      = std::max(0.0f, std::min(PWM_MAX, targetAdc / ADC_PER_PWM + ffSpeed + _trim));
+    // Standing still although the path expects it in: nudge it over its breakaway
+    if (turning || _overLatched || speedMmS < NUDGE_SPEED_MM_S) {
+        _stallTicks = 0;
+        _nudge      = std::max(0.0f, _nudge - 5.0f);
+    } else if (++_stallTicks > NUDGE_AFTER_TICKS) {
+        _nudge = std::min(NUDGE_MAX, _nudge + 1.0f);
+    }
+    _pwm      = std::max(0.0f, std::min(PWM_MAX, targetAdc / ADC_PER_PWM + ffSpeed + _trim + _nudge));
     _command  = -int(_pwm + 0.5f);
     _onTarget = std::fabs(error) <= ON_TARGET * targetAdc;
 

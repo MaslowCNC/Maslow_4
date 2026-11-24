@@ -43,6 +43,13 @@ public:
     // A latched belt that isn't turning tries again after this long, doubling up to 8 times this until the belt has
     // come in RETRY_RESET_MM since it latched
     static constexpr unsigned long RETRY_MS       = 1000;
+    // A belt that should be coming in but stands still: its current is at the target only because a stalled motor's
+    // current follows its PWM, and a stopped gearbox needs 3-6 kg more than the load to start (docs/arm-behavior.md).
+    // After NUDGE_AFTER_TICKS of that, the PWM is raised a count per tick, by NUDGE_MAX at most (~5 kg), until the
+    // belt turns; then the current means something again and the nudge is taken away.
+    static constexpr int           NUDGE_AFTER_TICKS = 15;
+    static constexpr float         NUDGE_MAX         = 25;
+    static constexpr float         NUDGE_SPEED_MM_S  = 1.0f;  // the path must expect at least this much
     static constexpr float         RETRY_RESET_MM = 1.0f;
     // At or over its target current, the speed feed-forward follows how fast the belt is really coming in (plus this
     // much), never more than the path expects. A stalled motor's current shows its PWM, not the belt tension, so a
@@ -92,6 +99,8 @@ private:
     bool          _overLatched = false;  // went over OVER_TARGET; cleared once below the target again
     unsigned long _latchedAt = 0, _latchHold = RETRY_MS / 2;
     float         _latchPos     = 0;
+    float         _nudge        = 0;
+    int           _stallTicks   = 0;
     const char*   _failure     = nullptr;
     float         _pwm         = 0;
     float         _trim        = 0;
