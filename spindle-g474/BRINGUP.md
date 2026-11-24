@@ -579,13 +579,24 @@ learned. It learns in closed loop above 2500 RPM, holds below, and every start l
   0.20 / 0.23 at 20030 in the same spin), id sd 0.46-0.82 / 0.46-0.79 A, of which three times per turn
   +-0.78 / +-0.80 A; angle error sd 0.3 / 0.4-0.5 deg; the two rotors within 0.7 deg of each other; board
   32 / 27 -> 38 / 33 C. Two things to look into:
-  1. Motor 1 needs more than the 36 V bus gives at 24000 RPM, unloaded (its flux reads 1.3 % over the
-     constant, motor 2's 2.4 % under; the compensation's own voltage is another +-3 % twice per turn). Its
-     torque current is at its roughest there, and changes from second to second.
-  2. Motor 1's torque command grows with its field-weakening current (-0.36 A at 22000 RPM with none, -0.94 A
-     at 24000 with 3.1 A, -0.60 A with 2.35 A), and both motors' d voltage reads +1.6 to +2.4 V from 20030 RPM
-     up where the model expects next to none. Both fit a control frame 6-10 deg ahead of the rotor, about one
-     PWM period at these speeds. Not confirmed: no look at the code or a test for it yet.
+  1. From cold, motor 1 needs more than the 36 V bus gives at 24000 RPM, unloaded (its flux reads 1.3 % over
+     the constant, motor 2's 2.4 % under; the compensation's own voltage is another +-3 % twice per turn).
+     Its torque current is at its roughest then, and changes from second to second. In a second spin 12
+     minutes later (29 s at 14000 RPM, 14 s each at 20030 and 22000, 15 s at 24000) it needed 1.0-1.4 A of
+     field weakening at 24000, clipped 15 periods of 300000, and its iq sd was 0.24-0.25 A (motor 2
+     0.27-0.28). Why it needed at least 0.4 V less is not established (a warmer motor: weaker magnets, less
+     drag?). That spin, iq sd then id sd (A): 14000 0.17-0.20 / 0.14-0.15, 0.23-0.24 / 0.19-0.20; 20030
+     0.18-0.20 / 0.22-0.23, 0.43-0.44 / 0.38-0.39; 22000 0.20-0.22 / 0.24-0.25, 0.51-0.52 / 0.47-0.48; 24000
+     0.24-0.25 / 0.27-0.28, 0.49-0.50 / 0.52-0.53. At 14000 RPM the phases carry 0.24 / 0.19 A rms and id
+     three times per turn is +-0.25 / +-0.16 A.
+  2. Motor 1's torque command grows with its field-weakening current, ~0.15 A per A (-0.36 A at 22000 RPM
+     with none, -0.94 A at 24000 with 3.1 A, -0.60 A with 2.35 A; second spin -0.18 A, and -0.40 A with
+     1.3 A), and both motors' d voltage reads +1.0 / +0.7 V at 14000 RPM and +1.8-2.0 / +1.2-1.6 V at 20030
+     where the model expects next to none. Both fit a control frame ahead of the rotor by 40-60 us of turning
+     (4-5 deg at 14000 RPM, 8-9 deg at 24000): about one PWM period. Not confirmed: no look at the code or a
+     test for it yet. (`#VLOG 500` lines are single samples: at 24000 RPM they land on the same rotor angle
+     every time, at 14000 and 22000 on three angles, so their d and q values are not means there. Use
+     `#NOISE` or a capture.)
 - **What is left at 20030 RPM** (captures): id three times per turn +-0.56 / +-0.47 A, as before; motor 2's iq
   once per turn +-0.25 A; ~0.20 / 0.14 A rms of the rest. The three-times part sits on the d axis only and
   grows faster than the speed (0.02 / 0.01 A at 3070 RPM, 0.05 / 0.03 at 6130, 0.19 / 0.11 at 12100), and
