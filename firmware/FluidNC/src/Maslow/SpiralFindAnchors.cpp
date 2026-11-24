@@ -25,7 +25,7 @@ void SpiralFindAnchors::begin(
     (void)pos;
     _buf = buffer;
     _cap = capacity;
-    _cfg.sweep.holdPwmPerMmS = MovingPull::PWM_PER_REV_S / std::max(_cfg.beltPerRevMm, 1.0f);
+    _cfg.sweep.holdPwmPerMmS = _cfg.holdPwmPerRevS / std::max(_cfg.beltPerRevMm, 1.0f);
     _sweep.configure(_cfg.sweep);
     _solver.configure(_cfg.solver);
     _sweep.begin(now, d, anchors, buffer, capacity);

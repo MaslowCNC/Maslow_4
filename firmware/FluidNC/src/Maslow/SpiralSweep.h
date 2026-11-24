@@ -50,9 +50,9 @@ struct SpiralSweepConfig {
     // holdFloorPwm + holdGainPwmPerMm x (target - reading), and a belt paying out at v needs about holdPwmPerMmS x v.
     // So a held belt runs (holdPwmPerMmS x v - holdFloorPwm) / holdGainPwmPerMm behind its target whatever its
     // tension: only being further behind than that says the belt isn't being pulled out.
-    float holdPwmPerMmS    = 22;   // 970 / belt mm per turn of the encoder roller
+    float holdPwmPerMmS    = 25;   // 1105 / belt mm per turn of the encoder roller (SpiralFindAnchorsConfig)
     float holdGainPwmPerMm = 278;  // P = 300, scaled onto 75..1023
-    float holdFloorPwm     = 75;
+    float holdFloorPwm     = 53;   // as measured with the above (the scaling's own floor is 75)
     // The encoder reads the belt after the spool, so a motor that pays out faster than the belt is pulled out unwinds
     // belt inside the arm (docs/arm-behavior.md). A held belt's target is kept no further ahead of its reading than
     // paying out this much faster than the belt is really leaving would need. 0: no limit.

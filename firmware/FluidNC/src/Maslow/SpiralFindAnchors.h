@@ -38,6 +38,11 @@ struct SpiralFindAnchorsConfig {
     int   noDataSamples = 10;
     // Belt per turn of the encoder roller (mm): sets the motors' speed constants for the pulls and the held belts
     float beltPerRevMm = 43.975f;
+    // A held belt paying out: PWM per turn per second of the encoder roller, for how far behind its target its loop
+    // runs. Measured from the traces of a Mini at 15 and 25 mm/s (2026-11-24): lag = 0.057 mm per mm/s - 0.19 mm.
+    // The free-running constant (970) with the 75 floor gave 0.050 and -0.27: 0.26 mm too little at 25 mm/s, which
+    // kept the extra tension on and the path slowing for belts that were only where their loop puts them.
+    float holdPwmPerRevS = 1105;
     // Until this many laps, estimates fit the anchors only: a few dozen samples from part of a lap can't tell an arm's
     // tension error from an anchor shift, and a loose first estimate moves the path
     float armTermsAfterLaps = 1.0f;

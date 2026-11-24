@@ -181,6 +181,14 @@ still:
   checked against anything independent yet. The fitted arm tension errors (TL 9.5, TR 4.6, BL 1.4, BR 15.1 kg) are
   too large to be tension errors: those terms are absorbing something else.
 
+- **Run 7 (25 mm/s, 168 s, stopped at lap 3.65).** The centre check before it read BL -1.6, BR -1.5 mm with run 6's
+  anchors (BL -1.5, BR +3.3 with the grid's). At 25 mm/s the held belts ran 1.24 mm behind their targets where the
+  model said 0.98, so nearly every held belt had the full 6 kg of extra tension planned, the path kept slowing
+  (50-85 % of the data lost to waiting), and the fit was 0.43 mm against 0.30. The lag is now the measured one
+  (`holdPwmPerRevS`, `holdFloorPwm`). The stop: the turn back came at the top of the full ring, where TL needs 13 kg
+  before any extra; stopped there, TL stood on its 14.4 kg limit and the nudge was capped just above it. The cap is
+  now 1600 ADC.
+
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
 within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
 less tension than their currents say.
