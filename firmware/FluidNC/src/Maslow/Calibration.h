@@ -88,7 +88,7 @@ public:
     //back in while all four belts stay tight, and the anchors are estimated as it goes, instead of stopping at grid
     //points (SpiralFindAnchors.h). Horizontal machines only.
     bool    spiralFindAnchors = true;  // on by default on this branch; never saved (MachineConfig.cpp)
-    float   spiralSpeed       = 15;  // mm/s along the path (Maslow_Spiral_Speed)
+    float   spiralSpeed       = 25;  // mm/s along the path (Maslow_Spiral_Speed). Tuned and run at 15; 25 is on trial
     int32_t spiralTurns       = 4;   // laps, out and back together (Maslow_Spiral_Turns)
     void    releaseSpiral();         // frees the spiral's memory; safe when there is none
     void    serviceSpiralTrace();    // writes a finished run's trace to /spiral_trace.bin, a little per call
