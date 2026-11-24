@@ -27,6 +27,9 @@ struct SpiralFindAnchorsConfig {
     float covInflate = 2;  // samples along a path are correlated: the formal covariance is optimistic
     // After abortAfterLaps, an estimate whose residual is this bad stops the run: a belt is slipping or snagged, or
     // a setting such as encoderTeeth is wrong (on the Mini, 22 instead of 35 fitted at ~1.1 mm rms)
+    // An estimate that fits worse than this is not used: it moves the path, and a fit this rough was made from bad data
+    // (a slack belt, on a Mini, 2026-11-23: 1.9 mm, and it moved a held belt's target 21 mm)
+    float acceptRmsMm    = 1.0f;
     float abortRmsMm     = 1.5f;
     float abortAfterLaps = 1.0f;
     // Fewer than noDataSamples samples after noDataLaps: the data gate is rejecting nearly everything (the belts

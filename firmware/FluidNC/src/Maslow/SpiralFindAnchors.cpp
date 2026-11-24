@@ -147,23 +147,25 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
         _nextSolve       = now + _cfg.resolveMs;
         const double rms = _solver.rms();
         if (std::isfinite(rms) && rms < 5.0) {
-            for (int i = 0; i < _solver.paramCount(); i++) {
-                _params[i] = _solver.params()[i];
-            }
             _estimateRms = rms;
             _estimates++;
-            _sweep.setAnchors(_params);
+            if (rms <= _cfg.acceptRmsMm) {
+                for (int i = 0; i < _solver.paramCount(); i++) {
+                    _params[i] = _solver.params()[i];
+                }
+                _sweep.setAnchors(_params);
 
-            // Grow when the move error predicted on the next ring is small enough
-            const float r     = _sweep.nextRho();
-            double      worst = 0;
-            for (int k = 0; k < RING_CHECKS; k++) {
-                float x, y;
-                _sweep.ringPoint(r, 6.28318531f * k / RING_CHECKS, x, y);
-                worst = std::max(worst, _solver.predictedMoveSigma(x, y));
-            }
-            if (2 * _cfg.covInflate * worst < _cfg.gateMm) {
-                _sweep.allowRho(r);
+                // Grow when the move error predicted on the next ring is small enough
+                const float r     = _sweep.nextRho();
+                double      worst = 0;
+                for (int k = 0; k < RING_CHECKS; k++) {
+                    float x, y;
+                    _sweep.ringPoint(r, 6.28318531f * k / RING_CHECKS, x, y);
+                    worst = std::max(worst, _solver.predictedMoveSigma(x, y));
+                }
+                if (2 * _cfg.covInflate * worst < _cfg.gateMm) {
+                    _sweep.allowRho(r);
+                }
             }
 
             if (_sweep.laps() >= _cfg.abortAfterLaps && rms > _cfg.abortRmsMm) {

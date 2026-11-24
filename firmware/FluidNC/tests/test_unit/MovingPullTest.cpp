@@ -150,6 +150,32 @@ TEST(MovingPull, NoTensionSpikeWhenTheSledStopsUnexpectedly) {
     EXPECT_LT(maxKg, 18) << "a 9 kg pull overshot to " << maxKg << " kg";
 }
 
+// The over-target latch stops a belt whose current jumped as it broke away. If the sled then moves on, the belt must
+// start again: it used to stay at its stall PWM for good and go slack (a Mini, 2026-11-23).
+TEST(MovingPull, StartsAgainAfterTheLatchStoppedIt) {
+    Arm        arm;
+    MovingPull pull;
+    pull.start(0, float(arm.pos));
+    const float adc     = MovingPull::adcForKg(6);
+    double      slackMm = 0;
+    for (unsigned long ms = 1; ms <= 12000; ms++) {
+        // the sled stands for 2 s, then comes towards the anchor at 5 mm/s
+        if (ms > 2000) {
+            arm.geo -= 5 * 0.001;
+        }
+        // one burst of current as the gearbox breaks away, enough to latch
+        const double current = (ms > 1000 && ms < 1100) ? 2.0 * adc : arm.current;
+        const int    cmd     = pull.update(ms, adc, ms > 2000 ? 5 : 0, float(current), float(arm.pos));
+        ASSERT_FALSE(pull.failed()) << pull.failure();
+        arm.step(cmd, 0.001);
+        if (ms > 6000) {
+            slackMm = std::max(slackMm, arm.pos - arm.geo);
+        }
+    }
+    EXPECT_LT(slackMm, 0.5) << "the belt was left " << slackMm << " mm slack";
+    EXPECT_GT(arm.tension(), 2.0);
+}
+
 TEST(MovingPull, FailsWhenTheBeltIsPulledOut) {
     Result r = run(9, +6, 10);  // the sled moves away: the pulling belt is dragged out
     EXPECT_TRUE(r.failed);

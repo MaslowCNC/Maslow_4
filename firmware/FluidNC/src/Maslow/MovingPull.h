@@ -27,7 +27,10 @@ public:
     // second than the force table's zero (free retractions of a Mini, 2026-11-20: 8-19 ADC per mm/s, arm to arm).
     // The table was measured at a standstill, so the target current is raised by it at speed.
     static constexpr float         RUN_ADC_PER_REV_S = 910;
-    static constexpr float         GAIN         = 0.04f;  // integral trim, PWM per ADC of error, per tick
+    // Integral trim, PWM per ADC of error, per tick. At twice this the current swung +-300 ADC about once a second
+    // on a Mini (a stiff belt against the integrator). A proportional term was tried and dropped: near a stall one
+    // PWM count is a quarter of a kg, and it over-tightened a slow belt in the tests.
+    static constexpr float         GAIN         = 0.02f;
     static constexpr float         TRIM_RISE    = 4;      // the trim rises at most this much per tick (200 PWM/s)
     static constexpr float         TRIM_FALL    = 20;     // and falls at most this much
     static constexpr float         TRIM_MAX     = 250;
@@ -37,6 +40,10 @@ public:
     // speed feed-forward is dropped and the trim may not stay positive. A stalled gearbox holds whatever tension it
     // was pulled to (docs/arm-behavior.md), so overshoot doesn't go away by itself.
     static constexpr float OVER_TARGET = 1.25f;
+    // A latched belt that isn't turning tries again after this long, doubling up to 8 times this until the belt has
+    // come in RETRY_RESET_MM since it latched
+    static constexpr unsigned long RETRY_MS       = 1000;
+    static constexpr float         RETRY_RESET_MM = 1.0f;
     // At or over its target current, the speed feed-forward follows how fast the belt is really coming in (plus this
     // much), never more than the path expects. A stalled motor's current shows its PWM, not the belt tension, so a
     // belt that has stopped (the sled stopped, or the gearbox stuck) must not be driven harder on the strength of the
@@ -83,6 +90,8 @@ private:
     bool          _running     = false;
     bool          _primed      = false;  // the current read on the first tick still shows the motor's earlier state
     bool          _overLatched = false;  // went over OVER_TARGET; cleared once below the target again
+    unsigned long _latchedAt = 0, _latchHold = RETRY_MS / 2;
+    float         _latchPos     = 0;
     const char*   _failure     = nullptr;
     float         _pwm         = 0;
     float         _trim        = 0;

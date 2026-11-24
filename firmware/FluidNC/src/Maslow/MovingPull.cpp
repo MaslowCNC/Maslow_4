@@ -37,6 +37,9 @@ void MovingPull::start(unsigned long now, float pos) {
     _running     = true;
     _primed      = false;
     _overLatched = false;
+    _latchedAt   = now;
+    _latchPos    = pos;
+    _latchHold   = RETRY_MS / 2;  // doubled at each latch: the first wait is RETRY_MS
     _failure     = nullptr;
     _pwm         = 0;
     _trim        = 0;
@@ -110,9 +113,21 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     float ffSpeed = _pwmPerMmS * follow;
     // Much too tight: no speed feed-forward until a turning belt is looser than wanted again
     if (current > OVER_TARGET * targetAdc) {
+        if (!_overLatched) {
+            _latchedAt = now;
+            _latchPos  = pos;
+            _latchHold = std::min(2 * _latchHold, 8 * RETRY_MS);
+        }
         _overLatched = true;
-    } else if (turning && current < targetAdc) {
+    } else if (current < targetAdc && (turning || now - _latchedAt > _latchHold)) {
+        // Released once the belt turns freely again, or after a wait. A stalled motor's current says nothing about the
+        // belt, so without the wait a belt the latch has just stopped would stay stopped for good while the sled moves
+        // on and it goes slack (a Mini, 2026-11-23: 5.5 s, 35 mm). If the sled really has stopped, each retry tightens
+        // the belt by one breakaway, so the wait doubles each time until the belt has come in again.
         _overLatched = false;
+    }
+    if (pos < _latchPos - RETRY_RESET_MM) {
+        _latchHold = RETRY_MS;
     }
     if (_overLatched) {
         ffSpeed = 0;
