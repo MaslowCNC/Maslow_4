@@ -569,6 +569,23 @@ learned. It learns in closed loop above 2500 RPM, holds below, and every start l
   and came back up twice (the flux is kept through open loop). No fault, no interrupt overrun.
 - **Two minutes at 20030 RPM** (30 measurements, the build in this commit): the learned flux stayed at
   3.1-3.2 % at -103..-106 deg / 1.7-1.9 % at +152..+155, phase current 0.33-0.37 / 0.33-0.34 A rms, no fault.
+- **22000 and 24000 RPM** (one staged spin 20030 -> 22000 -> 24000, 49 s at 24000 with 11 measurements and a
+  capture of each motor): no fault, no interrupt overrun, 38 us. At 24000 the backward current is 0.002 /
+  0.028 A and the learned flux is what it is below (3.1-3.3 % at -108..-113 deg / 1.8-1.9 % at +143..+147;
+  at 22000 3.1 % at -104 / 1.9 % at +151), although motor 1 is at the voltage limit there: demand 0.93-1.01
+  of it, field weakening at its 3 A limit for the first half minute (2.2 A by the end), 0-78 of each 10000
+  periods clipped (0.13 % of the run), 2.25 A rms per phase. Motor 2: demand 0.90-0.97, field weakening 0.4 A
+  falling to none, no clipping, 0.49 A rms. Measured iq sd 0.22-0.59 / 0.22-0.33 A (0.25 / 0.25 at 22000,
+  0.20 / 0.23 at 20030 in the same spin), id sd 0.46-0.82 / 0.46-0.79 A, of which three times per turn
+  +-0.78 / +-0.80 A; angle error sd 0.3 / 0.4-0.5 deg; the two rotors within 0.7 deg of each other; board
+  32 / 27 -> 38 / 33 C. Two things to look into:
+  1. Motor 1 needs more than the 36 V bus gives at 24000 RPM, unloaded (its flux reads 1.3 % over the
+     constant, motor 2's 2.4 % under; the compensation's own voltage is another +-3 % twice per turn). Its
+     torque current is at its roughest there, and changes from second to second.
+  2. Motor 1's torque command grows with its field-weakening current (-0.36 A at 22000 RPM with none, -0.94 A
+     at 24000 with 3.1 A, -0.60 A with 2.35 A), and both motors' d voltage reads +1.6 to +2.4 V from 20030 RPM
+     up where the model expects next to none. Both fit a control frame 6-10 deg ahead of the rotor, about one
+     PWM period at these speeds. Not confirmed: no look at the code or a test for it yet.
 - **What is left at 20030 RPM** (captures): id three times per turn +-0.56 / +-0.47 A, as before; motor 2's iq
   once per turn +-0.25 A; ~0.20 / 0.14 A rms of the rest. The three-times part sits on the d axis only and
   grows faster than the speed (0.02 / 0.01 A at 3070 RPM, 0.05 / 0.03 at 6130, 0.19 / 0.11 at 12100), and
@@ -588,8 +605,8 @@ learned. It learns in closed loop above 2500 RPM, holds below, and every start l
   its limit, over the sweep's 75 cases of motor-constant errors, and with R at half or twice the firmware's.
 - Flash: 125068 of 126976 bytes in the bench build (98.5 %), 124116 in `g474`.
 
-**Not tested on hardware:** load (a cut) and a Z move while spinning (simulation only), above 20030 RPM with it
-on, the XY board's Spindle On path (bench `#SPIN` only), and board 1.
+**Not tested on hardware:** load (a cut) and a Z move while spinning (simulation only), the XY board's Spindle
+On path (bench `#SPIN` only), and board 1.
 
 ## Verified without hardware
 
