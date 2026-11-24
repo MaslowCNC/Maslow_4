@@ -230,6 +230,7 @@ TEST(SpiralSweep, WaitsForAHeldBeltThatStopsComingOutThenFails) {
     int           stuck    = -1;
     unsigned long stuckAt  = 0;
     double        worstLag = 0, worstLead = 0, pathAtStick = 0, pathAfter = 0, boost = 0;
+    float         lowFeed = 1;
     while (h.tick()) {
         if (stuck < 0 && h.now > 20000 && h.sweep.feed() > 0.99f) {
             int held = 0;
@@ -250,16 +251,58 @@ TEST(SpiralSweep, WaitsForAHeldBeltThatStopsComingOutThenFails) {
             worstLead = std::max(worstLead, double(h.sweep.command().holdMm[stuck]) - h.m.stuckRead[stuck]);
             pathAfter = h.sweep.pathMm();
             boost     = std::max(boost, double(h.sweep.boost(stuck)));
+            lowFeed   = std::min(lowFeed, h.sweep.feed());
         }
     }
     ASSERT_GE(stuck, 0);
     ASSERT_TRUE(h.sweep.failed());
     EXPECT_NE(std::string(h.sweep.failure()).find("is not being pulled out"), std::string::npos) << h.sweep.failure();
-    EXPECT_LT(worstLag, 3.0) << "the path ran on ahead of a belt that wasn't coming";
-    EXPECT_LT(pathAfter - pathAtStick, 5.0);
+    EXPECT_LT(worstLag, 6.0) << "the path ran on ahead of a belt that wasn't coming";
+    EXPECT_LT(pathAfter - pathAtStick, 10.0);
+    // It creeps rather than stops: stopped dead, three belts lock the sled where it is
+    EXPECT_GT(pathAfter - pathAtStick, 1.0);
+    EXPECT_GE(lowFeed, h.cfg.waitFeed - 1e-4f);
     EXPECT_LT(worstLead, 0.5) << "the belt's motor was told to pay out belt that wasn't leaving";
     EXPECT_GT(boost, 3.0) << "the stuck belt's planned tension was not raised";
     EXPECT_NEAR((h.now - stuckAt) / 1000.0, h.cfg.waitFailS, 1.5);
+}
+
+// The extra tension planned for a belt that isn't coming out must not cost the other held belt its own. Wherever the
+// belt sticks, when a pull would pass its limit both pulls come down together.
+TEST(SpiralSweep, APullAtItsLimitBringsTheOtherDownWithIt) {
+    double lowHeldKg = 100;
+    int    limited   = 0;
+    for (unsigned long at = 12000; at < 60000; at += 4000) {
+        for (int which = 0; which < 2; which++) {
+            Harness h(MINI, MINI);
+            h.begin();
+            int stuck = -1;
+            while (h.tick()) {
+                int held[4], n = 0;
+                for (int i = 0; i < 4; i++) {
+                    if (h.sweep.command().mode[i] == SpiralBeltMode::Hold) {
+                        held[n++] = i;
+                    }
+                }
+                if (stuck < 0 && h.now > at && n == 2 && h.sweep.feed() > 0.99f) {
+                    stuck = held[which];
+                    h.m.stick(stuck);
+                } else if (stuck >= 0 && n == 2 && h.sweep.boost(stuck) > 1) {
+                    bool atLimit = false;
+                    for (int i = 0; i < 4; i++) {
+                        atLimit = atLimit || (h.sweep.command().mode[i] == SpiralBeltMode::Pull &&
+                                              h.sweep.plannedKg(i) > SpiralSweep::MAX_KG_FRAC * h.cfg.tensionKg - 0.01f);
+                    }
+                    if (atLimit) {
+                        limited++;
+                        lowHeldKg = std::min(lowHeldKg, double(std::min(h.sweep.plannedKg(held[0]), h.sweep.plannedKg(held[1]))));
+                    }
+                }
+            }
+        }
+    }
+    EXPECT_GT(limited, 100) << "no pull reached its limit: the test shows nothing";
+    EXPECT_GT(lowHeldKg, 8.0) << "a pull cut short by its limit left a held belt far under the measuring tension";
 }
 
 // A belt that is only slow for a moment: the path slows down and picks up again, and the run completes

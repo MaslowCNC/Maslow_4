@@ -154,6 +154,25 @@ out, its position loop drove out at full power (unwinding belt inside the arm), 
 - The feed-forward constant was for a 22-tooth roller; the Mini's belts run 73 mm/s at full PWM, not 46.
 - The first estimate (24 samples, all 13 parameters) moved the path 5-7 mm.
 
+## What the later runs showed
+
+Same machine and settings. Each run got further and each stop was a different way for the belts to end up standing
+still:
+
+- **Run 2 (20 s).** A pull that read far over its target as it broke away was cut to stall power and never started
+  again, because a stalled motor's current says nothing about the belt. Now it retries after a wait.
+- **Run 3 (67 s, 1.5 laps).** The path waited for a held belt, the pulling belts then expected no movement and stood
+  at their target currents. Now pulls are still expected in while the path waits, and one that stands still is nudged.
+- **Run 4 (92 s, 1.9 laps, spiral at 71 %).** A held belt that had fallen behind had 6 kg of extra tension planned,
+  which asked one pull for 20 kg. The limit cut that pull to 14.4 kg and left the other at 14, so the sled was drawn
+  3 mm towards the stronger side, away from where the held belt would tighten. Then the path stopped: the other held
+  belt could not pay out, a pulling belt can't give back, and the sled was locked. Now both pulls come down together
+  when one would pass the limit, and the waiting path creeps (`waitFeed`) instead of stopping.
+
+Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
+within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
+less tension than their currents say.
+
 ## Code
 
 | File | |

@@ -60,6 +60,10 @@ struct SpiralSweepConfig {
     float slowLagMm     = 0.6f;   // a held belt this much further behind than its loop explains: the path slows down
     float stopLagMm     = 2.0f;   // and at this much it waits
     float waitFailS     = 6;      // waiting this long: the sled isn't coming, fail
+    // Waiting, the path still creeps at this fraction of its speed. Stopped dead, the held belts can't pay out and the
+    // pulling belts can't give back, so a sled that a pull has drawn a few mm off the path is locked there by three
+    // belts and the fourth never comes out (a Mini, 2026-11-24)
+    float waitFeed      = 0.05f;
     float boostLagMm    = 0.35f;  // a held belt this much further behind: its planned tension is raised
     float boostRiseKgS  = 3;
     float boostFallKgS  = 0.2f;

@@ -504,7 +504,8 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
             worstBelt = i;
         }
     }
-    const float feedWant = std::min(1.0f, std::max(0.0f, (_cfg.stopLagMm - worst) / std::max(_cfg.stopLagMm - _cfg.slowLagMm, 0.01f)));
+    const float feedWant =
+        std::min(1.0f, std::max(_cfg.waitFeed, (_cfg.stopLagMm - worst) / std::max(_cfg.stopLagMm - _cfg.slowLagMm, 0.01f)));
     _feed                = feedWant < _feed ? feedWant : std::min(feedWant, _feed + 2.0f * dt);
     if (_feed < 0.25f) {
         if (_waitSince == 0) {
@@ -527,6 +528,26 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         float     tc0, tc1, th0, th1;
         const float w0 = t0 + _boost[h0], w1 = t0 + _boost[h1];  // what the held belts should carry
         planOk = solve2(ux[c0], uy[c0], ux[c1], uy[c1], f * _vx - w0 * ux[h0] - w1 * ux[h1], f * _vy - w0 * uy[h0] - w1 * uy[h1], tc0, tc1);
+        // A pull the limit would cut short: plan for less extra tension on the held belts instead, so that both pulls
+        // come down together. Cutting only the one leaves the other too strong for it, and that one draws the sled
+        // its own way, away from where the held belts would tighten (a Mini, 2026-11-24: BL wanted 20 kg and got
+        // 14.4, BR kept its 14, the sled ran 3 mm towards BR and TR never came out)
+        const float tMax = MAX_KG_FRAC * t0;
+        if (planOk && std::max(tc0, tc1) > tMax && (_boost[h0] > 0 || _boost[h1] > 0)) {
+            float b0, b1;
+            if (solve2(ux[c0], uy[c0], ux[c1], uy[c1], f * _vx - t0 * (ux[h0] + ux[h1]), f * _vy - t0 * (uy[h0] + uy[h1]), b0, b1)) {
+                float s = 1;
+                if (tc0 > tMax && tc0 > b0) {
+                    s = std::min(s, (tMax - b0) / (tc0 - b0));
+                }
+                if (tc1 > tMax && tc1 > b1) {
+                    s = std::min(s, (tMax - b1) / (tc1 - b1));
+                }
+                s   = std::max(s, 0.0f);
+                tc0 = b0 + s * (tc0 - b0);
+                tc1 = b1 + s * (tc1 - b1);
+            }
+        }
         if (planOk) {
             tc0    = std::min(std::max(tc0, MIN_KG_FRAC * t0), MAX_KG_FRAC * t0);
             tc1    = std::min(std::max(tc1, MIN_KG_FRAC * t0), MAX_KG_FRAC * t0);
