@@ -709,6 +709,13 @@ with two.
   frequency; coincidence with a mechanical 0.2 % slip (a ring creeping on its seat) is not ruled out. Changing the
   oscillator's trim by one step (0.3 %) would tell the two apart: a slip keeps its ratio, a second clock does not.
 
+- **The power cut again, in 50 ms steps** (recording 19): the 0.7-1.3 kHz band falls 13 dB and the 5-7 kHz band
+  11 dB inside the first 50 ms after the `E`, when the speed cannot have changed by more than 3 %; the rest
+  fades to the room's floor over the next 0.7 s. In a driven ramp-down (recording 22, 14000 -> 0 at 500 rad/s^2)
+  the 0.7-1.3 kHz band holds its level down to about 5000 RPM and then drops 13 dB in 0.2 s, while on the way up
+  it grows gradually from about 5500 to 12000 RPM. So the larger part of the sound stops with the drive itself,
+  not with the speed: that no longer rests on the inertia estimate.
+
 **Link problems seen on the way (both open):**
 
 - **Silent link, second time, and no `E` involved.** The G474 booted at 11:53 (flash), ran one spin, then sat
