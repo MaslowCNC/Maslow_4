@@ -197,6 +197,54 @@ TEST(MovingPull, NudgesABeltThatStandsStillOnTarget) {
     EXPECT_LT(maxKg, 18);
 }
 
+// A lightly loaded belt whose gearbox won't start on its small target current: the current loop must not hold the
+// stalled motor on target while the sled moves on and the belt goes slack (a Mini, 2026-11-24: 8 s, 55 mm). And while
+// it stands, it does not count as on target.
+TEST(MovingPull, ALightPullThatStandsGetsGoingAndIsNotOnTargetMeanwhile) {
+    Arm arm;
+    arm.BREAKAWAY = 9;
+    MovingPull pull;
+    pull.start(0, float(arm.pos));
+    const float  adc      = MovingPull::adcForKg(4.5f);
+    const double start    = arm.pos;
+    double       maxSlack = 0;
+    long         falseOn  = 0;
+    double       lastPos  = arm.pos;
+    long         still    = 0;
+    for (unsigned long ms = 1; ms <= 10000; ms++) {
+        arm.geo -= 5 * 0.001;
+        const int cmd = pull.update(ms, adc, 5, float(arm.current), float(arm.pos));
+        ASSERT_FALSE(pull.failed()) << pull.failure();
+        arm.step(cmd, 0.001);
+        maxSlack = std::max(maxSlack, arm.pos - arm.geo);
+        still    = arm.pos == lastPos ? still + 1 : 0;
+        lastPos  = arm.pos;
+        if (still > 1000 && pull.onTarget()) {
+            falseOn++;
+        }
+    }
+    EXPECT_LT(arm.pos, start - 35) << "the belt came in only " << start - arm.pos << " mm in 10 s";
+    EXPECT_LT(maxSlack, 8.0);
+    EXPECT_EQ(falseOn, 0) << "a belt that had stood for a second still counted as on target";
+}
+
+// One that can't be started at all fails rather than standing slack for the rest of the run
+TEST(MovingPull, FailsWhenTheBeltWillNotStart) {
+    Arm arm;
+    arm.BREAKAWAY = 60;
+    MovingPull pull;
+    pull.start(0, float(arm.pos));
+    const float   adc = MovingPull::adcForKg(4.5f);
+    unsigned long ms  = 1;
+    for (; ms <= 20000 && !pull.failed(); ms++) {
+        arm.geo -= 5 * 0.001;
+        arm.step(pull.update(ms, adc, 5, float(arm.current), float(arm.pos)), 0.001);
+    }
+    ASSERT_TRUE(pull.failed());
+    EXPECT_NE(std::string(pull.failure()).find("stands still"), std::string::npos) << pull.failure();
+    EXPECT_LT(ms, 12000u);
+}
+
 TEST(MovingPull, FailsWhenTheBeltIsPulledOut) {
     Result r = run(9, +6, 10);  // the sled moves away: the pulling belt is dragged out
     EXPECT_TRUE(r.failed);

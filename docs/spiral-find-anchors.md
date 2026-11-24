@@ -169,6 +169,12 @@ still:
   belt could not pay out, a pulling belt can't give back, and the sled was locked. Now both pulls come down together
   when one would pass the limit, and the waiting path creeps (`waitFeed`) instead of stopping.
 
+- **Run 5 (140 s, 2.2 laps, spiral at 100 %).** Estimates on the 62-95 % rings were within 5 mm of the grid's
+  anchors at 0.26-0.30 mm. Then a pull planned at only 4.5 kg stood still for 8 s on exactly its target current (a
+  stalled motor's current follows its PWM, and the trim had taken the nudge back out) while the sled moved on: 55 mm
+  of slack, samples still taken, fit 3.3 mm, run stopped. Now the nudge raises the current wanted, a standing pull is
+  not on target (no samples), and one that stands 8 s fails the run.
+
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
 within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
 less tension than their currents say.

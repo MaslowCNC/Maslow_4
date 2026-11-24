@@ -40,6 +40,8 @@ public:
     // speed feed-forward is dropped and the trim may not stay positive. A stalled gearbox holds whatever tension it
     // was pulled to (docs/arm-behavior.md), so overshoot doesn't go away by itself.
     static constexpr float OVER_TARGET = 1.25f;
+    // and at least this much over (~4 kg): a quarter of a small target is less than the current swings by itself
+    static constexpr float OVER_MIN_ADC = 250;
     // A latched belt that isn't turning tries again after this long, doubling up to 8 times this until the belt has
     // come in RETRY_RESET_MM since it latched
     static constexpr unsigned long RETRY_MS       = 1000;
@@ -50,6 +52,10 @@ public:
     static constexpr int           NUDGE_AFTER_TICKS = 15;
     static constexpr float         NUDGE_MAX         = 25;
     static constexpr float         NUDGE_SPEED_MM_S  = 1.0f;  // the path must expect at least this much
+    // While nudged, the current wanted goes up with the PWM, but not past this (~15 kg): a belt already pulling hard
+    // that stands still is held by the sled, not by its gearbox
+    static constexpr float         NUDGE_CEIL_ADC   = 1200;
+    static constexpr unsigned long STANDING_FAIL_MS = 8000;  // standing this long although nudged: fail
     static constexpr float         RETRY_RESET_MM = 1.0f;
     // At or over its target current, the speed feed-forward follows how fast the belt is really coming in (plus this
     // much), never more than the path expects. A stalled motor's current shows its PWM, not the belt tension, so a
@@ -101,6 +107,7 @@ private:
     float         _latchPos     = 0;
     float         _nudge        = 0;
     int           _stallTicks   = 0;
+    unsigned long _standingSince = 0;
     const char*   _failure     = nullptr;
     float         _pwm         = 0;
     float         _trim        = 0;

@@ -42,6 +42,7 @@ void MovingPull::start(unsigned long now, float pos) {
     _latchHold   = RETRY_MS / 2;  // doubled at each latch: the first wait is RETRY_MS
     _nudge       = 0;
     _stallTicks  = 0;
+    _standingSince = 0;
     _failure     = nullptr;
     _pwm         = 0;
     _trim        = 0;
@@ -98,7 +99,11 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     targetAdc   = _target + _runAdcPerMmS * std::max(0.0f, std::min(_speed, std::max(0.0f, speedMmS)));
     _targetUsed = targetAdc;
 
-    const float error = targetAdc - current;
+    // While a standing belt is nudged its current is wanted that much higher: otherwise the trim takes the nudge
+    // straight back out to hold the stalled motor on its target, and the belt stands for good (a Mini, 2026-11-24: a
+    // belt planned at 4.5 kg stood for 8 s on exactly its target current while the sled moved on, 55 mm slack)
+    const float nudgeAdc = std::min(_nudge * ADC_PER_PWM, std::max(0.0f, NUDGE_CEIL_ADC - targetAdc));
+    const float error    = targetAdc + nudgeAdc - current;
     if (_primed) {
         const float delta = std::max(-TRIM_FALL, std::min(TRIM_RISE, GAIN * error));
         _trim             = std::max(-TRIM_MAX, std::min(TRIM_MAX, _trim + delta));
@@ -114,7 +119,8 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     }
     float ffSpeed = _pwmPerMmS * follow;
     // Much too tight: no speed feed-forward until a turning belt is looser than wanted again
-    if (current > OVER_TARGET * targetAdc) {
+    const float wanted = targetAdc + nudgeAdc;
+    if (current > std::max(OVER_TARGET * wanted, wanted + OVER_MIN_ADC)) {
         if (!_overLatched) {
             _latchedAt = now;
             _latchPos  = pos;
@@ -144,7 +150,16 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     }
     _pwm      = std::max(0.0f, std::min(PWM_MAX, targetAdc / ADC_PER_PWM + ffSpeed + _trim + _nudge));
     _command  = -int(_pwm + 0.5f);
-    _onTarget = std::fabs(error) <= ON_TARGET * targetAdc;
+    // A belt that stands still when it should be coming in is not on target, whatever its current says
+    const bool standing = _stallTicks > NUDGE_AFTER_TICKS;
+    _onTarget           = !standing && std::fabs(targetAdc - current) <= ON_TARGET * targetAdc;
+    if (!standing) {
+        _standingSince = 0;
+    } else if (_standingSince == 0) {
+        _standingSince = now;
+    } else if (now - _standingSince > STANDING_FAIL_MS) {
+        return fail("stands still instead of reeling in");
+    }
 
     if (_pwm >= DEAD_PWM && current < DEAD_ADC) {
         if (_deadSince == 0) {
