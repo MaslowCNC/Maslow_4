@@ -33,6 +33,11 @@ struct SpiralFindAnchorsConfig {
     // can't hold their currents or follow their targets), and the run stops
     float noDataLaps    = 1.5f;
     int   noDataSamples = 10;
+    // Belt per turn of the encoder roller (mm): sets the motors' speed constants for the pulls and the held belts
+    float beltPerRevMm = 43.975f;
+    // Until this many laps, estimates fit the anchors only: a few dozen samples from part of a lap can't tell an arm's
+    // tension error from an anchor shift, and a loose first estimate moves the path
+    float armTermsAfterLaps = 1.0f;
 };
 
 struct SpiralOutput {

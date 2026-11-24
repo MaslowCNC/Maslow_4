@@ -46,6 +46,24 @@ struct SpiralSweepConfig {
     float payoutMm          = 3;                 // a pulling belt this much (+ stretch) longer than its shortest: fail
     float growStep          = 0.05f;             // how far the spiral may grow per check of the anchor uncertainty
     float accel             = 20;                // mm/s^2 when starting and stopping
+    // The position loop that drives a held belt (MotorUnit::recomputePID through DCMotor::runAtPWM): its output is
+    // holdFloorPwm + holdGainPwmPerMm x (target - reading), and a belt paying out at v needs about holdPwmPerMmS x v.
+    // So a held belt runs (holdPwmPerMmS x v - holdFloorPwm) / holdGainPwmPerMm behind its target whatever its
+    // tension: only being further behind than that says the belt isn't being pulled out.
+    float holdPwmPerMmS    = 22;   // 970 / belt mm per turn of the encoder roller
+    float holdGainPwmPerMm = 278;  // P = 300, scaled onto 75..1023
+    float holdFloorPwm     = 75;
+    // The encoder reads the belt after the spool, so a motor that pays out faster than the belt is pulled out unwinds
+    // belt inside the arm (docs/arm-behavior.md). A held belt's target is kept no further ahead of its reading than
+    // paying out this much faster than the belt is really leaving would need. 0: no limit.
+    float leadMarginMmS = 4;
+    float slowLagMm     = 0.6f;   // a held belt this much further behind than its loop explains: the path slows down
+    float stopLagMm     = 2.0f;   // and at this much it waits
+    float waitFailS     = 6;      // waiting this long: the sled isn't coming, fail
+    float boostLagMm    = 0.35f;  // a held belt this much further behind: its planned tension is raised
+    float boostRiseKgS  = 3;
+    float boostFallKgS  = 0.2f;
+    float boostMaxKg    = 6;
 };
 
 enum class SpiralBeltMode : uint8_t { Hold, Pull };
@@ -62,8 +80,9 @@ public:
     enum class Phase { Idle, LeadIn, Out, Ring, Back, LeadOut, Done, Failed };
     // Why a tick's data was not kept (the first reason that applied), for tuning on a machine: three belts were
     // held; the tension plan could not be solved; starting or stopping; a belt that had just started pulling was
-    // still taking up; a pulling belt's current was off its target; a held belt was too far from its target.
-    enum class Loss : uint8_t { None, ThreeHeld, NoPlan, Ramp, TakeUp, Current, Lag, COUNT };
+    // still taking up; a pulling belt's current was off its target; a held belt was too far from its target; the path
+    // was slowed or stopped to let the sled catch up.
+    enum class Loss : uint8_t { None, ThreeHeld, NoPlan, Ramp, TakeUp, Current, Lag, Waiting, COUNT };
     static const char* lossName(Loss why);
 
     static constexpr unsigned long TICK_MS          = 10;
@@ -116,6 +135,10 @@ public:
     Loss                 mainLoss() const;                                     // the reason that cost the most ticks so far
     float                holdError(int belt) const { return _holdErr[belt]; }  // held belt: reading minus target, mm
     bool                 pulling(int belt) const { return _pull[belt]; }
+    float                feed() const { return _feed; }                  // 1: full path speed; 0: waiting for the sled
+    float                boost(int belt) const { return _boost[belt]; }  // kg added to a held belt's planned tension
+    float                plannedKg(int belt) const { return _plan[belt]; }
+    float                speedNow() const { return _speedNow; }
 
 private:
     void  advance(float ds);
@@ -158,6 +181,13 @@ private:
     float         _offset[4]       = {};  // a held belt's target = model distance + offset
     unsigned long _holdErrSince[4] = {};
     float         _Dprev[4]        = {};
+    float         _dLast[4]        = {};  // last readings, for the belts' measured speeds
+    float         _vOut[4]         = {};  // measured pay-out speed, mm/s (smoothed)
+    float         _boost[4]        = {};
+    float         _plan[4]         = {};
+    float         _feed            = 1;
+    unsigned long _waitSince       = 0;
+    int           _heldBefore      = 0;  // how many belts were held a tick ago
     SpiralCommand _cmd;
 
     // Sample window
@@ -174,5 +204,5 @@ private:
     long        _lost[int(Loss::COUNT)] = {};
     float       _holdErr[4]             = {};
     const char* _failure                = "";
-    char        _failText[48]           = {};
+    char        _failText[72]           = {};
 };

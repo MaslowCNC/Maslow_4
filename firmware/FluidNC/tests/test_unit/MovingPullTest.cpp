@@ -26,6 +26,7 @@ namespace {
         static constexpr double BREAKAWAY   = 3;   // kg more than the load to start a stopped gearbox
         static constexpr double BACKDRIVE   = 12;  // kg more than the motor's pull to back-drive it
         static constexpr double ADC_PER_PWM = 16;
+        static constexpr double RUN_ADC_PER_MM_S = 910 / 43.975;  // no-load current at speed (free retractions)
 
         static double stallKg(double pwm) { return std::max(0.0, 0.016 * (ADC_PER_PWM * pwm - 260)); }
         double        tension() const { return std::max(0.0, K_BELT * (geo - pos)); }
@@ -39,8 +40,10 @@ namespace {
                     moving     = true;
                     double v   = V_MAX * (fs - load) / stallKg(1023) * dt;
                     double cap = tension() > 0 ? (fs - DRAG - tension()) / K_BELT : v;  // stop where the pull balances
-                    pos -= std::max(0.0, std::min(v, cap + std::max(0.0, pos - geo)));
-                    current = 260 + 62.5 * tension();  // turning, the current follows the load, as on the bench table
+                    const double moved = std::max(0.0, std::min(v, cap + std::max(0.0, pos - geo)));
+                    pos -= moved;
+                    // Turning, the current follows the load, as on the bench table, plus what turning the gearbox takes
+                    current = 260 + 62.5 * tension() + RUN_ADC_PER_MM_S * moved / dt;
                 } else {
                     moving  = false;
                     current = ADC_PER_PWM * pwm;

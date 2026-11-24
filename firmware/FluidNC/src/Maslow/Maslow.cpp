@@ -258,6 +258,7 @@ void Maslow_::update() {
     }
 
     blinkIPAddress();
+    calibration.serviceSpiralTrace();
 
     //Make sure we're running maslow config file
     if (!Maslow.using_default_config) {

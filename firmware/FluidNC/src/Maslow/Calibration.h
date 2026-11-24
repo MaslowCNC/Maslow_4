@@ -91,6 +91,7 @@ public:
     float   spiralSpeed       = 15;  // mm/s along the path (Maslow_Spiral_Speed)
     int32_t spiralTurns       = 4;   // laps, out and back together (Maslow_Spiral_Turns)
     void    releaseSpiral();         // frees the spiral's memory; safe when there is none
+    void    serviceSpiralTrace();    // writes a finished run's trace to /spiral_trace.bin, a little per call
 
     bool axisHomed[ARM_COUNT]    = { false, false, false, false };
 

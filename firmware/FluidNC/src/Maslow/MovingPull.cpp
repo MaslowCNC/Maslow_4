@@ -26,6 +26,13 @@ float MovingPull::adcForKg(float kg) {
     return PULL_TABLE_ADC[PULL_TABLE_SIZE - 1];
 }
 
+void MovingPull::setBeltPerRev(float mmPerRev) {
+    if (mmPerRev > 1) {
+        _pwmPerMmS    = PWM_PER_REV_S / mmPerRev;
+        _runAdcPerMmS = RUN_ADC_PER_REV_S / mmPerRev;
+    }
+}
+
 void MovingPull::start(unsigned long now, float pos) {
     _running     = true;
     _primed      = false;
@@ -36,6 +43,7 @@ void MovingPull::start(unsigned long now, float pos) {
     _command     = 0;
     _shortest    = pos;
     _target      = 0;  // taken from the first target given
+    _targetUsed  = 0;
     _lastPos     = pos;
     _speed       = 0;
     _onTarget    = false;
@@ -80,7 +88,10 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
 
     // Move the target in steps small enough not to let the gearbox slide
     _target   = _primed ? _target + std::max(-TARGET_SLEW_ADC, std::min(TARGET_SLEW_ADC, targetAdc - _target)) : targetAdc;
-    targetAdc = _target;
+    // At speed, part of the current only turns the gearbox: add it, for the speed the belt really has (never more
+    // than the path expects, so a belt that runs ahead isn't driven harder still)
+    targetAdc   = _target + _runAdcPerMmS * std::max(0.0f, std::min(_speed, std::max(0.0f, speedMmS)));
+    _targetUsed = targetAdc;
 
     const float error = targetAdc - current;
     if (_primed) {
@@ -96,7 +107,7 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     if (!turning || current >= targetAdc) {
         follow = std::min(follow, std::max(0.0f, _speed) + FOLLOW_MARGIN_MM_S);
     }
-    float ffSpeed = PWM_PER_MM_S * follow;
+    float ffSpeed = _pwmPerMmS * follow;
     // Much too tight: no speed feed-forward until a turning belt is looser than wanted again
     if (current > OVER_TARGET * targetAdc) {
         _overLatched = true;

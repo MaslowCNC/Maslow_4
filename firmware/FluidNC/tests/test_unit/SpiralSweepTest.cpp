@@ -221,23 +221,80 @@ TEST(SpiralSweep, GrowsOnlyAsFarAsAllowed) {
     EXPECT_GT(h.sweep.forcedGrowth(), 3);
 }
 
-TEST(SpiralSweep, FailsWhenAHeldBeltCannotFollow) {
+// A held belt that stops coming out (the sled isn't being pulled away, or is blocked): the path waits for it instead
+// of running on, the belt's target stays close to its reading so its motor doesn't unwind belt inside the arm, its
+// planned tension is raised, and the run gives up after a few seconds
+TEST(SpiralSweep, WaitsForAHeldBeltThatStopsComingOutThenFails) {
     Harness h(MINI, MINI);
     h.begin();
-    bool stuck = false;
+    int           stuck    = -1;
+    unsigned long stuckAt  = 0;
+    double        worstLag = 0, worstLead = 0, pathAtStick = 0, pathAfter = 0, boost = 0;
     while (h.tick()) {
-        if (!stuck && h.now > 20000) {
+        if (stuck < 0 && h.now > 20000 && h.sweep.feed() > 0.99f) {
+            int held = 0;
             for (int i = 0; i < 4; i++) {
+                held += h.sweep.command().mode[i] == SpiralBeltMode::Hold;
+            }
+            for (int i = 0; i < 4 && held == 2; i++) {
                 if (h.sweep.command().mode[i] == SpiralBeltMode::Hold) {
                     h.m.stick(i);
-                    stuck = true;
+                    stuck       = i;
+                    stuckAt     = h.now;
+                    pathAtStick = h.sweep.pathMm();
                     break;
                 }
             }
+        } else if (stuck >= 0 && h.sweep.command().mode[stuck] == SpiralBeltMode::Hold) {
+            worstLag  = std::max(worstLag, double(-h.sweep.holdError(stuck)));
+            worstLead = std::max(worstLead, double(h.sweep.command().holdMm[stuck]) - h.m.stuckRead[stuck]);
+            pathAfter = h.sweep.pathMm();
+            boost     = std::max(boost, double(h.sweep.boost(stuck)));
         }
     }
+    ASSERT_GE(stuck, 0);
     ASSERT_TRUE(h.sweep.failed());
-    EXPECT_NE(std::string(h.sweep.failure()).find("could not follow its target"), std::string::npos) << h.sweep.failure();
+    EXPECT_NE(std::string(h.sweep.failure()).find("is not being pulled out"), std::string::npos) << h.sweep.failure();
+    EXPECT_LT(worstLag, 3.0) << "the path ran on ahead of a belt that wasn't coming";
+    EXPECT_LT(pathAfter - pathAtStick, 5.0);
+    EXPECT_LT(worstLead, 0.5) << "the belt's motor was told to pay out belt that wasn't leaving";
+    EXPECT_GT(boost, 3.0) << "the stuck belt's planned tension was not raised";
+    EXPECT_NEAR((h.now - stuckAt) / 1000.0, h.cfg.waitFailS, 1.5);
+}
+
+// A belt that is only slow for a moment: the path slows down and picks up again, and the run completes
+TEST(SpiralSweep, SlowsDownForABeltThatFallsBehindAndCarriesOn) {
+    Harness h(MINI, MINI);
+    h.begin();
+    int           stuck      = -1;
+    unsigned long stuckAt    = 0;
+    float         lowestFeed = 1;
+    while (h.tick()) {
+        if (stuck < 0 && h.now > 20000 && h.now < 21000) {
+            int held = 0;
+            for (int i = 0; i < 4; i++) {
+                held += h.sweep.command().mode[i] == SpiralBeltMode::Hold;
+            }
+            for (int i = 0; i < 4 && held == 2; i++) {
+                if (h.sweep.command().mode[i] == SpiralBeltMode::Hold) {
+                    h.m.stick(i);
+                    stuck   = i;
+                    stuckAt = h.now;
+                    break;
+                }
+            }
+        } else if (stuck >= 0 && h.m.stuck[stuck] && h.now - stuckAt > 1500) {
+            h.m.stuck[stuck] = false;  // it comes free again
+        }
+        if (stuck >= 0) {
+            lowestFeed = std::min(lowestFeed, h.sweep.feed());
+        }
+    }
+    ASSERT_GE(stuck, 0);
+    EXPECT_TRUE(h.sweep.done()) << h.sweep.failure();
+    EXPECT_LT(lowestFeed, 0.1f);
+    EXPECT_GT(h.sweep.feed(), 0.99f);
+    EXPECT_GT(h.sweep.lostTicks(SpiralSweep::Loss::Waiting), 50);
 }
 
 TEST(SpiralSweep, FailsWhenAPullingBeltIsPulledOut) {
@@ -300,6 +357,7 @@ TEST(SpiralSweep, OffsetsAreWorkedOutOnlyWhileTwoBeltsHold) {
     // model's distance exactly instead: shortening one would pull it against the two that set the sled's position.
     const double wrong[5] = { MINI[0] + 40, MINI[1] - 35, MINI[2] - 30, MINI[3] + 45, MINI[4] + 38 };
     Harness      h(MINI, wrong);
+    h.cfg.leadMarginMmS = 0;  // this is about the path's targets, not the limit on how far they lead the belt
     h.begin();
     double ex[4], ey[4];
     spiraltest::anchorsOf(wrong, ex, ey);

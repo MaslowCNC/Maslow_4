@@ -8,6 +8,9 @@
 #include "../System.h"
 #include "SquareCalculation.h"
 #include "SpiralFindAnchors.h"
+#include "../FileStream.h"
+#include <cstring>
+#include <cstddef>
 #include <esp_task_wdt.h>
 #if __has_include(<esp_heap_caps.h>)
 #    include <esp_heap_caps.h>
@@ -1293,7 +1296,95 @@ namespace {
     constexpr int           SPIRAL_LOSSES      = int(SpiralSweep::Loss::COUNT);
     // Char arrays, not pointers: a table of pointers lands in RAM on this build
     constexpr char SPIRAL_ARM_NAMES[ARM_COUNT][3]       = { "TL", "TR", "BL", "BR" };
-    constexpr char SPIRAL_LOSS_NAMES[SPIRAL_LOSSES][12] = { "", "three held", "no plan", "ramp", "take-up", "current", "lag" };
+    constexpr char SPIRAL_LOSS_NAMES[SPIRAL_LOSSES][12] = { "", "three held", "no plan", "ramp", "take-up", "current", "lag", "waiting" };
+    constexpr int  SPIRAL_TRACE_ROWS                    = 8000;  // 50 rows a second: the last 2 min 40 s of a run
+    constexpr unsigned long SPIRAL_TRACE_MS             = 20;
+    constexpr int           SPIRAL_TRACE_CHUNK          = 32;  // rows written to the file per pass of the update loop
+    constexpr char          SPIRAL_TRACE_FILE[]         = "/spiral_trace.bin";
+}
+
+// A trace of every belt through the spiral, for working out afterwards what the belts really did (the status report
+// comes twice a second, the current loops act 50 times). It lives in PSRAM, as a ring that keeps the latest rows, and
+// is written to the local filesystem once the run is over and the machine is idle; then the memory is freed.
+// tools: little-endian, header then rows, oldest first.
+struct SpiralTraceRow {
+    uint32_t ms;            // since the spiral started
+    float    pos[4];        // belt lengths as the encoders read them (mm), TL TR BL BR
+    int16_t  cur[4];        // motor current, ADC (the 50 ms average the current loops use)
+    int16_t  pwm[4];        // motor command: < 0 reeling in. Held belts: the position loop's output before its 75 floor
+    int16_t  aux[4];        // held: reading minus the path's target, 0.01 mm; pulling: target current, ADC
+    int16_t  pathX, pathY;  // the path point from the centre, 0.1 mm
+    uint8_t  pulling;       // bit i: belt i is pulling
+    uint8_t  feed;          // path speed, percent of the set speed
+    uint8_t  boost[4];      // tension added to a held belt's plan, 0.1 kg; pulling: planned tension, 0.1 kg
+    uint8_t  pad[2];
+};
+static_assert(sizeof(SpiralTraceRow) == 56, "the trace reader expects 56-byte rows");
+
+struct SpiralTraceHeader {
+    char     magic[4];  // "SPT1"
+    uint16_t headerSize, rowSize;
+    uint32_t rows;
+    float    periodMs, mmPerRev, armExt, speed, tensionKg;
+    float    anchors[5];  // tlX tlY trX trY brX at the start
+    float    centerX, centerY;
+    float    z[4];  // arm to anchor height, with the spoilboard and work thickness
+};
+
+struct SpiralTrace {
+    SpiralTraceHeader head;
+    uint32_t          count = 0;  // rows recorded so far (may exceed the ring)
+    unsigned long     start = 0, last = 0;
+    bool              saving    = false;
+    uint32_t          written   = 0;
+    unsigned long     lastWrite = 0;
+    FileStream*       file      = nullptr;
+    SpiralTraceRow    rows[SPIRAL_TRACE_ROWS];
+};
+static SpiralTrace* spiralTrace = nullptr;
+
+static void freeSpiralTrace() {
+    if (!spiralTrace) {
+        return;
+    }
+    delete spiralTrace->file;
+#if __has_include(<esp_heap_caps.h>)
+    heap_caps_free(spiralTrace);
+#else
+    free(spiralTrace);
+#endif
+    spiralTrace = nullptr;
+}
+
+// Called from the update loop. Writes the finished trace a little at a time, and only while nothing is moving.
+void Calibration::serviceSpiralTrace() {
+    SpiralTrace* t = spiralTrace;
+    if (!t || !t->saving || spiral || sys.state() != State::Idle || millis() - t->lastWrite < 25) {
+        return;
+    }
+    t->lastWrite         = millis();
+    const uint32_t total = std::min<uint32_t>(t->count, SPIRAL_TRACE_ROWS);
+    try {
+        if (!t->file) {
+            t->file      = new FileStream(SPIRAL_TRACE_FILE, "w", LocalFS);
+            t->head.rows = total;
+            t->file->write(reinterpret_cast<const uint8_t*>(&t->head), sizeof(t->head));
+            return;
+        }
+        const uint32_t first = t->count > SPIRAL_TRACE_ROWS ? t->count % SPIRAL_TRACE_ROWS : 0;
+        for (int k = 0; k < SPIRAL_TRACE_CHUNK && t->written < total; k++, t->written++) {
+            const SpiralTraceRow& row = t->rows[(first + t->written) % SPIRAL_TRACE_ROWS];
+            t->file->write(reinterpret_cast<const uint8_t*>(&row), sizeof(row));
+        }
+    } catch (...) {
+        log_warn("Spiral trace: could not write " << SPIRAL_TRACE_FILE);
+        freeSpiralTrace();
+        return;
+    }
+    if (t->written >= total) {
+        log_info("Spiral trace: " << total << " rows (" << total * SPIRAL_TRACE_MS / 1000 << " s) saved to " << SPIRAL_TRACE_FILE);
+        freeSpiralTrace();
+    }
 }
 
 // The whole spiral run in one block: the samples (~140 KB) and the run's state, solver included. It is allocated in
@@ -1343,6 +1434,9 @@ static void logSpiralProgress(SpiralRun& run, const SpiralOutput& out, const flo
     const int                size  = int(sizeof(run.line));
     int n = snprintf(buf, size, "Spiral: lap %.2f at %d %%, %d samples, ", double(sweep.laps()), int(100 * sweep.rho()), sweep.sampleCount());
     n += spiralKeptText(buf + n, size - n, sweep, run.seenMoving, run.seenKept, run.seenLost);
+    if (sweep.feed() < 0.995f) {
+        n += snprintf(buf + n, size - n, ", path at %d %% speed", int(100 * sweep.feed()));
+    }
     if (fa.estimates() > 0) {
         n += snprintf(buf + n, size - n, ", fit %.2f mm", fa.estimateRms());
     } else {
@@ -1359,7 +1453,11 @@ static void logSpiralProgress(SpiralRun& run, const SpiralOutput& out, const flo
                           int(lroundf(out.pullAdc[arm])),
                           -out.pwm[arm]);
         } else {
-            n += snprintf(buf + n, size - n, " | %s hold %+.1f", SPIRAL_ARM_NAMES[arm], double(sweep.holdError(arm)));
+            n += snprintf(
+                buf + n, size - n, " | %s hold %+.1f %d", SPIRAL_ARM_NAMES[arm], double(sweep.holdError(arm)), int(lroundf(current[arm])));
+            if (sweep.boost(arm) > 0.05f) {
+                n += snprintf(buf + n, size - n, " +%.1fkg", double(sweep.boost(arm)));
+            }
         }
     }
     log_info(buf);
@@ -1382,6 +1480,9 @@ void Calibration::releaseSpiral() {
     free(spiral);
 #endif
     spiral = nullptr;
+    if (spiralTrace && spiralTrace->count > 0 && !spiralTrace->file) {
+        spiralTrace->saving = true;  // serviceSpiralTrace() writes it once the machine is idle
+    }
 }
 
 bool Calibration::spiralStart() {
@@ -1444,6 +1545,7 @@ bool Calibration::spiralStart() {
     cfg.solver.armExtMm          = armExt;
     cfg.solver.stretchPerKgPerMm = stretch;
     cfg.solver.tensionTerms      = 8;
+    cfg.beltPerRevMm             = float(Maslow.axis[_TL].getMmPerRevolution());
     spiral->fa.configure(cfg);
 
     float d[ARM_COUNT], pos[ARM_COUNT];
@@ -1457,6 +1559,36 @@ bool Calibration::spiralStart() {
     const double anchors[5] = { kinematics->getTlX(), kinematics->getTlY(), kinematics->getTrX(), kinematics->getTrY(), kinematics->getBrX() };
     spiral->fa.begin(millis(), d, pos, anchors, spiral->samples, SPIRAL_CAPACITY);
     spiral->lastProgress = millis();
+
+    // The trace: a second PSRAM block. Without it the run goes ahead all the same.
+    freeSpiralTrace();
+#if __has_include(<esp_heap_caps.h>)
+    void* traceMem = heap_caps_malloc(sizeof(SpiralTrace), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (traceMem) {
+        SpiralTrace* t = static_cast<SpiralTrace*>(traceMem);
+        memset(t, 0, offsetof(SpiralTrace, rows));
+        memcpy(t->head.magic, "SPT1", 4);
+        t->head.headerSize = sizeof(SpiralTraceHeader);
+        t->head.rowSize    = sizeof(SpiralTraceRow);
+        t->head.periodMs   = SPIRAL_TRACE_MS;
+        t->head.mmPerRev   = cfg.beltPerRevMm;
+        t->head.armExt     = armExt;
+        t->head.speed      = cfg.sweep.speed;
+        t->head.tensionKg  = cfg.sweep.tensionKg;
+        for (int i = 0; i < 5; i++) {
+            t->head.anchors[i] = float(anchors[i]);
+        }
+        t->head.centerX    = cx;
+        t->head.centerY    = cy;
+        const float stackZ = get_mpos()[2] + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+        for (int arm = 0; arm < ARM_COUNT; arm++) {
+            t->head.z[arm] = kinematics->getAnchorCoord(arm, Coord_Z) + stackZ;
+        }
+        t->start    = millis();
+        t->last     = t->start;
+        spiralTrace = t;
+    }
+#endif
 
     log_info("Spiral Find Anchors: " << 2 * halfW << " x " << 2 * halfH << " mm, " << spiralTurns << " laps at " << spiralSpeed << " mm/s, "
                                      << cfg.sweep.tensionKg << " kg, " << unsigned(sizeof(SpiralRun) / 1024) << " KB of PSRAM");
@@ -1512,6 +1644,27 @@ void Calibration::spiral_loop() {
             }
 
             const SpiralSweep& sweep = fa.sweep();
+            if (spiralTrace && now - spiralTrace->last >= SPIRAL_TRACE_MS) {
+                SpiralTrace*    t   = spiralTrace;
+                SpiralTraceRow& row = t->rows[t->count++ % SPIRAL_TRACE_ROWS];
+                t->last             = now;
+                row.ms              = uint32_t(now - t->start);
+                row.pulling         = 0;
+                for (int arm = 0; arm < ARM_COUNT; arm++) {
+                    const bool pull = out.mode[arm] == SpiralBeltMode::Pull;
+                    row.pos[arm]    = pos[arm];
+                    row.cur[arm]    = int16_t(current[arm]);
+                    row.pwm[arm]    = int16_t(pull ? out.pwm[arm] : lround(Maslow.axis[arm].getMotorPower()));
+                    row.aux[arm] =
+                        int16_t(pull ? lroundf(out.pullAdc[arm]) : lroundf(std::max(-320.0f, std::min(320.0f, sweep.holdError(arm))) * 100));
+                    row.boost[arm] = uint8_t(std::max(0.0f, std::min(25.0f, pull ? out.pullKg[arm] : sweep.boost(arm))) * 10);
+                    row.pulling |= uint8_t(pull ? 1 << arm : 0);
+                }
+                row.pathX  = int16_t(lroundf((sweep.targetX() - t->head.centerX) * 10));
+                row.pathY  = int16_t(lroundf((sweep.targetY() - t->head.centerY) * 10));
+                row.feed   = uint8_t(100 * sweep.speedNow() / std::max(t->head.speed, 1.0f));
+                row.pad[0] = row.pad[1] = 0;
+            }
             Maslow.x                 = sweep.targetX() - kinematics->getCenterX();
             Maslow.y                 = sweep.targetY() - kinematics->getCenterY();
             if (sweep.pathMm() - spiral->tracedMm >= SPIRAL_TRACE_MM) {

@@ -50,6 +50,8 @@ const char* SpiralSweep::lossName(Loss why) {
             return "current off target";
         case Loss::Lag:
             return "held belts lagging";
+        case Loss::Waiting:
+            return "waiting for the sled";
         default:
             return "none";
     }
@@ -116,13 +118,20 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
     _failure  = "";
     _segDist  = 0;
     _speedNow = 0;
-    _rolesSet = false;
-    _wn       = 0;
+    _rolesSet   = false;
+    _feed       = 1;
+    _waitSince  = 0;
+    _heldBefore = 0;
+    _wn         = 0;
     _wLen     = 0;
     for (int i = 0; i < 4; i++) {
         _pull[i]          = false;
         _offset[i]        = 0;
         _holdErrSince[i]  = 0;
+        _dLast[i]         = d[i];
+        _vOut[i]          = 0;
+        _boost[i]         = 0;
+        _plan[i]          = _cfg.tensionKg;
         _Dprev[i]         = std::hypot(x - ax[i], y - ay[i]);
         _cmd.mode[i]      = SpiralBeltMode::Hold;
         _cmd.holdMm[i]    = d[i];
@@ -184,7 +193,7 @@ float SpiralSweep::pathSpeed(float dpdth) const {
     float       v = _cfg.speed;
     v             = std::min(v, std::sqrt(2 * a * _segDist + MIN_SPEED * MIN_SPEED));
     v             = std::min(v, std::sqrt(2 * a * segmentRemaining(dpdth) + MIN_SPEED * MIN_SPEED));
-    return v;
+    return std::min(v, _cfg.speed * _feed);  // no faster than the sled is following
 }
 
 void SpiralSweep::advance(float ds) {
@@ -414,6 +423,8 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         const float F = std::max(std::hypot(ax[i] - _fx, ay[i] - _fy), 1.0f);
         ux[i]         = (ax[i] - _fx) / F;  // the direction the belt pulls the sled
         uy[i]         = (ay[i] - _fy) / F;
+        _vOut[i] += 0.2f * ((d[i] - _dLast[i]) / dt - _vOut[i]);
+        _dLast[i] = d[i];
     }
 
     if (_phase == Phase::Done) {
@@ -425,7 +436,16 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         return _cmd;
     }
 
-    assignRoles(rate, d, D);
+    // Roles go by the rates at full path speed, so that a path slowed for the sled keeps the same hysteresis. Stopped,
+    // the rates say nothing and the roles stay.
+    if (!_rolesSet || v > 0.05f * _cfg.speed) {
+        const float scale = _cfg.speed / std::max(v, 0.05f * _cfg.speed);
+        float       full[4];
+        for (int i = 0; i < 4; i++) {
+            full[i] = rate[i] * scale;
+        }
+        assignRoles(full, d, D);
+    }
     int pl[4], hl[4], npl = 0, nhl = 0;
     for (int i = 0; i < 4; i++) {
         if (_pull[i]) {
@@ -434,6 +454,19 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
             hl[nhl++] = i;
         }
     }
+
+    // Back to two held belts from three: with the anchors still wrong, the three targets could not all be met, so a
+    // belt that stays held may be millimetres from its target. It carries on from where it is, like one that has just
+    // started holding.
+    if (nhl == 2 && _heldBefore == 3) {
+        for (int i = 0; i < 4; i++) {
+            if (!_pull[i]) {
+                _offset[i]       = d[i] - D[i];
+                _holdErrSince[i] = 0;
+            }
+        }
+    }
+    _heldBefore = nhl;
 
     // A held belt follows the model's distance plus the offset it started with, which is worked out slowly. Not while
     // three belts hold: two set the sled's position, so shortening a third one's target would pull it against them.
@@ -448,6 +481,42 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         }
     }
 
+    // Is the sled following? A belt can't push: a held belt only gets longer as the pulling belts draw the sled away.
+    // One that is further behind its target than its position loop explains has lost its tension, so its planned
+    // tension goes up and the path slows down, or waits, until the sled is there. The loop's own lag is not a sign of
+    // anything: it is the same at any tension.
+    float worst     = 0;
+    int   worstBelt = -1;
+    // (Not while three belts hold: with the anchors still wrong their targets can't all be met, and that isn't slack.)
+    for (int i = 0; i < 4 && nhl == 2; i++) {
+        if (_pull[i]) {
+            continue;
+        }
+        const float own    = std::max(0.0f, (_cfg.holdPwmPerMmS * std::max(rate[i], 0.0f) - _cfg.holdFloorPwm) / _cfg.holdGainPwmPerMm);
+        const float behind = (target[i] - d[i]) - own;
+        if (behind > _cfg.boostLagMm) {
+            _boost[i] = std::min(_cfg.boostMaxKg, _boost[i] + _cfg.boostRiseKgS * dt);
+        } else if (behind < 0.4f * _cfg.boostLagMm) {
+            _boost[i] = std::max(0.0f, _boost[i] - _cfg.boostFallKgS * dt);
+        }
+        if (behind > worst) {
+            worst     = behind;
+            worstBelt = i;
+        }
+    }
+    const float feedWant = std::min(1.0f, std::max(0.0f, (_cfg.stopLagMm - worst) / std::max(_cfg.stopLagMm - _cfg.slowLagMm, 0.01f)));
+    _feed                = feedWant < _feed ? feedWant : std::min(feedWant, _feed + 2.0f * dt);
+    if (_feed < 0.25f) {
+        if (_waitSince == 0) {
+            _waitSince = now;
+        } else if (now - _waitSince > (unsigned long)(_cfg.waitFailS * 1000)) {
+            fail("is not being pulled out: the sled isn't following", worstBelt);
+            return _cmd;
+        }
+    } else {
+        _waitSince = 0;
+    }
+
     // Tension plan: the pulling targets that leave the held belts at the measuring tension, with friction along the
     // path. The coefficients say how the held tensions follow an error in the pulling ones (for the solver).
     const float t0 = _cfg.tensionKg, f = _cfg.frictionKg;
@@ -456,7 +525,8 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     if (npl == 2) {
         const int c0 = pl[0], c1 = pl[1], h0 = hl[0], h1 = hl[1];
         float     tc0, tc1, th0, th1;
-        planOk = solve2(ux[c0], uy[c0], ux[c1], uy[c1], f * _vx - t0 * (ux[h0] + ux[h1]), f * _vy - t0 * (uy[h0] + uy[h1]), tc0, tc1);
+        const float w0 = t0 + _boost[h0], w1 = t0 + _boost[h1];  // what the held belts should carry
+        planOk = solve2(ux[c0], uy[c0], ux[c1], uy[c1], f * _vx - w0 * ux[h0] - w1 * ux[h1], f * _vy - w0 * uy[h0] - w1 * uy[h1], tc0, tc1);
         if (planOk) {
             tc0    = std::min(std::max(tc0, MIN_KG_FRAC * t0), MAX_KG_FRAC * t0);
             tc1    = std::min(std::max(tc1, MIN_KG_FRAC * t0), MAX_KG_FRAC * t0);
@@ -521,6 +591,8 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         why = Loss::ThreeHeld;
     } else if (!planOk) {
         why = Loss::NoPlan;
+    } else if (_feed < 0.999f) {
+        why = Loss::Waiting;
     } else if (v < 0.5f * _cfg.speed) {
         why = Loss::Ramp;
     } else if (takingUp) {
@@ -563,13 +635,22 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     }
 
     for (int i = 0; i < 4; i++) {
+        _plan[i] = plan[i];
         if (_pull[i]) {
             _cmd.mode[i]      = SpiralBeltMode::Pull;
             _cmd.pullKg[i]    = plan[i];
             _cmd.pullSpeed[i] = std::max(0.0f, -rate[i]);
         } else {
+            // Never further ahead of the belt than paying out a little faster than it is really leaving would take:
+            // more would only unwind belt inside the arm
+            float cmd = target[i];
+            if (_cfg.leadMarginMmS > 0) {
+                const float lead =
+                    (_cfg.holdPwmPerMmS * (std::max(_vOut[i], 0.0f) + _cfg.leadMarginMmS) - _cfg.holdFloorPwm) / _cfg.holdGainPwmPerMm;
+                cmd = std::min(cmd, d[i] + std::max(lead, 0.1f));
+            }
             _cmd.mode[i]   = SpiralBeltMode::Hold;
-            _cmd.holdMm[i] = target[i];
+            _cmd.holdMm[i] = cmd;
         }
     }
     return _cmd;

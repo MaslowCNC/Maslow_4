@@ -20,7 +20,13 @@ class MovingPull {
 public:
     static constexpr unsigned long TICK_MS      = 20;
     static constexpr float         ADC_PER_PWM  = 16;     // stall current per PWM count (docs/arm-behavior.md)
-    static constexpr float         PWM_PER_MM_S = 22;     // free speed ~46 mm/s at full PWM
+    // The motor's speed constant, per turn of the encoder roller: full PWM runs a free belt at ~46 mm/s on a
+    // 22-tooth roller (44 mm per turn) and ~73 mm/s on the Mini's 35 teeth (70 mm). PWM per mm/s = this / mm per turn.
+    static constexpr float PWM_PER_REV_S = 970;
+    // Current that only turns the gearbox: a belt reeling in with no load draws about this much more per turn per
+    // second than the force table's zero (free retractions of a Mini, 2026-11-20: 8-19 ADC per mm/s, arm to arm).
+    // The table was measured at a standstill, so the target current is raised by it at speed.
+    static constexpr float         RUN_ADC_PER_REV_S = 910;
     static constexpr float         GAIN         = 0.04f;  // integral trim, PWM per ADC of error, per tick
     static constexpr float         TRIM_RISE    = 4;      // the trim rises at most this much per tick (200 PWM/s)
     static constexpr float         TRIM_FALL    = 20;     // and falls at most this much
@@ -53,6 +59,8 @@ public:
     // (bench, reeling in to a stop against a load). Shared with the balanced measurement.
     static float adcForKg(float kg);
 
+    // mmPerRev: belt per turn of the encoder roller (belt tooth spacing x roller teeth)
+    void setBeltPerRev(float mmPerRev);
     void start(unsigned long now, float pos);
 
     // targetAdc: the current to pull at; speedMmS: how fast the belt is expected to come in (>= 0).
@@ -64,6 +72,8 @@ public:
     const char* failure() const { return _failure ? _failure : ""; }
     bool        onTarget() const { return _onTarget; }
     float       pwm() const { return _pwm; }
+    float       targetAdc() const { return _targetUsed; }  // the target in use: slewed, plus the running current
+    float       speed() const { return _speed; }           // measured reel-in speed, mm/s
     float       trim() const { return _trim; }
     int         command() const { return _command; }
 
@@ -78,7 +88,10 @@ private:
     float         _trim        = 0;
     int           _command     = 0;
     float         _shortest    = 0;
-    float         _target      = 0;  // the target current in use (slewed)
+    float         _target       = 0;  // the target current in use (slewed), without the running current
+    float         _targetUsed   = 0;
+    float         _pwmPerMmS    = PWM_PER_REV_S / 43.975f;
+    float         _runAdcPerMmS = RUN_ADC_PER_REV_S / 43.975f;
     float         _lastPos     = 0;
     float         _speed       = 0;  // measured reel-in speed, mm/s (> 0 coming in)
     bool          _onTarget    = false;

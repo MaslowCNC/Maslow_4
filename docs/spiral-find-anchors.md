@@ -6,8 +6,10 @@ sled spirals out over the same area as the grid and back in between the outbound
 opposite direction. All four belts stay tight the whole time, and the anchor estimate improves as it
 goes.
 
-**Status:** built and tested in simulation only (native unit tests against a virtual machine). It
-has not run on a machine yet. See [Before trusting it](#before-trusting-it).
+**Status:** experimental. The first run on a machine (a Mini, 2026-11-23) followed the path for 18 s and then
+stopped itself: a belt that was paying out had lost its tension, because the belts reeling in held their target
+currents without reaching the planned tension. See [What the first run showed](#what-the-first-run-showed) and
+[Before trusting it](#before-trusting-it).
 
 ## Turning it on
 
@@ -56,12 +58,29 @@ When three belts get longer at once (~2–3 % of the path), three are position-c
 and the targets just follow the model's distance: closing one in would pull it against the two that set the
 sled's position.
 
+A belt can't push, so a held belt only gets longer as the reeling belts draw the sled away. Three things keep
+that honest:
+
+- **The path waits for the sled.** A held belt runs a known distance behind its target (its position loop's own
+  lag, the same at any tension). Further behind than that by 0.6 mm, the path slows; by 2 mm it waits; after 6 s
+  of waiting the run stops ("is not being pulled out").
+- **A held belt's motor never runs ahead of the belt.** The encoder reads the belt after the spool, so a motor told
+  to pay out faster than the belt is leaving unwinds belt inside the arm. The target sent to the motor leads the
+  reading by no more than paying out ~4 mm/s faster than the belt is really moving would need.
+- **A held belt that falls behind gets more tension.** Its planned tension rises (3 kg/s, up to +6 kg) and falls
+  back slowly, so the reeling belts pull harder against it.
+
+The target current of a reeling belt is the force table's value plus the current that only turns the gearbox at
+that speed (about 13 ADC per mm/s on a Mini, from its free retractions). The motor constants are scaled by the
+belt per turn of the encoder roller, so a 22-tooth and a 35-tooth machine both get the right feed-forward.
+
 ## How the anchors are estimated
 
 - Every ~10 mm of path, one sample: the four XY-plane distances (stretch-compensated with the planned
   tensions), which belts were pulling, and the force-balance coefficients of the held ones.
-- Every 4 s while moving, a few iterations of `SpiralSolver`, a slice of samples per loop. Besides the
-  anchors it fits each arm's current → tension error and its drift. The roles keep changing, so these
+- Every 4 s while moving, a few iterations of `SpiralSolver`, a slice of samples per loop. After the first lap
+  it fits each arm's current → tension error and its drift besides the anchors (before that there is too little
+  data to tell them apart, and a loose estimate moves the path). The roles keep changing, so these
   errors are observable here, which they aren't in the grid (where every belt is pulled when measured).
 - After each estimate, the spiral grows only while the predicted move error on the next ring is small. It
   waits at most one lap: circling one ring adds little and lets slow tension drift build up.
@@ -97,12 +116,40 @@ character arrays: a table of string pointers lands in RAM on this build.
 | `Find Anchors recompute complete: ...`, then the usual `Find Anchors complete` | saved |
 | `Spiral Find Anchors stopped: <reason>` (error) | a guard, the residual check or the no-data check stopped it |
 
-The `Spiral:` line is for tuning. `kept` is the share of the last 5 s whose data passed the gate, and the
+| `Spiral trace: N rows (S s) saved to /spiral_trace.bin` | a few seconds after any run ends, once the machine is idle |
+
+The `Spiral:` line is for tuning. `path at N % speed` appears while the path is waiting for the sled. A held belt
+shows its reading minus its target, its motor current, and `+N kg` when its planned tension has been raised. `kept` is the share of the last 5 s whose data passed the gate, and the
 brackets say what the rest was lost to, in percent: `three held`, `no plan` (the force balance could not be
 solved), `ramp` (starting or stopping), `take-up` (a belt had just started pulling), `current` (a pulling
 belt's current was off its target) and `lag` (a held belt was more than 2 mm from its target). A held belt
 shows its reading minus its target in mm; a pulling belt shows its planned tension, measured / target
 current (ADC) and PWM.
+
+## The trace
+
+Every run records all four belts 50 times a second (the last 2 min 40 s) in a second PSRAM block of 440 KB, and
+writes it to `/spiral_trace.bin` on the local filesystem when the run is over and the machine is idle, a little
+per pass of the update loop (about 6 s). Then the memory is freed. Little-endian: a `SpiralTraceHeader` (magic
+`SPT1`, header and row sizes, row count, belt per turn, arm extension, speed, tension, the five anchor
+coordinates, the centre, the four arm-to-anchor heights), then 56-byte `SpiralTraceRow`s, oldest first: time
+(ms), four belt lengths (float), four currents, four motor commands, four "aux" values (held: reading minus
+target in 0.01 mm; reeling: target current), the path point (0.1 mm from the centre), which belts are reeling,
+the path speed in percent, and per belt the added tension (held) or planned tension (reeling) in 0.1 kg. The
+structs are in `Calibration.cpp`.
+
+## What the first run showed
+
+Mini, 2026-11-23, 15 mm/s, 9 kg. For 12 s the sled stayed within about 1 mm of the path, the reeling belts' currents
+were within 8 % of target and 68-100 % of the data was kept. But the four belt readings show slack building on one
+diagonal from 8 s on, up to the ~2.3 mm an arm can push past its encoder. Then the paying-out belt stopped coming
+out, its position loop drove out at full power (unwinding belt inside the arm), and the run stopped at 8 mm.
+
+- The reeling belts were on their target **current** but far below the planned **tension**. Part of that is the
+  running current (330-500 ADC at 15 mm/s with no load on that machine, against 260 in the table); the rest is
+  not explained yet, which is what the trace is for.
+- The feed-forward constant was for a 22-tooth roller; the Mini's belts run 73 mm/s at full PWM, not 46.
+- The first estimate (24 samples, all 13 parameters) moved the path 5-7 mm.
 
 ## Code
 
@@ -124,9 +171,10 @@ The simulation finds the anchors to within 0.13 mm (Mini) and 0.26 mm (4340 x 32
 20–45 mm off, with arm tension errors, misjudged friction and noise. But these things are guesses until
 measured on a machine:
 
-1. **A belt reeling in at a set current while the sled moves.** Do the gains in `MovingPull` hold the
-   tension, and how far does the moving tension sit from the static force-current table? This is the first
-   thing to measure, on the bench with a spring scale inline, at 5, 15 and 25 mm/s.
+1. **A belt reeling in at a set current while the sled moves.** The first run says the moving tension sits far
+   below the static force-current table, by more than the running current explains. Until that is measured
+   (from a trace, or on the bench with a spring scale inline at 5, 15 and 25 mm/s), the tensions used for the
+   stretch compensation are not known to better than several kg.
 2. **Role handovers:** the gearbox's dead time when a belt reverses, and whether three held belts (in the
    ~2–3 % of the path where three get longer at once) fight.
 3. **The solver's cost on the ESP32-S3:** about 350 multiply-adds and 12 square roots per sample per pass

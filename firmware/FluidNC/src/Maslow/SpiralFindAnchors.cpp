@@ -25,6 +25,7 @@ void SpiralFindAnchors::begin(
     (void)pos;
     _buf = buffer;
     _cap = capacity;
+    _cfg.sweep.holdPwmPerMmS = MovingPull::PWM_PER_REV_S / std::max(_cfg.beltPerRevMm, 1.0f);
     _sweep.configure(_cfg.sweep);
     _solver.configure(_cfg.solver);
     _sweep.begin(now, d, anchors, buffer, capacity);
@@ -34,6 +35,7 @@ void SpiralFindAnchors::begin(
     for (int i = 0; i < 4; i++) {
         _mode[i]  = SpiralBeltMode::Hold;
         _pulls[i] = MovingPull();  // not running until the belt starts pulling
+        _pulls[i].setBeltPerRev(_cfg.beltPerRevMm);
     }
     _solving        = false;
     _nextSolve      = now + _cfg.resolveMs;
@@ -118,7 +120,7 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
             }
             _out.mode[i]    = SpiralBeltMode::Pull;
             _out.pullKg[i]  = cmd.pullKg[i];
-            _out.pullAdc[i] = adc;
+            _out.pullAdc[i] = _pulls[i].targetAdc();  // with the running current
             _out.pwm[i]     = pwm;
         } else {
             _out.mode[i]   = SpiralBeltMode::Hold;
@@ -130,6 +132,11 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
 
     // Anchor estimates while moving, a slice per loop
     if (!_solving && now >= _nextSolve && _sweep.sampleCount() >= _cfg.minSamples) {
+        SpiralSolverConfig sc = _cfg.solver;
+        if (_sweep.laps() < _cfg.armTermsAfterLaps) {
+            sc.tensionTerms = 0;
+        }
+        _solver.configure(sc);
         _solving = _solver.start(_buf, _sweep.sampleCount(), _params, _cfg.onlineIterations);
         if (!_solving) {
             _nextSolve = now + _cfg.resolveMs;
@@ -172,6 +179,7 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
 
 bool SpiralFindAnchors::finalSolve(int budget) {
     if (_status == Status::Swept) {
+        _solver.configure(_cfg.solver);
         if (!_solver.start(_buf, _sweep.sampleCount(), _params, _cfg.finalIterations)) {
             fail("too few samples to fit");
             return true;
