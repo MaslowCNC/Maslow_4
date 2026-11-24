@@ -1791,7 +1791,8 @@ void Calibration::calibration_loop() {
 
             char saveCommand[] = "$CO";
             Error saveResult   = execute_line(saveCommand, allChannels, AuthenticationLevel::LEVEL_ADMIN, false);
-            if (saveResult != Error::Ok) {
+            // Deferred: handed to the protocol task, which saves it a moment later (that is not a failure)
+            if (saveResult != Error::Ok && saveResult != Error::Deferred) {
                 log_error("Find Anchors completed, but saving configuration failed: " << static_cast<int>(saveResult));
             }
 

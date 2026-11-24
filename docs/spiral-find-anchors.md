@@ -175,6 +175,12 @@ still:
   of slack, samples still taken, fit 3.3 mm, run stopped. Now the nudge raises the current wanted, a standing pull is
   not on target (no samples), and one that stands 8 s fails the run.
 
+- **Run 6 (5 min, complete).** 4.75 laps, 418 samples, rms 0.33 mm, max 1.8 mm, saved: tl=(-2.46, 1205.31)
+  tr=(706.52, 1201.26) brX=710.59, against the grid's (-0.13, 1202.38), (703.61, 1200.81), 705.43. Over the trace's
+  moving rows the four belt readings agree to 0.50 mm rms with the new anchors and 2.05 mm with the grid's. Not
+  checked against anything independent yet. The fitted arm tension errors (TL 9.5, TR 4.6, BL 1.4, BR 15.1 kg) are
+  too large to be tension errors: those terms are absorbing something else.
+
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
 within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
 less tension than their currents say.
