@@ -43,6 +43,7 @@ struct SpiralSweepConfig {
     float stretchPerKgPerMm = 9.81f / 100000.f;  // g / EA
     float windowMm          = 10;                // one sample per this much path
     float takeUpMm          = 1.0f;              // a belt that has just started pulling must come in this far first
+    float slackMm           = 3.0f;              // a pulling belt this far off the path's rate within a second: no data
     float offsetDecayMmS    = 1.0f;              // how fast a held belt's starting offset is worked out
     float holdErrorMm       = 8;                 // a held belt this far off its target for HOLD_ERROR_MS: fail
     float payoutMm          = 3;                 // a pulling belt this much (+ stretch) longer than its shortest: fail
@@ -92,7 +93,7 @@ public:
     // held; the tension plan could not be solved; starting or stopping; a belt that had just started pulling was
     // still taking up; a pulling belt's current was off its target; a held belt was too far from its target; the path
     // was slowed or stopped to let the sled catch up.
-    enum class Loss : uint8_t { None, ThreeHeld, NoPlan, Ramp, TakeUp, Current, Lag, Waiting, COUNT };
+    enum class Loss : uint8_t { None, ThreeHeld, NoPlan, Ramp, TakeUp, Current, Lag, Waiting, Slack, COUNT };
     static const char* lossName(Loss why);
 
     static constexpr unsigned long TICK_MS          = 10;
@@ -102,6 +103,7 @@ public:
     static constexpr float         MAX_KG_FRAC      = 1.6f;
     static constexpr float         FOLLOW_MM        = 2.0f;  // a held belt further than this from its target: no data
     static constexpr int           MIN_WINDOW_TICKS = 5;
+    static constexpr float         SLIP_S           = 1.0f;  // a pulling belt's run from the path's rate is summed over this long
 
     void                     configure(const SpiralSweepConfig& config);
     const SpiralSweepConfig& config() const { return _cfg; }
@@ -145,6 +147,7 @@ public:
     Loss                 mainLoss() const;                                     // the reason that cost the most ticks so far
     float                holdError(int belt) const { return _holdErr[belt]; }  // held belt: reading minus target, mm
     bool                 pulling(int belt) const { return _pull[belt]; }
+    float                slip(int belt) const { return _slip[belt]; }    // > 0: left behind by the path, mm
     float                feed() const { return _feed; }                  // 1: full path speed; 0: waiting for the sled
     float                boost(int belt) const { return _boost[belt]; }  // kg added to a held belt's planned tension
     float                plannedKg(int belt) const { return _plan[belt]; }
@@ -195,6 +198,7 @@ private:
     float         _Dprev[4]        = {};
     float         _dLast[4]        = {};  // last readings, for the belts' measured speeds
     float         _vOut[4]         = {};  // measured pay-out speed, mm/s (smoothed)
+    float         _slip[4]         = {};  // reading minus path, as it changed over the last SLIP_S, mm
     float         _boost[4]        = {};
     float         _plan[4]         = {};
     float         _feed            = 1;

@@ -46,6 +46,8 @@ const char* SpiralSweep::lossName(Loss why) {
             return "starting or stopping";
         case Loss::TakeUp:
             return "belts taking up";
+        case Loss::Slack:
+            return "a pulling belt not keeping up";
         case Loss::Current:
             return "current off target";
         case Loss::Lag:
@@ -135,6 +137,7 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
         _holdErrSince[i]  = 0;
         _dLast[i]         = d[i];
         _vOut[i]          = 0;
+        _slip[i]          = 0;
         _boost[i]         = 0;
         _plan[i]          = _cfg.tensionKg;
         _Dprev[i]         = std::hypot(x - ax[i], y - ay[i]);
@@ -338,6 +341,7 @@ void SpiralSweep::assignRoles(const float rate[4], const float d[4], const float
         }
         if (want[i]) {
             _roleStart[i] = d[i];  // starts pulling: it must come in takeUpMm before its data counts
+            _slip[i]      = 0;
             _shortest[i]  = d[i];
         } else {
             _offset[i]       = d[i] - D[i];  // starts holding where it is (bumpless)
@@ -426,12 +430,16 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     float D[4], rate[4], ux[4], uy[4];
     for (int i = 0; i < 4; i++) {
         D[i]          = std::max(std::hypot(_x - ax[i], _y - ay[i]), 1.0f);
+        const float Dbefore = _Dprev[i];
         rate[i]       = (D[i] - _Dprev[i]) / dt;
         _Dprev[i]     = D[i];
         const float F = std::max(std::hypot(ax[i] - _fx, ay[i] - _fy), 1.0f);
         ux[i]         = (ax[i] - _fx) / F;  // the direction the belt pulls the sled
         uy[i]         = (ay[i] - _fy) / F;
         _vOut[i] += 0.2f * ((d[i] - _dLast[i]) / dt - _vOut[i]);
+        // How far the belt has run from the path's rate over the last second or so (> 0: left behind, going slack)
+        _slip[i] += (d[i] - _dLast[i]) - (D[i] - Dbefore);
+        _slip[i] -= _slip[i] * std::min(1.0f, dt / SLIP_S);
         _dLast[i] = d[i];
     }
 
@@ -605,12 +613,16 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         _movingTicks++;
     }
     uint8_t mask     = 0;
-    bool    takingUp = false, offCurrent = false, lagging = false;
+    bool    takingUp = false, offCurrent = false, lagging = false, slack = false;
     for (int i = 0; i < 4; i++) {
         if (_pull[i]) {
             mask |= uint8_t(1 << i);
             takingUp   = takingUp || _roleStart[i] - d[i] < _cfg.takeUpMm;
             offCurrent = offCurrent || !pullOk[i];
+            // A pulling belt's current can sit on its target while the belt crawls and the sled leaves it behind, or
+            // while it races to take the slack back up (a Mini, 2026-11-24: 27 mm slack for 4 s, and the samples
+            // taken meanwhile took the fit from 0.49 to 0.86 mm). Taut, it comes in as fast as the path says.
+            slack = slack || std::fabs(_slip[i]) > _cfg.slackMm;
         } else {
             lagging = lagging || std::fabs(d[i] - target[i]) > FOLLOW_MM;
         }
@@ -626,6 +638,8 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         why = Loss::Ramp;
     } else if (takingUp) {
         why = Loss::TakeUp;
+    } else if (slack) {
+        why = Loss::Slack;
     } else if (offCurrent) {
         why = Loss::Current;
     } else if (lagging) {
@@ -635,7 +649,10 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     if (moving && !ok) {
         _lost[int(why)]++;
     }
-    if (_wn > 0 && (!ok || mask != _wMask)) {
+    if (_wn > 0 && slack) {
+        _wn   = 0;  // what was gathered while the belt fell behind is no better
+        _wLen = 0;
+    } else if (_wn > 0 && (!ok || mask != _wMask)) {
         emitWindow();
     }
     if (ok) {

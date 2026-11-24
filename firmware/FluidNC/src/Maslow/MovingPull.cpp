@@ -52,6 +52,7 @@ void MovingPull::start(unsigned long now, float pos) {
     _targetUsed  = 0;
     _lastPos     = pos;
     _speed       = 0;
+    _follow        = 0;
     _onTarget    = false;
     _overTicks   = 0;
     _lastTick    = now - TICK_MS;  // act on the first update
@@ -115,10 +116,16 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     const bool turning = _speed > TURNING_MM_S;
     float      follow  = std::max(0.0f, speedMmS);
     if (!turning || current >= targetAdc) {
-        follow = std::min(follow, std::max(0.0f, _speed) + FOLLOW_MARGIN_MM_S);
+        // Down a step at a time, not at once: the tick after a step up in PWM reads a burst of current whatever the
+        // tension, and dropping the whole feed-forward on that reading, then restoring it on the next, flipped the
+        // PWM between ~200 and ~30 every tick while the belt crawled and went slack (a Mini, 2026-11-24: 27 mm)
+        const float measured = std::min(follow, std::max(0.0f, _speed) + FOLLOW_MARGIN_MM_S);
+        follow               = std::max(measured, std::min(follow, _follow - FOLLOW_FALL_MM_S));
     }
-    float ffSpeed = _pwmPerMmS * follow;
-    // Much too tight: no speed feed-forward until a turning belt is looser than wanted again
+    // And up a step at a time, for the same reason: a belt that starts turning below its target would otherwise get
+    // the whole feed-forward in one tick, and the burst that follows reads as far too tight
+    follow = std::min(follow, _follow + FOLLOW_RISE_MM_S);
+    // Much too tight: the speed feed-forward is taken off until a turning belt is looser than wanted again
     const float wanted = targetAdc + nudgeAdc;
     if (current > std::max(OVER_TARGET * wanted, wanted + OVER_MIN_ADC)) {
         if (!_overLatched) {
@@ -138,9 +145,12 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
         _latchHold = RETRY_MS;
     }
     if (_overLatched) {
-        ffSpeed = 0;
-        _trim   = std::min(_trim, 0.0f);
+        // Quickly, but still not in one tick: all of it back at the release would be the largest step up there is
+        follow = std::min(follow, std::max(0.0f, _follow - LATCH_FALL_MM_S));
+        _trim  = std::min(_trim, 0.0f);
     }
+    _follow             = follow;
+    const float ffSpeed = _pwmPerMmS * follow;
     // Standing still although the path expects it in: nudge it over its breakaway
     if (turning || _overLatched || speedMmS < NUDGE_SPEED_MM_S) {
         _stallTicks = 0;

@@ -63,6 +63,11 @@ public:
     // belt that has stopped (the sled stopped, or the gearbox stuck) must not be driven harder on the strength of the
     // expected speed: that ratchets the tension up to the motor's limit.
     static constexpr float FOLLOW_MARGIN_MM_S = 0.5f;
+    // The feed-forward comes down to the measured speed by this much per tick (50 mm/s per second): a belt that has
+    // really stopped is still let off within half a second, and one reading over the target changes almost nothing
+    static constexpr float FOLLOW_FALL_MM_S   = 1.0f;
+    static constexpr float FOLLOW_RISE_MM_S   = 2.0f;  // and rises by this much per tick (100 mm/s per second)
+    static constexpr float LATCH_FALL_MM_S    = 5.0f;  // per tick while the belt is much too tight
     static constexpr float TURNING_MM_S       = 1.0f;  // coming in faster than this, the motor is turning
     static constexpr float SPEED_ALPHA        = 0.3f;  // smoothing of the measured speed, per tick
     // Reeling in, the belt may not get this much longer than the shortest it has been since the pull began
@@ -120,6 +125,7 @@ private:
     float         _runAdcPerMmS = RUN_ADC_PER_REV_S / 43.975f;
     float         _lastPos     = 0;
     float         _speed       = 0;  // measured reel-in speed, mm/s (> 0 coming in)
+    float         _follow        = 0;  // the speed the feed-forward is for, mm/s
     bool          _onTarget    = false;
     int           _overTicks   = 0;
     unsigned long _lastTick    = 0;

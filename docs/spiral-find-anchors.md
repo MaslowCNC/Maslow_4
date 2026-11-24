@@ -195,6 +195,19 @@ still:
   before any extra; stopped there, TL stood on its 14.4 kg limit and the nudge was capped just above it. The cap is
   now 1600 ADC.
 
+- **Run 8 (25 mm/s, the path with the outer ring both ways, 274 s, completed).** The way out took 1.87 laps (the
+  estimates held it at 55 % for most of the first lap), the turn back came at the left side at lap 3.75, and the run
+  ended at 5.68 laps and 6.28 m with 564 samples. The fit was 0.43-0.49 mm until lap 4.2, then 0.86: on the way back
+  BL, pulling at its 4.5 kg minimum, went 27 mm slack for 4 s. Its PWM was flipping between ~200 and ~30 on
+  alternate ticks: the reading after each step up carries a burst of current, which the pull took for a belt at its
+  target and dropped the speed feed-forward, and the next reading put it back. The belt came in at 3 mm/s where the
+  sled came at 22, with its current "on target" often enough for samples to be taken. The saved result (0.81 mm rms,
+  worst sample 11.7 mm, tl=(-2.449,1208.185) tr=(706.066,1201.228) brX=710.983, tlY 2.9 mm from run 6's) includes
+  those samples and should not be trusted. Now the feed-forward moves a step per tick (`FOLLOW_FALL_MM_S`,
+  `FOLLOW_RISE_MM_S`, `LATCH_FALL_MM_S`), and no sample is taken while a pulling belt's length has run more than
+  3 mm from the path's rate within a second (`slackMm`, shown as "slack" in the progress lines). On the run's trace
+  that check marks the whole event from 3 mm of slack on, and under 1 % of the rest.
+
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
 within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
 less tension than their currents say.

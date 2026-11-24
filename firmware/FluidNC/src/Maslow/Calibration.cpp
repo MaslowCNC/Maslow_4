@@ -1296,7 +1296,8 @@ namespace {
     constexpr int           SPIRAL_LOSSES      = int(SpiralSweep::Loss::COUNT);
     // Char arrays, not pointers: a table of pointers lands in RAM on this build
     constexpr char SPIRAL_ARM_NAMES[ARM_COUNT][3]       = { "TL", "TR", "BL", "BR" };
-    constexpr char SPIRAL_LOSS_NAMES[SPIRAL_LOSSES][12] = { "", "three held", "no plan", "ramp", "take-up", "current", "lag", "waiting" };
+    constexpr char          SPIRAL_LOSS_NAMES[SPIRAL_LOSSES][12] = { "",        "three held", "no plan", "ramp", "take-up",
+                                                                     "current", "lag",        "waiting", "slack" };
     constexpr int  SPIRAL_TRACE_ROWS                    = 8000;  // 50 rows a second: the last 2 min 40 s of a run
     constexpr unsigned long SPIRAL_TRACE_MS             = 20;
     constexpr int           SPIRAL_TRACE_CHUNK          = 32;  // rows written to the file per pass of the update loop

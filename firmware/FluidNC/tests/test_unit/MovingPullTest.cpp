@@ -228,6 +228,38 @@ TEST(MovingPull, ALightPullThatStandsGetsGoingAndIsNotOnTargetMeanwhile) {
     EXPECT_EQ(falseOn, 0) << "a belt that had stood for a second still counted as on target";
 }
 
+// Each step up in PWM shows as a burst of current on the next reading, whatever the belt's tension (the motor's
+// inrush). A light pull took that for a belt that was too tight and dropped its speed feed-forward, then saw the
+// current fall and put it back: the PWM flipped between ~200 and ~30 every tick and the belt crawled in at 3 mm/s
+// while the sled came at 22 (a Mini, 2026-11-24: 27 mm slack for 4 s, and samples were taken meanwhile).
+TEST(MovingPull, ACurrentBurstAfterEachStepUpDoesNotStallALightPull) {
+    for (double speed : { 8.0, 15.0, 22.0 }) {
+        Arm arm;
+        arm.geo = arm.pos + 0.5;  // 3 kg to begin with
+        MovingPull pull;
+        pull.start(0, float(arm.pos));
+        const float adc      = MovingPull::adcForKg(4.5f);
+        double      maxSlack = 0, burst = 0, maxKg = 0;
+        int         last = 0;
+        for (unsigned long ms = 1; ms <= 15000; ms++) {
+            arm.geo -= speed * 0.001;
+            const int cmd = pull.update(ms, adc, float(speed), float(arm.current + burst), float(arm.pos));
+            ASSERT_FALSE(pull.failed()) << pull.failure() << " at " << speed << " mm/s";
+            if (cmd != last) {
+                burst = 2.0 * std::max(0, std::abs(cmd) - std::abs(last));  // ~350 ADC for a step of 170 PWM
+                last  = cmd;
+            }
+            arm.step(cmd, 0.001);
+            if (ms > 2000) {
+                maxSlack = std::max(maxSlack, arm.pos - arm.geo);
+                maxKg    = std::max(maxKg, arm.tension());
+            }
+        }
+        EXPECT_LT(maxSlack, 1.0) << "the belt went " << maxSlack << " mm slack at " << speed << " mm/s";
+        EXPECT_LT(maxKg, 12) << "a 4.5 kg pull reached " << maxKg << " kg at " << speed << " mm/s";
+    }
+}
+
 // One that can't be started at all fails rather than standing slack for the rest of the run
 TEST(MovingPull, FailsWhenTheBeltWillNotStart) {
     Arm arm;

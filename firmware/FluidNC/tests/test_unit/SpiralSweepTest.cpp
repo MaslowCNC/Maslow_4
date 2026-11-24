@@ -350,6 +350,50 @@ TEST(SpiralSweep, SlowsDownForABeltThatFallsBehindAndCarriesOn) {
     EXPECT_GT(h.sweep.lostTicks(SpiralSweep::Loss::Waiting), 50);
 }
 
+// A pulling belt that stops coming in while the sled moves on is going slack, whatever its motor current says, and
+// when it races to catch up it isn't taut yet either: no samples from then (a Mini, 2026-11-24: 27 mm slack for 4 s
+// with the current on target, and the samples taken meanwhile took the fit from 0.49 to 0.86 mm)
+TEST(SpiralSweep, TakesNoSamplesWhileAPullingBeltFallsBehind) {
+    Harness h(MINI, MINI);
+    h.begin();
+    int    belt   = -1;
+    double frozen = 0, from = 0, to = 0;
+    long   before = 0;
+    while (true) {
+        h.now += SpiralSweep::TICK_MS;
+        h.m.readings(h.d);
+        if (belt < 0 && h.now > 30000 && h.sweep.feed() > 0.99f) {
+            for (int i = 0; i < 4 && belt < 0; i++) {
+                if (h.sweep.pulling(i) && std::fabs(h.sweep.slip(i)) < 0.5f && h.sweep.command().pullSpeed[i] > 8) {
+                    belt   = i;
+                    frozen = h.d[i];
+                    from   = h.now / 1000.0;
+                    before = h.sweep.lostTicks(SpiralSweep::Loss::Slack);
+                }
+            }
+        }
+        if (belt >= 0 && h.now / 1000.0 < from + 1.5) {
+            h.d[belt] = float(frozen);  // it stands while the sled comes on: 12 mm or more behind in the end
+            to        = h.now / 1000.0;
+        }
+        const bool           ok[4] = { true, true, true, true };  // the current says nothing
+        const SpiralCommand& cmd   = h.sweep.update(h.now, h.d, ok);
+        if (h.sweep.done() || h.sweep.failed()) {
+            break;
+        }
+        h.m.step(cmd, h.now / 1000.0);
+        ASSERT_LT(h.now, 3600000u);
+    }
+    ASSERT_GE(belt, 0);
+    ASSERT_FALSE(h.sweep.failed()) << h.sweep.failure();
+    EXPECT_GT(h.sweep.lostTicks(SpiralSweep::Loss::Slack), 100);
+    EXPECT_LT(before, 0.02 * from * 1000 / SpiralSweep::TICK_MS) << "slack was seen in normal running";
+    for (int k = 0; k < h.sweep.sampleCount(); k++) {
+        const double t = h.buf[k].t;
+        EXPECT_FALSE(t > from + 0.3 && t < to + 0.5) << "a sample at " << t << " s, belt behind from " << from << " to " << to;
+    }
+}
+
 TEST(SpiralSweep, FailsWhenAPullingBeltIsPulledOut) {
     Harness h(MINI, MINI);
     h.begin();
