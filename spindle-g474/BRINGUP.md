@@ -689,7 +689,8 @@ with two.
 
 - **The user, listening: before the swap the rough sound was there only with output 2's motor running** (alone
   or with the other); output 1's motor alone was clean. They then swapped the two motors' wires and the same
-  three spins were repeated; what they heard is not recorded here yet.
+  three spins were repeated: **the rough sound moved with the motor.** So it is that one motor ("B" below), on
+  either output, and not the board's output 2.
 - **The swap shows in the data**: the twice-per-turn share (unequal phases, a property of the motor) moved with
   the motors - 3.0-3.2 % is the motor first on output 1, 1.9 % the one first on output 2, the one that sounded
   rough.
@@ -715,6 +716,21 @@ with two.
   the 0.7-1.3 kHz band holds its level down to about 5000 RPM and then drops 13 dB in 0.2 s, while on the way up
   it grows gradually from about 5500 to 12000 RPM. So the larger part of the sound stops with the drive itself,
   not with the speed: that no longer rests on the inertia estimate.
+
+- **A third run with a new motor fitted** (the user replaced the rough one; 16:03, after a power cycle). Besides
+  the twice-per-turn share, the voltage a motor needs at 14000 RPM tells the motors apart (its flux; mean of 11
+  `#STAT` samples, the same on either output within 0.1 V):
+
+  | motor | 2x share at 14000 RPM | q voltage at 14000 RPM |
+  |---|---|---|
+  | A (first on output 1, clean) | 3.0-3.2 % | 11.65-11.79 V |
+  | B (first on output 2, rough) | 1.8-1.9 % | 11.20-11.34 V |
+  | now on output 1 | 1.8-1.9 % at +46 deg | 11.62-11.74 V |
+  | now on output 2 | 0.6-0.7 % at +108 deg | 11.46-11.56 V |
+
+  Neither motor now connected matches A or B on both figures, so both look like motors not seen before (B would
+  read 0.4 V lower than the one on output 1 does). Ripple as before: iq sd 0.18 / 0.12 A, id sd 0.21 / 0.16 A,
+  interrupt 26-27 us alone and 38-39 us together, no fault. What the user heard: not recorded here yet.
 
 **Link problems seen on the way (both open):**
 
