@@ -31,7 +31,6 @@ const machine = (() => {
 		CALIBRATION_IN_PROGRESS: 6,
 		READY_TO_CUT: 7,
 		RELEASE_TENSION: 8,
-		CALIBRATION_COMPUTING: 9,
 		TENSIONED: 10, // Apply Tension done, but the belts don't fit the saved anchors: Find Anchors next
 	};
 	const MOVING_STATES = ["Run", "Jog", "Home"];
