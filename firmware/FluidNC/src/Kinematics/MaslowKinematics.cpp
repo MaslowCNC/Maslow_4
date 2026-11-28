@@ -14,6 +14,7 @@
 #include <cmath>
 #include <algorithm>
 #include "../Maslow/Maslow.h"
+#include "../Maslow/BoardId.h"
 
 /*
 Default configuration for Maslow CNC:
@@ -87,6 +88,30 @@ namespace Kinematics {
         //log_info("Maslow center calculated: X=" << _centerX << " Y=" << _centerY);
     }
 
+    void MaslowKinematics::getFrameSize(float& width, float& height) const {
+        width  = std::min(anchor_location[_TR][Coord_X] - anchor_location[_TL][Coord_X],
+                         anchor_location[_BR][Coord_X] - anchor_location[_BL][Coord_X]);
+        height = std::min(anchor_location[_TL][Coord_Y] - anchor_location[_BL][Coord_Y],
+                          anchor_location[_TR][Coord_Y] - anchor_location[_BR][Coord_Y]);
+    }
+
+    void MaslowKinematics::getWorkArea(float& width, float& height) const {
+        width  = Maslow.workAreaX;
+        height = Maslow.workAreaY;
+        if (width > 0 && height > 0) {
+            return;
+        }
+        //Auto: about a 4x8 sheet on a standard ~3000 x 2100 mm frame
+        float frameWidth, frameHeight;
+        getFrameSize(frameWidth, frameHeight);
+        if (width <= 0) {
+            width = std::max(frameWidth * 0.8f, 0.0f);
+        }
+        if (height <= 0) {
+            height = std::max(frameHeight * 0.6f, 0.0f);
+        }
+    }
+
     bool MaslowKinematics::cartesian_to_motors(float* target, plan_line_data_t* pl_data, float* position) {
         auto n_axis = config->_axes->_numberAxis;
 
@@ -98,8 +123,10 @@ namespace Kinematics {
 
         // Apply work area constraints to the target position
         // Calculate work area bounds
-        float halfWidth  = Maslow.workAreaX / 2.0f;
-        float halfHeight = Maslow.workAreaY / 2.0f;
+        float workWidth, workHeight;
+        getWorkArea(workWidth, workHeight);
+        float halfWidth  = workWidth / 2.0f;
+        float halfHeight = workHeight / 2.0f;
         float minX       = -halfWidth + Maslow.workAreaCenterOffsetX;
         float maxX       = halfWidth + Maslow.workAreaCenterOffsetX;
         float minY       = -halfHeight + Maslow.workAreaCenterOffsetY;
@@ -188,6 +215,7 @@ namespace Kinematics {
                     // This is similar to how arc segmentation works - use mc_linear()
                     // which will call cartesian_to_motors() for proper kinematics transformation
                     if (!mc_linear(intermediate_target, &segment_pl_data, segment_position)) {
+                        _isSegmenting = false;
                         return false;  // If any segment fails, fail the whole move
                     }
 
@@ -422,6 +450,12 @@ namespace Kinematics {
         // This is important when calibration results are saved and reloaded
         calculateCenter();
         Maslow.setEncoderGeometry(_beltToothSpacing, _encoderTeeth);
+        int expectedTeeth = BoardId::expectedEncoderTeeth();
+        if (expectedTeeth > 0 && std::fabs(_encoderTeeth - expectedTeeth) > 0.01f) {
+            log_warn("encoderTeeth is " << _encoderTeeth << " but a " << BoardId::boardName(BoardId::board()) << " has " << expectedTeeth
+                                        << ": belt lengths will be wrong. Set kinematics/MaslowKinematics/encoderTeeth to "
+                                        << expectedTeeth);
+        }
         log_debug("Center coordinates recalculated after configuration load: X=" << _centerX << " Y=" << _centerY);
     }
 
