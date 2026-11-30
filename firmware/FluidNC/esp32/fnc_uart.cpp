@@ -106,7 +106,8 @@ void uart_mode(uint32_t uart_num, uint32_t baud, UartData dataBits, UartParity p
     if (port) {
         // Zero the fields not set here (upstream FluidNC fix): IDF 5.5's flags.allow_pd /
         // backup_before_sleep left as stack garbage make fnc_uart_param_config() return early
-        // and silently keep the old mode.
+        // and silently keep the old mode, and IDF 6's rx_glitch_filt_thresh makes
+        // uart_param_config() assert.
         fnc_uart_config_t conf = {};
         conf.source_clk          = UART_SCLK_APB;
         conf.baud_rate           = baud;

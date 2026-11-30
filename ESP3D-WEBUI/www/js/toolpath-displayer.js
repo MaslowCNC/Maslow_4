@@ -779,36 +779,10 @@ var drawMachineBounds = function() {
     // Update anchor points from current configuration
     updateAnchorPointsFromConfig();
 
-    // Get work area dimensions from configuration, with default fallback values
-    // Default values: 2438mm x 1219mm (8ft x 4ft, typical for a 4x8 plywood sheet)
-    var woodWidth = 2438;
-    var woodHeight = 1219;
-    var centerOffsetX = 0;
-    var centerOffsetY = 0;
-
-    // Load work area settings from global configuration if available
-    if (globalThis.loadedValues) {
-        var configWidth = parseFloat(globalThis.loadedValues.workAreaX);
-        var configHeight = parseFloat(globalThis.loadedValues.workAreaY);
-        var configOffsetX = parseFloat(globalThis.loadedValues.workAreaCenterOffsetX);
-        var configOffsetY = parseFloat(globalThis.loadedValues.workAreaCenterOffsetY);
-
-        woodWidth = (isFinite(configWidth) && configWidth > 0) ? configWidth : woodWidth;
-        woodHeight = (isFinite(configHeight) && configHeight > 0) ? configHeight : woodHeight;
-        centerOffsetX = isFinite(configOffsetX) ? configOffsetX : 0;
-        centerOffsetY = isFinite(configOffsetY) ? configOffsetY : 0;
-    }
-
-    // Work area is defined in machine coordinates where (0,0) is at the center
-    // Work area center in machine coordinates (user offsets from machine origin)
-    const workAreaCenterXMachine = centerOffsetX;
-    const workAreaCenterYMachine = centerOffsetY;
-
-    // Work area corners in machine coordinates
-    const machineMinX = workAreaCenterXMachine - woodWidth/2;
-    const machineMaxX = workAreaCenterXMachine + woodWidth/2;
-    const machineMinY = workAreaCenterYMachine - woodHeight/2;
-    const machineMaxY = workAreaCenterYMachine + woodHeight/2;
+    // Work area corners in machine coordinates, where (0,0) is the frame center. getWorkAreaBounds()
+    // (tablet.js) is shared with the job bounds check, so a 0 (auto) axis is drawn at the size the
+    // firmware enforces, sized from the anchors.
+    const { minX: machineMinX, maxX: machineMaxX, minY: machineMinY, maxY: machineMaxY } = getWorkAreaBounds();
 
     // Project the corners from machine coordinates
     const p0 = projection({x: machineMinX, y: machineMinY, z: 0});
@@ -2098,39 +2072,37 @@ var traceBoundary = function() {
     const bbox = getJobBoundingBox();
     const currentPos = arrayToXYZ(WPOS);
 
-    // Create the boundary tracing commands
-    var originalUnits = (gCodeModal && gCodeModal.units) ? gCodeModal.units : 'G21'; // Save current unit mode to restore later
-    var commands = [`G21`, `G90`]; // Switch to mm, absolute positioning
-
-    // Use envelope points if available (shaped boundary), otherwise fall back to rectangle
+    // The points to visit, closing the shape and then returning to where the machine was.
+    // machine.tracePath sends one move at a time, so Stop leaves the machine where it stopped.
+    var points = [];
     if (jobEnvelopePoints.length > 0) {
         // Trace the shaped envelope
         for (var i = 0; i < jobEnvelopePoints.length; i++) {
-            commands.push(`G0 X${jobEnvelopePoints[i].x.toFixed(3)} Y${jobEnvelopePoints[i].y.toFixed(3)}`);
+            points.push({ x: jobEnvelopePoints[i].x, y: jobEnvelopePoints[i].y });
         }
-        // Return to first point to close the shape
-        commands.push(`G0 X${jobEnvelopePoints[0].x.toFixed(3)} Y${jobEnvelopePoints[0].y.toFixed(3)}`);
+        points.push({ x: jobEnvelopePoints[0].x, y: jobEnvelopePoints[0].y });
     } else {
         // Fallback to simple rectangle
-        commands.push(`G0 X${bbox.min.x.toFixed(3)} Y${bbox.min.y.toFixed(3)}`); // Move to bottom-left corner
-        commands.push(`G0 X${bbox.max.x.toFixed(3)} Y${bbox.min.y.toFixed(3)}`); // Move to bottom-right corner
-        commands.push(`G0 X${bbox.max.x.toFixed(3)} Y${bbox.max.y.toFixed(3)}`); // Move to top-right corner
-        commands.push(`G0 X${bbox.min.x.toFixed(3)} Y${bbox.max.y.toFixed(3)}`); // Move to top-left corner
-        commands.push(`G0 X${bbox.min.x.toFixed(3)} Y${bbox.min.y.toFixed(3)}`); // Back to bottom-left corner
+        points.push({ x: bbox.min.x, y: bbox.min.y }); // bottom-left
+        points.push({ x: bbox.max.x, y: bbox.min.y }); // bottom-right
+        points.push({ x: bbox.max.x, y: bbox.max.y }); // top-right
+        points.push({ x: bbox.min.x, y: bbox.max.y }); // top-left
+        points.push({ x: bbox.min.x, y: bbox.min.y }); // back to bottom-left
     }
-
-    // Return to original position
-    commands.push(`G0 X${currentPos.x.toFixed(3)} Y${currentPos.y.toFixed(3)}`);
-
-    // Restore original unit mode
-    commands.push(originalUnits === 'G20' ? `G20` : `G21`);
+    points.push({ x: currentPos.x, y: currentPos.y });
 
     // Confirm before starting
     var pointCount = jobEnvelopePoints.length > 0 ? jobEnvelopePoints.length : 4;
     if (confirm(`Trace boundary? This will move the machine around the job perimeter using ${pointCount} points.\n\nBounds: ${bbox.min.x.toFixed(1)},${bbox.min.y.toFixed(1)} to ${bbox.max.x.toFixed(1)},${bbox.max.y.toFixed(1)}\n\nZ-axis will not move.`)) {
-        // Send all commands as a single G-code string for smooth, continuous execution
-        var gcode = commands.join('\n');
-        SendPrinterCommand(gcode);
+        machine.tracePath(points).catch(function(err) {
+            if (err.reason === "reset") {
+                addMessage("Trace boundary stopped");
+                return;
+            }
+            var detail = err.detail || err.reason;
+            addMessage(`Trace boundary failed: ${detail}`);
+            alertdlg("Trace boundary", detail);
+        });
     }
 }
 
