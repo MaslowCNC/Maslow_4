@@ -11,6 +11,7 @@
 #include "DCMotor.h"
 
 #include "esp_adc/adc_oneshot.h"
+#include "esp_adc/adc_cali_scheme.h"
 
 
 // ADC access via the IDF oneshot driver.  Arduino core 3's analogRead() can
@@ -204,4 +205,25 @@ double DCMotor::readCurrent() {
         _lastCurrentReading = raw;
     }
     return _lastCurrentReading;
+}
+
+// Current-sense voltage in mV through the chip's eFuse calibration (curve fitting on the S3).
+// Only $MBENCH uses it, so the calibration handle is made on first use.
+int DCMotor::readMilliVolts() {
+    static adc_cali_handle_t cali[2] = { nullptr, nullptr };
+    int                      raw     = (int)readCurrent();
+    if (cali[_adcUnit] == nullptr) {
+        adc_cali_curve_fitting_config_t cfg = {};
+        cfg.unit_id                         = _adcUnit;
+        cfg.atten                           = ADC_ATTEN_DB_12;
+        cfg.bitwidth                        = ADC_BITWIDTH_12;
+        if (adc_cali_create_scheme_curve_fitting(&cfg, &cali[_adcUnit]) != ESP_OK) {
+            cali[_adcUnit] = nullptr;
+        }
+    }
+    int mv = raw * 3100 / 4095;  // rough fallback without calibration
+    if (cali[_adcUnit]) {
+        adc_cali_raw_to_voltage(cali[_adcUnit], raw, &mv);
+    }
+    return mv;
 }

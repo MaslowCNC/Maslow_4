@@ -1181,6 +1181,30 @@ static Error maslow_diag(const char* value, AuthenticationLevel auth_level, Chan
 // motor_test() never sees current on TL, runs its full 100 ms pulse (the visible belt
 // twitch at every boot) and then reports "Motor not found on Top Left".  Report what a
 // real conversion does on each channel so that guard can be judged against the hardware.
+// $MBENCH=<arm>,<pwm>,<ms>  Bench test of one belt motor, open loop, no encoder needed.
+// arm = TL|TR|BL|BR, pwm = -1023..1023 (raw duty, sign = direction), ms = 20..3000.
+static Error maslow_bench(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (!value) {
+        log_info("Usage: $MBENCH=<TL|TR|BL|BR>,<pwm -1023..1023>,<ms 20..3000>");
+        return Error::InvalidValue;
+    }
+    if (sys.state() != State::Idle && sys.state() != State::Alarm) {
+        return Error::IdleError;
+    }
+    char arm[3] = {};
+    int  pwm = 0, ms = 0;
+    if (sscanf(value, "%2[A-Za-z],%d,%d", arm, &pwm, &ms) != 3 || abs(pwm) > 1023 || ms < 20 || ms > 3000) {
+        log_info("Usage: $MBENCH=<TL|TR|BL|BR>,<pwm -1023..1023>,<ms 20..3000>");
+        return Error::InvalidValue;
+    }
+    int idx = strcasecmp(arm, "TL") == 0 ? _TL : strcasecmp(arm, "TR") == 0 ? _TR : strcasecmp(arm, "BL") == 0 ? _BL : strcasecmp(arm, "BR") == 0 ? _BR : -1;
+    if (idx < 0) {
+        return Error::InvalidValue;
+    }
+    Maslow.axis[idx].benchRun(pwm, ms);
+    return Error::Ok;
+}
+
 static Error maslow_adc_diag(const char* value, AuthenticationLevel auth_level, Channel& out) {
     static const char* names[4] = { "Top Left", "Top Right", "Bottom Left", "Bottom Right" };
     log_info("ADC current-sense probe:");
@@ -1624,6 +1648,7 @@ void make_user_commands() {
     new UserCommand("32", "FakeLaserMode", fakeLaserMode, notIdleOrAlarm);
     new UserCommand("MDIAG", "Maslow/diag", maslow_diag, anyState);
     new UserCommand("MADC", "Maslow/adc", maslow_adc_diag, anyState);
+    new UserCommand("MBENCH", "Maslow/bench", maslow_bench, anyState);
     new UserCommand("ALL", "Maslow/retract", maslow_retract_ALL, anyState);
     new UserCommand("EXT", "Maslow/extend", maslow_extend_ALL, anyState);
     new UserCommand("TELEMDUMP", "Maslow/telemetryDump", maslow_telemetry_dump, anyState);

@@ -122,6 +122,65 @@ bool MotorUnit::motor_test() {
     motor.stop();
     return false;
 }
+// Bench test for $MBENCH: drive the motor open loop at a fixed PWM (sign = direction, no
+// start-up offset) for a fixed time, sampling the current sense every millisecond, then log
+// the trace in 20 windows.  Blocks the update task, so it keeps the update watchdog fed.
+void MotorUnit::benchRun(int pwm, int ms) {
+    // IPROPI volts per motor amp: 36 V board = DRV8251A (1575 uA/A) into 680 ohm,
+    // 24 V board = DRV8876 (1000 uA/A) into 1.5 kohm.  0 = unknown (4.1 board).
+    double vPerA = 0;
+    if (BoardId::board() == BoardId::Board::Unified36V) {
+        vPerA = 680.0 * 1575e-6;
+    } else if (BoardId::board() == BoardId::Board::Unified) {
+        vPerA = 1500.0 * 1000e-6;
+    }
+    const int     windows = 20;
+    int           winMs   = ms / windows;
+    long          sumMv[windows] = {};
+    int           peakMv[windows] = {};
+    int           n[windows] = {};
+    int           angle[windows + 1];
+    unsigned long start = millis();
+    angle[0]            = getRawEncoderAngle();
+    motor.runAtSpeed(pwm < 0 ? BACKWARD : FORWARD, abs(pwm));
+    for (unsigned long t = 0; (t = millis() - start) < (unsigned long)ms;) {
+        int w  = std::min<int>(t / winMs, windows - 1);
+        int mv = motor.readMilliVolts();
+        sumMv[w] += mv;
+        peakMv[w] = std::max(peakMv[w], mv);
+        n[w]++;
+        if (n[w] == 1 && w > 0) {
+            angle[w] = getRawEncoderAngle();
+        }
+        Maslow.resetUpdateWatchdog();
+        delayMicroseconds(1000);
+    }
+    motor.stop();
+    unsigned long stopAt = millis();
+    angle[windows]       = getRawEncoderAngle();
+    // Sample the run-down for 300 ms after the stop as well, for the braking current
+    int  peakAfter = 0;
+    long sumAfter = 0, nAfter = 0;
+    while (millis() - stopAt < 300) {
+        int mv    = motor.readMilliVolts();
+        peakAfter = std::max(peakAfter, mv);
+        sumAfter += mv;
+        nAfter++;
+        Maslow.resetUpdateWatchdog();
+        delayMicroseconds(1000);
+    }
+    String label = Maslow.axis_id_to_label(_encoderAddress);
+    log_info("MBENCH " << label.c_str() << " pwm " << pwm << " for " << ms << " ms, V/A " << vPerA);
+    for (int w = 0; w < windows; w++) {
+        double mean = n[w] ? double(sumMv[w]) / n[w] : 0;
+        log_info("MBENCH t " << w * winMs << "-" << (w + 1) * winMs << " ms  mean " << int(mean) << " mV peak " << peakMv[w]
+                             << " mV  = " << int(vPerA > 0 ? mean / vPerA : 0) << " mA (peak "
+                             << int(vPerA > 0 ? peakMv[w] / vPerA : 0) << ")  n " << n[w] << "  enc " << angle[w]);
+    }
+    log_info("MBENCH after stop 0-300 ms: mean " << int(nAfter ? double(sumAfter) / nAfter : 0) << " mV peak " << peakAfter
+                                                 << " mV  enc " << angle[windows] << " -> " << getRawEncoderAngle());
+}
+
 // update the motor current buffer and belts speed every >5 ms
 void MotorUnit::update() {
     //updating belt speed and motor cutrrent

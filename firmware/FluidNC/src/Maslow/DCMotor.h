@@ -36,6 +36,7 @@ public:
     void   stop();
     void   highZ();
     double readCurrent();
+    int    readMilliVolts();  // calibrated current-sense voltage, for $MBENCH
 
     /** One-off probe of the current-sense channel, for $MADC.  Reports which ADC unit and
      *  channel this motor reads and what a real conversion does right now, so the ADC2
