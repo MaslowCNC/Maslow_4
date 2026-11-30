@@ -9,6 +9,10 @@
  ****************************************************/
 
 #include "DCMotor.h"
+#include "BoardId.h"
+
+#include <algorithm>
+#include <cmath>
 
 #include "esp_adc/adc_oneshot.h"
 #include "esp_adc/adc_cali_scheme.h"
@@ -55,6 +59,16 @@ void DCMotor::begin(uint8_t forwardPin, uint8_t backwardPin, int readbackPin, in
     _readback = readbackPin;
     _channel1 = channel1;
     _channel2 = channel2;
+
+    // The 36 V board drives the same belt motors from 36 V instead of 24 V, and senses current
+    // with a DRV8251A (1575 uA/A into 680 ohm = 1.071 V/A) instead of a DRV8876 (1000 uA/A into
+    // 1.5 kohm = 1.5 V/A).  Scale the duty by 24/36 so a command gives the motor the voltage it
+    // gets on a 24 V board, and scale the current counts by 1.5/1.071 so every threshold (retract,
+    // stall, self-test, over-current) means the same amps.
+    if (BoardId::board() == BoardId::Board::Unified36V) {
+        _dutyScale    = 24.0f / 36.0f;
+        _currentScale = 1.5f / (680.0f * 1575e-6f);
+    }
 
     //Setup the motor controllers.  Arduino core 3 auto-assigns LEDC channels
     //per pin; ledcWrite now takes the pin rather than the channel number.
@@ -141,13 +155,21 @@ void DCMotor::runAtPWM(long signed_speed) {
  *  @param speed The pwm frequency sent to the motor (0-1023)
  */
 void DCMotor::runAtSpeed(uint8_t direction, uint16_t speed) {
+    runAtDuty(direction, uint16_t(lroundf(std::min<int>(speed, _maxSpeed) * _dutyScale)));
+}
+
+/*!
+ *  @brief  Write a raw duty (0-1023) with no supply-voltage scaling
+ */
+void DCMotor::runAtDuty(uint8_t direction, uint16_t duty) {
+    duty = std::min<int>(duty, _maxSpeed);
     if (direction == 0) {
         ledcWrite(_forward, _maxSpeed);
-        ledcWrite(_back, _maxSpeed - speed);
+        ledcWrite(_back, _maxSpeed - duty);
 
     } else {
         ledcWrite(_back, _maxSpeed);
-        ledcWrite(_forward, _maxSpeed - speed);
+        ledcWrite(_forward, _maxSpeed - duty);
     }
 }
 
@@ -191,6 +213,10 @@ void DCMotor::probeADC(int& unit, int& channel, bool& valid, int& raw, int& err,
 }
 
 double DCMotor::readCurrent() {
+    return readRaw() * _currentScale;
+}
+
+int DCMotor::readRaw() {
     if (!_adcValid) {
         return 0;
     }
@@ -211,7 +237,7 @@ double DCMotor::readCurrent() {
 // Only $MBENCH uses it, so the calibration handle is made on first use.
 int DCMotor::readMilliVolts() {
     static adc_cali_handle_t cali[2] = { nullptr, nullptr };
-    int                      raw     = (int)readCurrent();
+    int                      raw     = readRaw();
     if (cali[_adcUnit] == nullptr) {
         adc_cali_curve_fitting_config_t cfg = {};
         cfg.unit_id                         = _adcUnit;

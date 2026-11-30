@@ -1183,6 +1183,7 @@ static Error maslow_diag(const char* value, AuthenticationLevel auth_level, Chan
 // real conversion does on each channel so that guard can be judged against the hardware.
 // $MBENCH=<arm>,<pwm>,<ms>  Bench test of one belt motor, open loop, no encoder needed.
 // arm = TL|TR|BL|BR, pwm = -1023..1023 (raw duty, sign = direction), ms = 20..3000.
+// An optional 4th field of 1 sends pwm through the normal supply-scaled path instead.
 static Error maslow_bench(const char* value, AuthenticationLevel auth_level, Channel& out) {
     if (!value) {
         log_info("Usage: $MBENCH=<TL|TR|BL|BR>,<pwm -1023..1023>,<ms 20..3000>");
@@ -1192,16 +1193,16 @@ static Error maslow_bench(const char* value, AuthenticationLevel auth_level, Cha
         return Error::IdleError;
     }
     char arm[3] = {};
-    int  pwm = 0, ms = 0;
-    if (sscanf(value, "%2[A-Za-z],%d,%d", arm, &pwm, &ms) != 3 || abs(pwm) > 1023 || ms < 20 || ms > 3000) {
-        log_info("Usage: $MBENCH=<TL|TR|BL|BR>,<pwm -1023..1023>,<ms 20..3000>");
+    int  pwm = 0, ms = 0, scaled = 0;
+    if (sscanf(value, "%2[A-Za-z],%d,%d,%d", arm, &pwm, &ms, &scaled) < 3 || abs(pwm) > 1023 || ms < 20 || ms > 3000) {
+        log_info("Usage: $MBENCH=<TL|TR|BL|BR>,<pwm -1023..1023>,<ms 20..3000>[,1 = supply-scaled]");
         return Error::InvalidValue;
     }
     int idx = strcasecmp(arm, "TL") == 0 ? _TL : strcasecmp(arm, "TR") == 0 ? _TR : strcasecmp(arm, "BL") == 0 ? _BL : strcasecmp(arm, "BR") == 0 ? _BR : -1;
     if (idx < 0) {
         return Error::InvalidValue;
     }
-    Maslow.axis[idx].benchRun(pwm, ms);
+    Maslow.axis[idx].benchRun(pwm, ms, scaled == 1);
     return Error::Ok;
 }
 

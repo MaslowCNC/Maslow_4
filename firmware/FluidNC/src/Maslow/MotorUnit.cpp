@@ -125,7 +125,7 @@ bool MotorUnit::motor_test() {
 // Bench test for $MBENCH: drive the motor open loop at a fixed PWM (sign = direction, no
 // start-up offset) for a fixed time, sampling the current sense every millisecond, then log
 // the trace in 20 windows.  Blocks the update task, so it keeps the update watchdog fed.
-void MotorUnit::benchRun(int pwm, int ms) {
+void MotorUnit::benchRun(int pwm, int ms, bool scaled) {
     // IPROPI volts per motor amp: 36 V board = DRV8251A (1575 uA/A) into 680 ohm,
     // 24 V board = DRV8876 (1000 uA/A) into 1.5 kohm.  0 = unknown (4.1 board).
     double vPerA = 0;
@@ -137,16 +137,22 @@ void MotorUnit::benchRun(int pwm, int ms) {
     const int     windows = 20;
     int           winMs   = ms / windows;
     long          sumMv[windows] = {};
+    double        sumCounts[windows] = {};
     int           peakMv[windows] = {};
     int           n[windows] = {};
     int           angle[windows + 1];
     unsigned long start = millis();
     angle[0]            = getRawEncoderAngle();
-    motor.runAtSpeed(pwm < 0 ? BACKWARD : FORWARD, abs(pwm));
+    if (scaled) {
+        motor.runAtSpeed(pwm < 0 ? BACKWARD : FORWARD, abs(pwm));  // the path every motion command takes
+    } else {
+        motor.runAtDuty(pwm < 0 ? BACKWARD : FORWARD, abs(pwm));
+    }
     for (unsigned long t = 0; (t = millis() - start) < (unsigned long)ms;) {
         int w  = std::min<int>(t / winMs, windows - 1);
         int mv = motor.readMilliVolts();
         sumMv[w] += mv;
+        sumCounts[w] += motor.readCurrent();
         peakMv[w] = std::max(peakMv[w], mv);
         n[w]++;
         if (n[w] == 1 && w > 0) {
@@ -170,12 +176,12 @@ void MotorUnit::benchRun(int pwm, int ms) {
         delayMicroseconds(1000);
     }
     String label = Maslow.axis_id_to_label(_encoderAddress);
-    log_info("MBENCH " << label.c_str() << " pwm " << pwm << " for " << ms << " ms, V/A " << vPerA);
+    log_info("MBENCH " << label.c_str() << " pwm " << pwm << (scaled ? " (supply-scaled)" : " (raw duty)") << " for " << ms << " ms, V/A " << vPerA);
     for (int w = 0; w < windows; w++) {
         double mean = n[w] ? double(sumMv[w]) / n[w] : 0;
         log_info("MBENCH t " << w * winMs << "-" << (w + 1) * winMs << " ms  mean " << int(mean) << " mV peak " << peakMv[w]
                              << " mV  = " << int(vPerA > 0 ? mean / vPerA : 0) << " mA (peak "
-                             << int(vPerA > 0 ? peakMv[w] / vPerA : 0) << ")  n " << n[w] << "  enc " << angle[w]);
+                             << int(vPerA > 0 ? peakMv[w] / vPerA : 0) << ")  counts " << int(n[w] ? sumCounts[w] / n[w] : 0) << "  n " << n[w] << "  enc " << angle[w]);
     }
     log_info("MBENCH after stop 0-300 ms: mean " << int(nAfter ? double(sumAfter) / nAfter : 0) << " mV peak " << peakAfter
                                                  << " mV  enc " << angle[windows] << " -> " << getRawEncoderAngle());

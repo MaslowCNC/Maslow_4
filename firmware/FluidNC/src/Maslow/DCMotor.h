@@ -32,10 +32,11 @@ public:
     void   fullIn();
     void   halfIn();
     void   runAtSpeed(uint8_t direction, uint16_t speed);
+    void   runAtDuty(uint8_t direction, uint16_t duty);  // raw duty, no supply scaling ($MBENCH)
     void   runAtPWM(long signed_speed);
     void   stop();
     void   highZ();
-    double readCurrent();
+    double readCurrent();  // ADC counts, scaled to the 24 V board's counts per amp
     int    readMilliVolts();  // calibrated current-sense voltage, for $MBENCH
 
     /** One-off probe of the current-sense channel, for $MADC.  Reports which ADC unit and
@@ -49,6 +50,11 @@ private:
     adc_channel_t _adcChannel = ADC_CHANNEL_0;
     bool          _adcValid   = false;
     int           _lastCurrentReading = 0;
+    int           readRaw();  // unscaled ADC counts
+    // Board scaling, so every PWM value and current threshold in the firmware keeps the meaning it
+    // has on the 24 V Unified Control Board (see begin()).
+    float _dutyScale    = 1.0f;
+    float _currentScale = 1.0f;
     int     multisamples = 1;
     uint8_t _forward, _back;
     int     _readback;
