@@ -427,11 +427,33 @@ html, body { margin: 0; }
 /* On a phone the header has no room for the spindle tag beside the machine and connection: it wraps to its own line */
 .phoneapp .apphead { flex-wrap: wrap; row-gap: 6px; }
 .phoneapp .apphead .spintag { order: 9; }
-.board.layout6 { grid-template-columns: 2.2fr 1fr; grid-template-rows: .7fr .7fr .8fr 1fr;
-  grid-template-areas: "vis comp" "vis comp" "vis comp" "vis files"; }
+/* The desktop's panels, arranged by the user (ui/layout.js): nested grids of panels with a resize edge in each gap.
+   The board scrolls when the window is smaller than the panels' minimum sizes; the top card above it never moves. */
+.board.dock { display: block; position: relative; overflow: auto; }
+.dockroot { height: 100%; display: grid; }
+.split { display: grid; min-width: 0; min-height: 0; }
+.split > * { min-width: 0; min-height: 0; }
+.edge { position: relative; touch-action: none; border-radius: 4px; }
+.edge.v { cursor: col-resize; } .edge.h { cursor: row-resize; }
+.edge::after { content: ""; position: absolute; border-radius: 2px; background: var(--sep); opacity: 0; transition: opacity .15s; }
+.edge.v::after { left: 3px; width: 4px; top: 30%; bottom: 30%; } .edge.h::after { top: 3px; height: 4px; left: 30%; right: 30%; }
+.edge:hover::after, .edge:focus-visible::after, .edge:active::after { opacity: 1; background: var(--lilac); }
+.edge:focus-visible { outline: 2px solid var(--lilac); outline-offset: -1px; }
+.grip { flex: none; display: inline-grid; place-items: center; width: 24px; height: 28px; margin: -4px 2px -4px -6px; padding: 0;
+  border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.grip:hover { color: var(--lilac); background: var(--input); }
+.grip:focus-visible { outline: 2px solid var(--lilac); outline-offset: 1px; }
+.phl { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.vis.merged .tabs .grip { margin: 0 2px 0 -4px; align-self: center; }
+.board.dragging, .board.dragging * { cursor: grabbing !important; user-select: none; }
+.panel.moving { opacity: .45; }
+.dropzone { position: absolute; z-index: 1; pointer-events: none; border: 2px dashed var(--lilac); border-radius: var(--r);
+  background: color-mix(in srgb, var(--lilac) 18%, transparent); box-sizing: border-box; }
+.dropzone.center { border-style: solid; }
+@media (prefers-reduced-motion: reduce) { .edge::after { transition: none; } }
 /* The merged visuals + device state panel: tabs and toggles, the drawing with its overlays, the cards below */
-.vis.merged { grid-template-rows: auto minmax(0, 1fr) auto; }
-.vis.merged .tabs { align-items: center; padding-right: 8px; }
+.vis.merged { grid-template-rows: auto minmax(0, 1fr); }
+.vis.merged .tabs { align-items: center; padding-right: 8px; flex-wrap: wrap; row-gap: 4px; }
 .tabs-gap { flex: 1; }
 .tgl { font: 600 12px var(--font-mono); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--sep); background: none;
   color: var(--muted); cursor: pointer; min-height: 28px; }
@@ -441,8 +463,10 @@ html, body { margin: 0; }
 .vovl { position: absolute; right: 10px; top: 10px; width: min(34%, 280px); display: grid; gap: 8px; align-content: start; max-height: calc(100% - 20px); overflow: auto; }
 .ovcard { background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--sep); border-radius: 6px; overflow: hidden; }
 .ovcard .pb { padding: 8px 10px; }
-.viscards { border-top: 1px solid var(--sep); padding: 8px 10px 10px; }
-.viscards .minis { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+/* The cards side by side when their panel is wide enough (Position wider, for its numbers), else they wrap */
+.viscards { padding: 8px 10px 10px; container-type: inline-size; }
+.viscards .minis { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+@container (min-width: 640px) { .viscards .minis { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); } }
 .framesvg { display: block; min-height: 0; height: 100%; }
 .framesvg svg { width: 100%; height: 100%; display: block; }
 .linkbtn { background: none; border: 0; color: var(--muted); font: 500 11px var(--font-mono); cursor: pointer; padding: 0; }

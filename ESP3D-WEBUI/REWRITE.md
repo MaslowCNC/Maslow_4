@@ -1,6 +1,6 @@
 # WebUI rewrite
 
-Why we're rewriting the WebUI, what we decided, and what's left. Updated 2026-11-27. To pick the work
+Why we're rewriting the WebUI, what we decided, and what's left. Updated 2026-11-30. To pick the work
 up in a new session, read "Where we are", "How to work on it" and "What we still need" › 2.
 
 **Related:**
@@ -220,12 +220,14 @@ These are FluidNC's `MPos`, `WCO` and `WPos = MPos − WCO`.
   connection, and ⚙ Settings. These appear only here;
 - under it, the top bar: the setup guide during Setup, the mode and its actions otherwise, and
   always Stop;
-- one large panel on the left for the visuals and the device state, sized to fit the window: the
-  Toolpath / Frame / 3D tabs, with **Belts** and **Motors** toggles on the right of that row; the
-  drawing, with the log as a collapsible overlay on the left and the Belts and Motors overlays on the
-  right when toggled on (they'll become a graphic overlay later); and the **Status, Position and
-  File** cards along the bottom. It has no Run or Stop of its own;
-- Jog / Home tall on the right, where a thumb reaches on a tablet, with File management below it.
+- the drawing on the left, sized to fit the window: the Toolpath / Frame / 3D tabs, with **Belts** and **Motors**
+  toggles on the right of that row, and the Belts and Motors overlays on the right of the drawing when toggled on
+  (they'll become a graphic overlay later); under it the **Status, Position and File** cards. No Run or Stop of their own;
+- Jog / Home tall on the right, where a thumb reaches on a tablet, with File management and the log below it.
+- **That is the default arrangement** (2026-11-30): the five panels (drawing, cards, Jog / Home, Files, log) can be
+  dragged to new places and resized, remembered per browser, with Settings › Display › Reset layout
+  (`webui/src/ui/layout.js`). The top card (header, mode, Stop) never moves. The log was a collapsible overlay on the
+  drawing until then.
 
 **Phone: side tabs** (`webui/src/ui/phone.jsx`, `phone.css`; decided 2026-11-27, replacing layout B's folding
 sections, which hid the Setup answers under the Run / Stop bar and scrolled about 300 px at 360 × 640):
@@ -571,7 +573,7 @@ Checked against the simulator only, not yet on a machine.
 | 3D toolpath viewer | The drawing's 3D tab (there, disabled, "Not built yet") | A small hand-written WebGL line viewer (no three.js in the page, size budget): the file's toolpath in 3D with depth, orbit and zoom, maybe the stock outline and the running line |
 | Tool library | Settings › Tool and Z, and the tool steps in Setup | Saved bits (name, type, diameter, stick-out), kept on the board (a `tools.json`, like `macros.json`) so every connection sees the same list. Pick the loaded bit at the tool check; the page remembers the last one used. Later the file's tool could be matched against it (added 2026-11-27). **Done 2026-11-27** (simulator only): `device/tools.js`, edited in Settings › Tool and Z, a Bit picker on the Mini's tool steps; matching the file's tool is still a later idea |
 | Stick-out suggestions | The Set Z helper's stick-out box | A drop-down of suggestions while typing: the saved tools' stick-outs and the last few values entered, newest first. Still a free text box; a suggestion only fills it in (added 2026-11-27). **Done 2026-11-27** (simulator only): a datalist of the bits' stick-outs and the last 5 typed in this browser |
-| Rearrange and resize panels | The desktop layout (the drawing, the Status / Position / File cards, Jog / Home, Files, the log) | Drag panels to new places and drag their edges to resize them; the arrangement is remembered per browser, with a Reset layout in Settings › Display. Stop and the mode stay fixed in the top bar and can't be moved or hidden. Phones keep the side tabs (added 2026-11-29) |
+| Rearrange and resize panels | The desktop layout (the drawing, the Status / Position / File cards, Jog / Home, Files, the log) | Drag panels to new places and drag their edges to resize them; the arrangement is remembered per browser, with a Reset layout in Settings › Display. Stop and the mode stay fixed in the top bar and can't be moved or hidden. Phones keep the side tabs (added 2026-11-29). **Done 2026-11-30** (simulator only, at 800 × 700, 1024 × 768 and 1920 × 1080): `webui/src/ui/layout.js` (pure, tested) holds the arrangement as a tree of splits (side by side or stacked, with relative sizes); `desktop.jsx` draws it as nested CSS grids. Drag the dotted grip in a panel's header onto another panel: its outer third to sit beside it, its middle to swap (Escape cancels); the gaps between panels are resize edges. From the keyboard: an arrow on a grip swaps with the panel on that side, Shift + arrow moves past it; arrows on a focused edge resize by 20 px (Shift: 80). Each panel has a minimum size and the board scrolls if the window is smaller than all of them. Saved as `maslow.layout` (`{ v, tree }`); a saved tree from another version, with a panel renamed, added or missing, or unreadable, gives the default. Settings › Display › Reset layout (desktop only). Decided: the log is its own panel now (no longer the overlay on the drawing), and the default puts it under Files; the cards are their own panel, wrapping when narrow. No library, about 3.7 KB gzipped |
 | Job queue | Files, and the Ready to cut bar | When Abundance sends several G-code files from one project (one per sheet), they arrive as a queue in order: each is uploaded and listed, and the next one is offered after a job finishes. Never runs on its own: each job is still started by the user. Builds on the Abundance receiver (#1166 / #1172). **Needs work on the Abundance side first** (sending a project's files together, with an order and a project name; the `postMessage` protocol in `docs/protocol.md` §7 gets a batch message) (added 2026-11-29) |
 
 *Small style and usability fixes* (collected here and done together in one pass; add to the list as

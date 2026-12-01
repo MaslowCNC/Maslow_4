@@ -3,6 +3,7 @@ import { createSimulator } from "./device/simulator.js";
 import { createMachine } from "./device/machine.js";
 import { derive, freshAnswers, isSetup } from "./flow/screens.js";
 import { Desktop } from "./ui/desktop.jsx";
+import { load as loadLayout, save as saveLayout, DEFAULT as DEFAULT_LAYOUT } from "./ui/layout.js";
 import { Phone } from "./ui/phone.jsx";
 import { Legacy, legacyAnswers } from "./ui/legacy.jsx";
 import { TOLERANCE, SLED_MASS } from "./accuracy.js";
@@ -30,6 +31,13 @@ function useDevice() {
   const [d, setD] = useState(device.getState());
   useEffect(() => device.subscribe(setD), []);
   return d;
+}
+
+// The desktop's panel arrangement (ui/layout.js), remembered in this browser
+function useLayout() {
+  const [tree, setTree] = useState(() => { try { return loadLayout(localStorage); } catch { return DEFAULT_LAYOUT; } });
+  const set = (t) => { setTree(t); try { saveLayout(localStorage, t); } catch { /* not remembered */ } };
+  return [tree, set];
 }
 
 function useNarrow(px = 760) {
@@ -109,6 +117,7 @@ export function App() {
   const [toolId, setToolId] = useLoadedTool();
   const [recentStickouts, addStickout] = useRecentStickouts();
   const narrow = useNarrow();
+  const [layout, setLayout] = useLayout();
   const [notice, setNotice] = useState(null);         // { text, bad }: a file received from Abundance, in the header
 
   const setA = (patch) => setAnswers(prev => ({ ...prev, ...patch }));
@@ -137,7 +146,7 @@ export function App() {
   const k = derive(d, ans);
   const openSettings = (section) => setModal({ name: "settings", section });
   const ctx = { d, a: ans, notice, setNotice, setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
-    toolId, setToolId, recentStickouts, addStickout };
+    toolId, setToolId, recentStickouts, addStickout, layout, setLayout, resetLayout: () => setLayout(DEFAULT_LAYOUT) };
 
   useEffect(() => { send("connect"); }, []);
   // Once the board's firmware version is known, check GitHub once per page load for a newer release in the chosen

@@ -1,7 +1,8 @@
-import { useState } from "preact/hooks";
+import { useState, useRef, useEffect } from "preact/hooks";
 import { SCREENS, STEP_HELP, isSetup, stepName } from "../flow/screens.js";
 import { ask, mainActions } from "../flow/asks.jsx";
 import { prose } from "../units.js";
+import { move, resize, zoneAt, neighbour, minSize, GAP } from "./layout.js";
 import { Btn, BackArrow, mainButtons, AppHeader, ModePill, DetailCards, progress, Segs, StepArt, Frame, LogView, JogPad, DetailsBody, FilesBody, UploadBtn, VisReadouts, CommandBox, SaveLogBtn } from "./parts.jsx";
 
 export const StopBtn = ({ send, label = "Stop" }) => <button class="btn danger" type="button" onClick={() => send("stop")}>{label}</button>;
@@ -43,40 +44,160 @@ export function TopBar(props) {
 const Toggle = ({ on, set, children }) =>
   <button type="button" class={`tgl${on ? " on" : ""}`} aria-pressed={on} onClick={() => set(!on)}>{children}</button>;
 
+const TITLES = { drawing: "Drawing", cards: "Status, Position and File", log: "Log", jog: "Jog / Home", files: "File management" };
+const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+const SIDE = { left: "left", right: "right", up: "top", down: "bottom" };
+
+// The handle in each panel's header: drag it onto another panel (its edge to sit beside it, its middle to swap).
+// From the keyboard, an arrow swaps with the panel on that side, Shift + arrow moves past it.
+const Grip = ({ id, dock }) =>
+  <button type="button" class="grip" aria-label={`Move the ${TITLES[id]} panel`} title="Drag to move. Arrow keys swap with a neighbour; Shift + arrow moves past it."
+    onPointerDown={(e) => dock.grab(id, e)} onKeyDown={(e) => dock.key(id, e)}>
+    <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">{[3, 8, 13].map(y => [3, 7].map(x => <circle cx={x} cy={y} r="1.4" fill="currentColor" />))}</svg>
+  </button>;
+
+// The edge between two panels (or groups of them): drag it, or focus it and use the arrow keys, to resize
+function Edge({ node, path, i, dock }) {
+  const row = node.d === "row", share = Math.round(100 * node.s[i] / (node.s[i] + node.s[i + 1]));
+  return <div class={`edge ${row ? "v" : "h"}`} role="separator" tabindex="0" aria-orientation={row ? "vertical" : "horizontal"}
+    aria-label={`Resize: ${row ? "width" : "height"}`} aria-valuenow={share} aria-valuemin="0" aria-valuemax="100"
+    onPointerDown={(e) => dock.pull(path, i, row, e)} onKeyDown={(e) => dock.nudge(path, i, row, e)} />;
+}
+
+// One split of the layout tree as a CSS grid: its children, with a resize edge in each gap
+function Split({ n, path, panels, dock }) {
+  if (typeof n === "string") return panels[n];
+  const along = n.d === "row" ? 0 : 1;
+  const tracks = n.c.map((c, i) => `minmax(${minSize(c)[along]}px, ${n.s[i]}fr)`).join(` ${GAP}px `);
+  return <div class="split" style={n.d === "row" ? `grid-template-columns:${tracks}` : `grid-template-rows:${tracks}`}>
+    {n.c.flatMap((c, i) => [i > 0 && <Edge node={n} path={path} i={i - 1} dock={dock} />, <Split n={c} path={[...path, i]} panels={panels} dock={dock} />])}
+  </div>;
+}
+
+// Moving and resizing panels (the arrangement itself is in ./layout.js, remembered per browser by the app)
+function useDock(layout, setLayout) {
+  const [live, setLive] = useState(null);   // the tree while a drag is under way
+  const [drop, setDrop] = useState(null);   // { id, target, zone, box } while moving a panel
+  const board = useRef(null), focus = useRef(null);
+  const tree = live || layout;
+  useEffect(() => { if (focus.current) { board.current?.querySelector(focus.current)?.focus(); focus.current = null; } });
+  const rects = () => Object.fromEntries([...board.current.querySelectorAll("[data-panel]")].map(el => [el.dataset.panel, el.getBoundingClientRect()]));
+  // The two tracks either side of an edge, in px
+  const sizes = (edge, row) => {
+    const a = edge.previousElementSibling.getBoundingClientRect(), b = edge.nextElementSibling.getBoundingClientRect();
+    return row ? [a.width, b.width] : [a.height, b.height];
+  };
+  return {
+    tree, drop, board,
+    grab(id, e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const handle = e.currentTarget;
+      handle.setPointerCapture(e.pointerId);
+      let last = { id };
+      const show = (v) => { last = v; setDrop(v); };
+      const onMove = (ev) => {
+        const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest("[data-panel]");
+        if (!el || !board.current.contains(el) || el.dataset.panel === id) return show({ id });
+        const r = el.getBoundingClientRect(), b = board.current.getBoundingClientRect(), zone = zoneAt(r, ev.clientX, ev.clientY);
+        const box = { left: r.left - b.left + board.current.scrollLeft, top: r.top - b.top + board.current.scrollTop, width: r.width, height: r.height };
+        if (zone === "left" || zone === "right") box.width /= 2;
+        if (zone === "top" || zone === "bottom") box.height /= 2;
+        if (zone === "right") box.left += box.width;
+        if (zone === "bottom") box.top += box.height;
+        show({ id, target: el.dataset.panel, zone, box });
+      };
+      let done = false;
+      const end = (cancel) => {
+        if (done) return;
+        done = true;
+        handle.removeEventListener("pointermove", onMove); handle.removeEventListener("pointerup", onUp);
+        handle.removeEventListener("pointercancel", onCancel); removeEventListener("keydown", onKey, true);
+        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+        setDrop(null);
+        if (!cancel && last.target) setLayout(move(tree, id, last.target, last.zone));
+      };
+      const onUp = () => end(false), onCancel = () => end(true);
+      const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(true); } };
+      handle.addEventListener("pointermove", onMove); handle.addEventListener("pointerup", onUp);
+      handle.addEventListener("pointercancel", onCancel); addEventListener("keydown", onKey, true);
+      setDrop({ id });
+    },
+    key(id, e) {
+      const dir = ARROWS[e.key];
+      if (!dir) return;
+      e.preventDefault();
+      const nb = neighbour(rects(), id, dir);
+      if (!nb) return;
+      focus.current = `[data-panel="${id}"] .grip`;
+      setLayout(move(tree, id, nb, e.shiftKey ? SIDE[dir] : "center"));
+    },
+    pull(path, i, row, e) {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const edge = e.currentTarget, [a, b] = sizes(edge, row), start = row ? e.clientX : e.clientY, base = tree;
+      edge.setPointerCapture(e.pointerId);
+      let next = base;
+      const onMove = (ev) => { next = resize(base, path, i, a, b, (row ? ev.clientX : ev.clientY) - start); setLive(next); };
+      const onUp = () => {
+        edge.removeEventListener("pointermove", onMove); edge.removeEventListener("pointerup", onUp); edge.removeEventListener("pointercancel", onUp);
+        setLive(null); if (next !== base) setLayout(next);
+      };
+      edge.addEventListener("pointermove", onMove); edge.addEventListener("pointerup", onUp); edge.addEventListener("pointercancel", onUp);
+    },
+    nudge(path, i, row, e) {
+      const step = { [row ? "ArrowLeft" : "ArrowUp"]: -1, [row ? "ArrowRight" : "ArrowDown"]: 1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const [a, b] = sizes(e.currentTarget, row);
+      setLayout(resize(tree, path, i, a, b, step * (e.shiftKey ? 80 : 20)));
+    }
+  };
+}
+
 export function Desktop({ k, ctx, onSettings, overlay }) {
   const s = SCREENS[k];
-  const [logOpen, setLogOpen] = useState(true);
   const [view, setView] = useState("frame");
   const [showBelts, setShowBelts] = useState(false);
   const [showMotors, setShowMotors] = useState(false);
   const [showWorkspace, setShowWorkspace] = useState(true);
+  const dock = useDock(ctx.layout, ctx.setLayout);
+  const P = (id, cls, head, body) =>
+    <section class={`panel${cls ? ` ${cls}` : ""}${dock.drop?.id === id ? " moving" : ""}`} data-panel={id} aria-label={TITLES[id]}>{head}{body}</section>;
+  const panels = {
+    // The drawing: Frame or Toolpath, with the workspace and the belt and motor readouts when toggled
+    drawing: P("drawing", "vis merged", <div class="tabs" role="tablist" aria-label="Drawing">
+        <Grip id="drawing" dock={dock} />
+        {[["frame", "Frame"], ["toolpath", "Toolpath"]].map(([id, label]) =>
+          <button type="button" role="tab" class={`vtab${view === id ? " on" : ""}`} aria-selected={view === id} onClick={() => setView(id)}>{label}</button>)}
+        <button type="button" role="tab" class="vtab" aria-selected={false} disabled title="Not built yet">3D</button><span class="tabs-gap" />
+        <Toggle on={showBelts} set={setShowBelts}>Belts</Toggle><Toggle on={showMotors} set={setShowMotors}>Motors</Toggle>
+        <Toggle on={showWorkspace} set={setShowWorkspace}>Workspace</Toggle></div>,
+      <div class="visbody">
+        <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />
+        {view === "toolpath" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
+        <span class="viscap">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>
+      </div>),
+    cards: P("cards", "", <div class="ph"><span class="phl"><Grip id="cards" dock={dock} />Status · Position · File</span></div>,
+      <div class="pb viscards"><DetailCards k={k} d={ctx.d} a={ctx.a} /></div>),
+    log: P("log", "", <div class="ph"><span class="phl"><Grip id="log" dock={dock} /><span class="logtitle">Log<SaveLogBtn d={ctx.d} /></span></span></div>,
+      <div class="pb logbody"><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</div>),
+    jog: P("jog", "", <div class="ph"><span class="phl"><Grip id="jog" dock={dock} />Jog / Home</span></div>,
+      <div class="pb"><JogPad k={k} d={ctx.d} send={ctx.send} /></div>),
+    files: P("files", "", <div class="ph"><span class="phl"><Grip id="files" dock={dock} />File management</span><UploadBtn k={k} {...ctx} /></div>,
+      <div class="pb"><FilesBody k={k} {...ctx} /></div>)
+  };
+  const [mw, mh] = minSize(dock.tree);
   return <div class="screen app">
-    {/* One card on top: the app header, a thin line, then the setup guide or the mode bar */}
+    {/* One card on top: the app header, a thin line, then the setup guide or the mode bar. It never moves: the
+        panels below are arranged by the user (./layout.js) */}
     <div class="topbox" style={`--tone:${isSetup(k) ? "var(--setup)" : s.tone}`}>
       <AppHeader k={k} d={ctx.d} onSettings={onSettings} openSettings={ctx.openSettings} notice={ctx.notice} setNotice={ctx.setNotice} />
       <TopBar k={k} ctx={ctx} onSettings={onSettings} />
     </div>
-    <div class="board layout6">
-      {/* The visuals and the device state in one panel: the drawing (Frame or Toolpath, with the log, the workspace and the belt and motor readouts when toggled) on
-          top, the Status, Position and File cards along the bottom */}
-      <section class="panel vis merged" style="grid-area:vis">
-        <div class="tabs" role="tablist" aria-label="Drawing">
-          {[["frame", "Frame"], ["toolpath", "Toolpath"]].map(([id, label]) =>
-            <button type="button" role="tab" class={`vtab${view === id ? " on" : ""}`} aria-selected={view === id} onClick={() => setView(id)}>{label}</button>)}
-          <button type="button" role="tab" class="vtab" aria-selected={false} disabled title="Not built yet">3D</button><span class="tabs-gap" />
-          <Toggle on={showBelts} set={setShowBelts}>Belts</Toggle><Toggle on={showMotors} set={setShowMotors}>Motors</Toggle>
-          <Toggle on={showWorkspace} set={setShowWorkspace}>Workspace</Toggle></div>
-        <div class="visbody">
-          <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />
-          {view === "toolpath" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
-          <span class="viscap">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>
-          <div class="inset" style={logOpen ? "" : "bottom:auto"}><div class="ph"><span class="logtitle">Log<SaveLogBtn d={ctx.d} /></span><button type="button" class="linkbtn" onClick={() => setLogOpen(!logOpen)}>{logOpen ? "collapse ▾" : "expand ▸"}</button></div>
-            {logOpen && <div class="pb logbody"><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</div>}</div>
-        </div>
-        <div class="viscards"><DetailCards k={k} d={ctx.d} a={ctx.a} /></div>
-      </section>
-      <section class="panel" style="grid-area:comp"><div class="ph">Jog / Home<small></small></div><div class="pb"><JogPad k={k} d={ctx.d} send={ctx.send} /></div></section>
-      <section class="panel" style="grid-area:files"><div class="ph">File management<UploadBtn k={k} {...ctx} /></div><div class="pb"><FilesBody k={k} {...ctx} /></div></section>
+    <div class={`board dock${dock.drop ? " dragging" : ""}`} ref={dock.board}>
+      <div class="dockroot" style={`min-width:${mw}px;min-height:${mh}px`}><Split n={dock.tree} path={[]} panels={panels} dock={dock} /></div>
+      {dock.drop?.box && <div class={`dropzone ${dock.drop.zone}`} style={Object.entries(dock.drop.box).map(([p, v]) => `${p}:${v}px`).join(";")} aria-hidden="true" />}
     </div>
     {overlay}
   </div>;
