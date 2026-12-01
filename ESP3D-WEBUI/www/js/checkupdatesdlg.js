@@ -108,8 +108,9 @@ function compareVersions(a, b) {
 
 /** Select the best release from the list based on the configured stream.
  *
- * Tag convention (see .github/workflows in PR #975):
- *   nightly      — rolling pre-release published daily; tag_name is literally "nightly"
+ * Tag convention (see .github/workflows/release.yml and nightly.yml):
+ *   nightly      — rolling pre-release, rebuilt whenever Maslow-Main's firmware or UI changes;
+ *                  tag_name is literally "nightly"
  *   experimental — versioned pre-release; tag_name matches v*-exp* (e.g. v1.2.3-exp.1)
  *   release      — stable full release; tag_name is bare semver (e.g. v1.2.3)
  */
@@ -120,8 +121,7 @@ function selectReleaseForStream(releases, stream) {
     let candidates;
     switch (stream) {
         case "nightly":
-            // The nightly workflow always recreates a single rolling release whose
-            // tag_name is the literal string "nightly".
+            // nightly.yml keeps a single rolling release whose tag_name is the literal string "nightly".
             candidates = releases.filter(r => r.tag_name === "nightly" && !r.draft);
             break;
         case "experimental":
@@ -151,8 +151,63 @@ function isNewerVersion(currentVersion, latestTag) {
     return compareVersions(cur, latest) < 0;
 }
 
-if (typeof globalThis !== "undefined") {
-    globalThis.__checkUpdatesTestApi = { parseVersion, compareVersions, selectReleaseForStream, isNewerVersion };
+const NIGHTLY_TAG = "nightly";
+
+/**
+ * The commit a nightly release was built from: the "Commit: <sha>" line that
+ * .github/workflows/nightly.yml writes into the release notes. Null if there is none.
+ */
+function releaseCommit(release) {
+    const m = /^Commit:\s*([0-9a-f]{7,40})\b/im.exec((release && release.body) || "");
+    return m ? m[1].toLowerCase() : null;
+}
+
+/**
+ * The commit or tag a running build was made from, as a ref GitHub's compare API takes:
+ *   "fluidnc v1.27.0 (maslow-main-8700a9bf9)"          -> "8700a9bf9"
+ *   "github.com/.../ESP3D-WEBUI@v1.27.0-12-g8700a9bf9"  -> "8700a9bf9"
+ *   "fluidnc v1.28.0" (built exactly at a tag)          -> "v1.28.0"
+ * Null if the string names neither.
+ */
+function versionRef(text) {
+    if (!text) return null;
+    const m = /-([0-9a-f]{7,40})(?:-dirty)?\)\s*$/i.exec(text)  // firmware: "(branch-hash)"
+        || /-g([0-9a-f]{7,40})(?:-dirty)?\s*$/i.exec(text);     // UI: git describe "-N-ghash"
+    if (m) return m[1].toLowerCase();
+    const tag = /\bv\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?/i.exec(text);
+    return tag ? tag[0].replace(/-dirty$/i, "") : null;
+}
+
+/**
+ * Is the nightly release newer than the running build? A nightly has no version number, so
+ * compare commits: it is an update if GitHub says its commit is ahead of (or has diverged
+ * from) the one the build was made from. When that can't be told (unknown build, a commit
+ * GitHub doesn't have, API error), offer it.
+ */
+async function isNightlyNewer(currentVersion, release, fetchFn = fetch) {
+    const nightly = releaseCommit(release);
+    const current = versionRef(currentVersion);
+    if (!nightly || !current) return true;
+    if (nightly.startsWith(current)) return false;
+    try {
+        const response = await fetchFn(
+            `https://api.github.com/repos/${GITHUB_REPO}/compare/${encodeURIComponent(current)}...${nightly}?per_page=1`,
+            { headers: { "Accept": "application/vnd.github+json" } }
+        );
+        if (!response.ok) return true;
+        const { status } = await response.json();
+        return status === "ahead" || status === "diverged";
+    } catch (err) {
+        return true;
+    }
+}
+
+/** Is release an update for a build reporting currentVersion? */
+function isUpdate(currentVersion, release, fetchFn = fetch) {
+    if (release.tag_name === NIGHTLY_TAG) {
+        return isNightlyNewer(currentVersion, release, fetchFn);
+    }
+    return Promise.resolve(isNewerVersion(currentVersion, release.tag_name));
 }
 
 /** Look up an asset by name (case-insensitive) in a release */
@@ -186,7 +241,7 @@ function checkForUpdates() {
         })
         .then(releases => {
             const release = selectReleaseForStream(releases, stream);
-            handleReleaseFetched(release, stream);
+            return handleReleaseFetched(release, stream);
         })
         .catch(err => {
             console.error("Error checking for updates:", err);
@@ -205,7 +260,7 @@ function streamLabel(stream) {
     }
 }
 
-function handleReleaseFetched(release, stream) {
+async function handleReleaseFetched(release, stream) {
     checkUpdates_latestRelease = release;
 
     setHTML("checkupdates_stream", streamLabel(stream));
@@ -218,13 +273,16 @@ function handleReleaseFetched(release, stream) {
         return;
     }
 
-    const latestTag = release.tag_name || "";
+    const nightlyCommit = release.tag_name === NIGHTLY_TAG ? releaseCommit(release) : null;
+    const latestTag = (release.tag_name || "") + (nightlyCommit ? ` (${nightlyCommit.slice(0, 9)})` : "");
     const currentFw = fw_version || "";
     const currentUi = web_ui_version || "";
 
     // Display versions, flagging each if it's behind
-    const fwUpdateAvailable = isNewerVersion(currentFw, latestTag);
-    const uiUpdateAvailable = isNewerVersion(currentUi, latestTag);
+    const [fwUpdateAvailable, uiUpdateAvailable] = await Promise.all([
+        isUpdate(currentFw, release),
+        isUpdate(currentUi, release),
+    ]);
 
     const updateBadge = (label) =>
         `${label} <span style="color:orange;">(&#x25B2; update available)</span>`;
@@ -278,12 +336,31 @@ function handleReleaseFetched(release, stream) {
  *
  * Instead, a GitHub Action mirrors each release's assets into the repo under
  * web-assets/<safe_tag>/ (and web-assets/latest/), where safe_tag is a sanitized
- * form of the release tag_name (see .github/workflows/release.yml). raw.githubusercontent.com serves
+ * form of the release tag_name (see .github/workflows/release.yml). The rolling nightly is
+ * mirrored to web-assets/nightly/ on its own branch, nightly-web-assets, which nightly.yml
+ * force-pushes so its binaries don't pile up in history. raw.githubusercontent.com serves
  * those files WITH "access-control-allow-origin: *", so the browser can fetch
  * them cross-origin and then upload them to the device over the existing,
  */
 const MIRROR_BRANCH = "Maslow-Main";
 const MIRROR_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/${MIRROR_BRANCH}/web-assets`;
+const NIGHTLY_MIRROR_BASE = `https://raw.githubusercontent.com/${GITHUB_REPO}/nightly-web-assets/web-assets`;
+
+/**
+ * The mirror URLs to try for a release's file: web-assets/<tag>/ first, then "latest". A
+ * nightly has only its own copy: falling back to "latest" would install a different build.
+ */
+function mirrorCandidates(tag, filename) {
+    if (tag === NIGHTLY_TAG) {
+        return [`${NIGHTLY_MIRROR_BASE}/${NIGHTLY_TAG}/${filename}`];
+    }
+    const candidates = [];
+    if (tag) {
+        candidates.push(`${MIRROR_BASE}/${encodeURIComponent(tag)}/${filename}`);
+    }
+    candidates.push(`${MIRROR_BASE}/latest/${filename}`);
+    return candidates;
+}
 
 /** Download a URL as a Blob, reporting progress via onProgress(loaded, total). */
 async function downloadBlob(url, onProgress) {
@@ -310,16 +387,9 @@ async function downloadBlob(url, onProgress) {
     return new Blob(chunks);
 }
 
-/**
- * Fetch a mirrored release asset from raw.githubusercontent.com. Tries the
- * version-specific path (web-assets/<tag>/) first, then falls back to "latest".
- */
+/** Fetch a mirrored release asset from raw.githubusercontent.com (see mirrorCandidates). */
 async function fetchMirrorAsset(tag, filename, onProgress) {
-    const candidates = [];
-    if (tag) {
-        candidates.push(`${MIRROR_BASE}/${encodeURIComponent(tag)}/${filename}`);
-    }
-    candidates.push(`${MIRROR_BASE}/latest/${filename}`);
+    const candidates = mirrorCandidates(tag, filename);
 
     let lastErr = null;
     for (const url of candidates) {
@@ -478,4 +548,11 @@ function setProgress(pct) {
     prg.max = 100;
     prg.value = pct;
     setHTML("checkupdates_pct", `${pct}%`);
+}
+
+if (typeof globalThis !== "undefined") {
+    globalThis.__checkUpdatesTestApi = {
+        parseVersion, compareVersions, selectReleaseForStream, isNewerVersion,
+        releaseCommit, versionRef, isNightlyNewer, isUpdate, mirrorCandidates,
+    };
 }
