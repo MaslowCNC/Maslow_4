@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "preact/hooks";
 import { SCREENS, STEP_HELP, isSetup, stepName } from "../flow/screens.js";
 import { ask, mainActions } from "../flow/asks.jsx";
 import { prose } from "../units.js";
-import { move, resize, zoneAt, neighbour, minSize, GAP } from "./layout.js";
+import { move, resize, zoneAt, neighbour, minSize, GAP, DEFAULT } from "./layout.js";
 import { Btn, BackArrow, mainButtons, AppHeader, ModePill, DetailCards, progress, Segs, StepArt, Frame, LogView, JogPad, DetailsBody, FilesBody, UploadBtn, VisReadouts, CommandBox, SaveLogBtn } from "./parts.jsx";
 
 export const StopBtn = ({ send, label = "Stop" }) => <button class="btn danger" type="button" onClick={() => send("stop")}>{label}</button>;
@@ -44,27 +44,29 @@ export function TopBar(props) {
 const Toggle = ({ on, set, children }) =>
   <button type="button" class={`tgl${on ? " on" : ""}`} aria-pressed={on} onClick={() => set(!on)}>{children}</button>;
 
-const TITLES = { drawing: "Drawing", cards: "Status, Position and File", log: "Log", jog: "Jog / Home", files: "File management" };
+const TITLES = { drawing: "drawing", cards: "Status, Position and File", jog: "Jog / Home", files: "File management" };
 const ARROWS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 const SIDE = { left: "left", right: "right", up: "top", down: "bottom" };
 
-// The handle in each panel's header: drag it onto another panel (its edge to sit beside it, its middle to swap).
+// While arranging, a cover over each panel: drag it onto another panel (its edge to sit beside it, its middle to swap).
 // From the keyboard, an arrow swaps with the panel on that side, Shift + arrow moves past it.
-const Grip = ({ id, dock }) =>
-  <button type="button" class="grip" aria-label={`Move the ${TITLES[id]} panel`} title="Drag to move. Arrow keys swap with a neighbour; Shift + arrow moves past it."
+const Cover = ({ id, dock }) =>
+  <button type="button" class="arrange" aria-label={`Move the ${TITLES[id]} panel`} title="Drag onto another panel: an edge to sit beside it, the middle to swap. Arrow keys swap with a neighbour; Shift + arrow moves past it."
     onPointerDown={(e) => dock.grab(id, e)} onKeyDown={(e) => dock.key(id, e)}>
-    <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true">{[3, 8, 13].map(y => [3, 7].map(x => <circle cx={x} cy={y} r="1.4" fill="currentColor" />))}</svg>
+    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
   </button>;
 
-// The edge between two panels (or groups of them): drag it, or focus it and use the arrow keys, to resize
+// The gap between two panels (or groups of them). While arranging, drag it, or focus it and use the arrow keys, to resize.
 function Edge({ node, path, i, dock }) {
-  const row = node.d === "row", share = Math.round(100 * node.s[i] / (node.s[i] + node.s[i + 1]));
-  return <div class={`edge ${row ? "v" : "h"}`} role="separator" tabindex="0" aria-orientation={row ? "vertical" : "horizontal"}
+  const row = node.d === "row";
+  if (!dock.on) return <div class="edge" aria-hidden="true" />;
+  const share = Math.round(100 * node.s[i] / (node.s[i] + node.s[i + 1]));
+  return <div class={`edge on ${row ? "v" : "h"}`} role="separator" tabindex="0" aria-orientation={row ? "vertical" : "horizontal"}
     aria-label={`Resize: ${row ? "width" : "height"}`} aria-valuenow={share} aria-valuemin="0" aria-valuemax="100"
     onPointerDown={(e) => dock.pull(path, i, row, e)} onKeyDown={(e) => dock.nudge(path, i, row, e)} />;
 }
 
-// One split of the layout tree as a CSS grid: its children, with a resize edge in each gap
+// One split of the layout tree as a CSS grid: its children, with a gap (a resize edge while arranging) between each
 function Split({ n, path, panels, dock }) {
   if (typeof n === "string") return panels[n];
   const along = n.d === "row" ? 0 : 1;
@@ -74,8 +76,32 @@ function Split({ n, path, panels, dock }) {
   </div>;
 }
 
+// The ⋮ menu right of Settings: turns arranging the panels on and off, and resets them
+function LayoutMenu({ on, setOn, reset, isDefault }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") { setOpen(false); ref.current?.querySelector(".gear")?.focus(); } };
+    addEventListener("pointerdown", away); addEventListener("keydown", esc);
+    return () => { removeEventListener("pointerdown", away); removeEventListener("keydown", esc); };
+  }, [open]);
+  return <span class="lmenu" ref={ref}>
+    {on && <button type="button" class="btn sm" onClick={() => setOn(false)}>Done arranging</button>}
+    <button type="button" class={`gear${on ? " lit" : ""}`} aria-label="Layout" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <svg viewBox="0 0 4 16" width="4" height="16" aria-hidden="true"><circle cx="2" cy="2" r="1.6" fill="currentColor" /><circle cx="2" cy="8" r="1.6" fill="currentColor" /><circle cx="2" cy="14" r="1.6" fill="currentColor" /></svg></button>
+    {open && <div class="lpop" role="menu">
+      <button type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => { setOn(!on); setOpen(false); }}>
+        <span class="lcheck" aria-hidden="true">{on ? "✓" : ""}</span>Rearrange panels</button>
+      <button type="button" role="menuitem" disabled={isDefault} onClick={() => { reset(); setOpen(false); }}>
+        <span class="lcheck" aria-hidden="true" />Reset layout</button>
+    </div>}
+  </span>;
+}
+
 // Moving and resizing panels (the arrangement itself is in ./layout.js, remembered per browser by the app)
-function useDock(layout, setLayout) {
+function useDock(layout, setLayout, on) {
   const [live, setLive] = useState(null);   // the tree while a drag is under way
   const [drop, setDrop] = useState(null);   // { id, target, zone, box } while moving a panel
   const board = useRef(null), focus = useRef(null);
@@ -88,7 +114,7 @@ function useDock(layout, setLayout) {
     return row ? [a.width, b.width] : [a.height, b.height];
   };
   return {
-    tree, drop, board,
+    tree, drop, board, on,
     grab(id, e) {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -111,16 +137,17 @@ function useDock(layout, setLayout) {
       const end = (cancel) => {
         if (done) return;
         done = true;
-        handle.removeEventListener("pointermove", onMove); handle.removeEventListener("pointerup", onUp);
-        handle.removeEventListener("pointercancel", onCancel); removeEventListener("keydown", onKey, true);
-        if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+        removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp);
+        removeEventListener("pointercancel", onCancel); removeEventListener("keydown", onKey, true);
+        try { handle.releasePointerCapture(e.pointerId); } catch { /* already released */ }
         setDrop(null);
         if (!cancel && last.target) setLayout(move(tree, id, last.target, last.zone));
       };
       const onUp = () => end(false), onCancel = () => end(true);
       const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); end(true); } };
-      handle.addEventListener("pointermove", onMove); handle.addEventListener("pointerup", onUp);
-      handle.addEventListener("pointercancel", onCancel); addEventListener("keydown", onKey, true);
+      // On the window, so the drag ends even if the handle is redrawn under the pointer
+      addEventListener("pointermove", onMove); addEventListener("pointerup", onUp);
+      addEventListener("pointercancel", onCancel); addEventListener("keydown", onKey, true);
       setDrop({ id });
     },
     key(id, e) {
@@ -129,7 +156,7 @@ function useDock(layout, setLayout) {
       e.preventDefault();
       const nb = neighbour(rects(), id, dir);
       if (!nb) return;
-      focus.current = `[data-panel="${id}"] .grip`;
+      focus.current = `[data-panel="${id}"] .arrange`;
       setLayout(move(tree, id, nb, e.shiftKey ? SIDE[dir] : "center"));
     },
     pull(path, i, row, e) {
@@ -140,10 +167,10 @@ function useDock(layout, setLayout) {
       let next = base;
       const onMove = (ev) => { next = resize(base, path, i, a, b, (row ? ev.clientX : ev.clientY) - start); setLive(next); };
       const onUp = () => {
-        edge.removeEventListener("pointermove", onMove); edge.removeEventListener("pointerup", onUp); edge.removeEventListener("pointercancel", onUp);
+        removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("pointercancel", onUp);
         setLive(null); if (next !== base) setLayout(next);
       };
-      edge.addEventListener("pointermove", onMove); edge.addEventListener("pointerup", onUp); edge.addEventListener("pointercancel", onUp);
+      addEventListener("pointermove", onMove); addEventListener("pointerup", onUp); addEventListener("pointercancel", onUp);
     },
     nudge(path, i, row, e) {
       const step = { [row ? "ArrowLeft" : "ArrowUp"]: -1, [row ? "ArrowRight" : "ArrowDown"]: 1 }[e.key];
@@ -157,45 +184,44 @@ function useDock(layout, setLayout) {
 
 export function Desktop({ k, ctx, onSettings, overlay }) {
   const s = SCREENS[k];
+  const [logOpen, setLogOpen] = useState(true);
   const [view, setView] = useState("frame");
   const [showBelts, setShowBelts] = useState(false);
   const [showMotors, setShowMotors] = useState(false);
   const [showWorkspace, setShowWorkspace] = useState(true);
-  const dock = useDock(ctx.layout, ctx.setLayout);
-  const P = (id, cls, head, body) =>
-    <section class={`panel${cls ? ` ${cls}` : ""}${dock.drop?.id === id ? " moving" : ""}`} data-panel={id} aria-label={TITLES[id]}>{head}{body}</section>;
+  const [arranging, setArranging] = useState(false);
+  const dock = useDock(ctx.layout, ctx.setLayout, arranging);
+  const P = (id, cls, children) =>
+    <section class={`panel${cls ? ` ${cls}` : ""}${dock.drop?.id === id ? " moving" : ""}`} data-panel={id}>{children}{arranging && <Cover id={id} dock={dock} />}</section>;
   const panels = {
-    // The drawing: Frame or Toolpath, with the workspace and the belt and motor readouts when toggled
-    drawing: P("drawing", "vis merged", <div class="tabs" role="tablist" aria-label="Drawing">
-        <Grip id="drawing" dock={dock} />
+    // The drawing (Frame or Toolpath, with the log, the workspace and the belt and motor readouts when toggled)
+    drawing: P("drawing", "vis merged", <><div class="tabs" role="tablist" aria-label="Drawing">
         {[["frame", "Frame"], ["toolpath", "Toolpath"]].map(([id, label]) =>
           <button type="button" role="tab" class={`vtab${view === id ? " on" : ""}`} aria-selected={view === id} onClick={() => setView(id)}>{label}</button>)}
         <button type="button" role="tab" class="vtab" aria-selected={false} disabled title="Not built yet">3D</button><span class="tabs-gap" />
         <Toggle on={showBelts} set={setShowBelts}>Belts</Toggle><Toggle on={showMotors} set={setShowMotors}>Motors</Toggle>
-        <Toggle on={showWorkspace} set={setShowWorkspace}>Workspace</Toggle></div>,
+        <Toggle on={showWorkspace} set={setShowWorkspace}>Workspace</Toggle></div>
       <div class="visbody">
         <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />
         {view === "toolpath" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
         <span class="viscap">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>
-      </div>),
-    cards: P("cards", "", <div class="ph"><span class="phl"><Grip id="cards" dock={dock} />Status · Position · File</span></div>,
-      <div class="pb viscards"><DetailCards k={k} d={ctx.d} a={ctx.a} /></div>),
-    log: P("log", "", <div class="ph"><span class="phl"><Grip id="log" dock={dock} /><span class="logtitle">Log<SaveLogBtn d={ctx.d} /></span></span></div>,
-      <div class="pb logbody"><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</div>),
-    jog: P("jog", "", <div class="ph"><span class="phl"><Grip id="jog" dock={dock} />Jog / Home</span></div>,
-      <div class="pb"><JogPad k={k} d={ctx.d} send={ctx.send} /></div>),
-    files: P("files", "", <div class="ph"><span class="phl"><Grip id="files" dock={dock} />File management</span><UploadBtn k={k} {...ctx} /></div>,
-      <div class="pb"><FilesBody k={k} {...ctx} /></div>)
+        <div class="inset" style={logOpen ? "" : "bottom:auto"}><div class="ph"><span class="logtitle">Log<SaveLogBtn d={ctx.d} /></span><button type="button" class="linkbtn" onClick={() => setLogOpen(!logOpen)}>{logOpen ? "collapse ▾" : "expand ▸"}</button></div>
+          {logOpen && <div class="pb logbody"><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</div>}</div>
+      </div></>),
+    cards: P("cards", "cardpanel", <div class="viscards"><DetailCards k={k} d={ctx.d} a={ctx.a} /></div>),
+    jog: P("jog", "", <><div class="ph">Jog / Home<small></small></div><div class="pb"><JogPad k={k} d={ctx.d} send={ctx.send} /></div></>),
+    files: P("files", "", <><div class="ph">File management<UploadBtn k={k} {...ctx} /></div><div class="pb"><FilesBody k={k} {...ctx} /></div></>)
   };
   const [mw, mh] = minSize(dock.tree);
   return <div class="screen app">
     {/* One card on top: the app header, a thin line, then the setup guide or the mode bar. It never moves: the
-        panels below are arranged by the user (./layout.js) */}
+        panels below can be arranged (the ⋮ menu, ./layout.js) */}
     <div class="topbox" style={`--tone:${isSetup(k) ? "var(--setup)" : s.tone}`}>
-      <AppHeader k={k} d={ctx.d} onSettings={onSettings} openSettings={ctx.openSettings} notice={ctx.notice} setNotice={ctx.setNotice} />
+      <AppHeader k={k} d={ctx.d} onSettings={onSettings} openSettings={ctx.openSettings} notice={ctx.notice} setNotice={ctx.setNotice}>
+        <LayoutMenu on={arranging} setOn={setArranging} reset={ctx.resetLayout} isDefault={ctx.layout === DEFAULT} /></AppHeader>
       <TopBar k={k} ctx={ctx} onSettings={onSettings} />
     </div>
-    <div class={`board dock${dock.drop ? " dragging" : ""}`} ref={dock.board}>
+    <div class={`board dock${arranging ? " arranging" : ""}${dock.drop ? " dragging" : ""}`} ref={dock.board}>
       <div class="dockroot" style={`min-width:${mw}px;min-height:${mh}px`}><Split n={dock.tree} path={[]} panels={panels} dock={dock} /></div>
       {dock.drop?.box && <div class={`dropzone ${dock.drop.zone}`} style={Object.entries(dock.drop.box).map(([p, v]) => `${p}:${v}px`).join(";")} aria-hidden="true" />}
     </div>

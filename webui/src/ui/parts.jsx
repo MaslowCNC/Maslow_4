@@ -327,7 +327,7 @@ export function Activity({ k, d, same }) {
     {text && <span class="actlabel">{text}</span>}</span>;
 }
 
-export function AppHeader({ k, d, onSettings, openSettings, notice, setNotice }) {
+export function AppHeader({ k, d, onSettings, openSettings, notice, setNotice, children }) {
   return <header class="apphead">
     <img class="logo" src={logo} alt="Maslow" />
     <MachineTag d={d} />
@@ -339,6 +339,7 @@ export function AppHeader({ k, d, onSettings, openSettings, notice, setNotice })
     <span class="apphead-gap" />
     <Conn d={d} />
     <button class="gear" type="button" aria-label="Settings" onClick={onSettings}>⚙</button>
+    {children}
   </header>;
 }
 

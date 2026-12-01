@@ -3,18 +3,18 @@
 // side by side and "col" stacks them. Sizes are relative weights (CSS fr). Each split has two or more children,
 // and a split never holds a split of its own direction (normalize() folds those in).
 
-export const PANELS = ["drawing", "cards", "log", "jog", "files"];
+export const PANELS = ["drawing", "cards", "jog", "files"];
 
 // The smallest a panel may get, in px, so nothing collapses to zero
-export const MIN = { drawing: [360, 240], cards: [260, 96], log: [200, 96], jog: [260, 220], files: [220, 120] };
+export const MIN = { drawing: [360, 240], cards: [260, 96], jog: [260, 220], files: [220, 120] };
 export const GAP = 10;          // px between panels (the resize handle sits in it)
 
 export const DEFAULT = { d: "row", s: [2.2, 1], c: [
   { d: "col", s: [3.4, 1], c: ["drawing", "cards"] },
-  { d: "col", s: [2.6, 1, 1], c: ["jog", "files", "log"] }] };
+  { d: "col", s: [2.6, 1], c: ["jog", "files"] }] };
 
 export const KEY = "maslow.layout";
-export const VERSION = 1;
+export const VERSION = 2;          // 2: the log went back to an overlay on the drawing
 
 const isSplit = (n) => n && typeof n === "object";
 

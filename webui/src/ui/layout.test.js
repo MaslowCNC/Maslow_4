@@ -15,14 +15,15 @@ test("the default holds every panel once", () => {
 
 test("valid rejects missing, repeated, unknown panels and bad sizes", () => {
   assert.equal(valid({ d: "row", s: [1, 1], c: ["drawing", "cards"] }), false);
-  assert.equal(valid({ d: "row", s: [1, 1, 1, 1, 1], c: ["drawing", "cards", "log", "jog", "jog"] }), false);
-  assert.equal(valid({ d: "row", s: [1, 1, 1, 1, 1], c: ["drawing", "cards", "log", "jog", "filez"] }), false);
-  assert.equal(valid({ d: "row", s: [1, 0, 1, 1, 1], c: PANELS }), false);
-  assert.equal(valid({ d: "row", s: [1, 1, 1, 1], c: PANELS }), false);
-  assert.equal(valid({ d: "diag", s: [1, 1, 1, 1, 1], c: PANELS }), false);
-  assert.equal(valid({ d: "row", s: [1, 1, 1, 1, NaN], c: PANELS }), false);
+  assert.equal(valid({ d: "row", s: [1, 1, 1, 1], c: ["drawing", "cards", "jog", "jog"] }), false);
+  assert.equal(valid({ d: "row", s: [1, 1, 1, 1], c: ["drawing", "cards", "jog", "filez"] }), false);
+  assert.equal(valid({ d: "row", s: [1, 1, 1, 1, 1], c: [...PANELS, "log"] }), false);
+  assert.equal(valid({ d: "row", s: [1, 0, 1, 1], c: PANELS }), false);
+  assert.equal(valid({ d: "row", s: [1, 1, 1], c: PANELS }), false);
+  assert.equal(valid({ d: "diag", s: [1, 1, 1, 1], c: PANELS }), false);
+  assert.equal(valid({ d: "row", s: [1, 1, 1, NaN], c: PANELS }), false);
   assert.equal(valid(null), false);
-  assert.equal(valid({ d: "row", s: [1, 1, 1, 1, 1], c: PANELS }), true);
+  assert.equal(valid({ d: "row", s: [1, 1, 1, 1], c: PANELS }), true);
 });
 
 test("normalize folds same-direction and single-child splits", () => {
@@ -31,9 +32,9 @@ test("normalize folds same-direction and single-child splits", () => {
 });
 
 test("remove collapses the split it leaves behind", () => {
-  const t = remove(DEFAULT, "log");
-  assert.deepEqual(at(t, [1]).c, ["jog", "files"]);
-  assert.equal(leaves(t).includes("log"), false);
+  const t = remove(DEFAULT, "files");
+  assert.equal(at(t, [1]), "jog");
+  assert.equal(leaves(t).includes("files"), false);
   // Take the cards out too and the left column is just the drawing
   assert.equal(at(remove(t, "cards"), [0]), "drawing");
 });
@@ -43,12 +44,12 @@ test("move beside a panel, and into a split of the same direction", () => {
   const t = move(DEFAULT, "files", "drawing", "left");
   assert.ok(valid(t));
   assert.deepEqual(at(t, [0, 0]).c, ["files", "drawing"]);
-  assert.deepEqual(at(t, [1]).c, ["jog", "log"]);
-  // Log under the jog pad: a third item in that column, sharing the jog pad's height
-  const u = move(DEFAULT, "log", "jog", "bottom");
-  assert.deepEqual(at(u, [1]).c, ["jog", "log", "files"]);
+  assert.equal(at(t, [1]), "jog");
+  // The cards under the jog pad: a third item in that column, sharing the jog pad's height
+  const u = move(DEFAULT, "cards", "jog", "bottom");
+  assert.deepEqual(at(u, [1]).c, ["jog", "cards", "files"]);
   assert.deepEqual(at(u, [1]).s, [1.3, 1.3, 1]);
-  assert.deepEqual(at(u, [0]).c, ["drawing", "cards"]);
+  assert.equal(at(u, [0]), "drawing");
 });
 
 test("move to the centre swaps; moving onto itself does nothing", () => {
@@ -79,21 +80,21 @@ test("zoneAt picks the nearest edge's third, else the middle", () => {
 test("neighbour finds the panel on that side", () => {
   const rects = {
     drawing: { left: 0, top: 0, right: 600, bottom: 400 }, cards: { left: 0, top: 410, right: 400, bottom: 500 },
-    log: { left: 410, top: 410, right: 600, bottom: 500 }, jog: { left: 610, top: 0, right: 900, bottom: 300 },
+    jog: { left: 610, top: 0, right: 900, bottom: 300 },
     files: { left: 610, top: 310, right: 900, bottom: 500 } };
   assert.equal(neighbour(rects, "drawing", "right"), "jog");
   assert.equal(neighbour(rects, "drawing", "down"), "cards");
-  assert.equal(neighbour(rects, "log", "right"), "files");
+  assert.equal(neighbour(rects, "cards", "right"), "files");
   assert.equal(neighbour(rects, "cards", "up"), "drawing");
   assert.equal(neighbour(rects, "drawing", "left"), null);
   assert.equal(neighbour(rects, "gone", "left"), null);
 });
 
 test("minSize adds along the split and takes the largest across it", () => {
-  const [w, h] = minSize({ d: "row", s: [1, 1], c: ["cards", "log"] });
+  const [w, h] = minSize({ d: "row", s: [1, 1], c: ["cards", "files"] });
   assert.equal(minSize("unknown")[0] > 0, true);
-  assert.equal(w, MIN.cards[0] + MIN.log[0] + GAP);
-  assert.equal(h, Math.max(MIN.cards[1], MIN.log[1]));
+  assert.equal(w, MIN.cards[0] + MIN.files[0] + GAP);
+  assert.equal(h, Math.max(MIN.cards[1], MIN.files[1]));
 });
 
 test("resize moves the edge and stops at each side's minimum", () => {
@@ -119,6 +120,9 @@ test("load falls back to the default when the saved layout is missing, bad or ou
   assert.equal(load(store()), DEFAULT);
   assert.equal(load(store({ [KEY]: "{not json" })), DEFAULT);
   assert.equal(load(store({ [KEY]: JSON.stringify({ v: VERSION + 1, tree: DEFAULT }) })), DEFAULT);
+  // Version 1 had the log as a panel
+  const v1 = { d: "row", s: [2.2, 1], c: [{ d: "col", s: [3.4, 1], c: ["drawing", "cards"] }, { d: "col", s: [2.6, 1, 1], c: ["jog", "files", "log"] }] };
+  assert.equal(load(store({ [KEY]: JSON.stringify({ v: 1, tree: v1 }) })), DEFAULT);
   const renamed = JSON.parse(JSON.stringify(DEFAULT).replace('"files"', '"filelist"'));
   assert.equal(load(store({ [KEY]: JSON.stringify({ v: VERSION, tree: renamed }) })), DEFAULT);
   assert.equal(load({ getItem() { throw new Error("blocked"); } }), DEFAULT);
@@ -126,7 +130,7 @@ test("load falls back to the default when the saved layout is missing, bad or ou
 });
 
 test("save and load round-trip; saving the default forgets it; failures are quiet", () => {
-  const s = store(), t = move(DEFAULT, "log", "jog", "top");
+  const s = store(), t = move(DEFAULT, "cards", "jog", "top");
   save(s, t);
   assert.deepEqual(load(s), t);
   save(s, DEFAULT);

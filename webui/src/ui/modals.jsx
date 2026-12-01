@@ -135,7 +135,7 @@ export function Settings({ k, ctx, onClose, theme, setTheme, look, setLook, comp
           {[["mm", "mm"], ["in", "inch"]].map(([v, n]) =>
             <button type="button" role="radio" aria-checked={ctx.units === v} aria-selected={ctx.units === v} onClick={() => ctx.setUnits(v)}>{n}</button>)}
         </div></Row>
-      {!compact && look !== "legacy" && <Row label="Panel layout" hint="On a computer or tablet, drag a panel by the dots in its header to move it, and drag the gaps between panels to resize them. Remembered in this browser.">
+      {!compact && look !== "legacy" && <Row label="Panel layout" hint="To move and resize the panels, turn on Rearrange panels in the ⋮ menu beside Settings. Remembered in this browser.">
         <button type="button" class="btn" disabled={ctx.layout === DEFAULT_LAYOUT} onClick={ctx.resetLayout}>Reset layout</button></Row>}</>;
   }
   else body = <AdvancedSection k={k} ctx={ctx}>

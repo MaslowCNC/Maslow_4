@@ -433,24 +433,40 @@ html, body { margin: 0; }
 .dockroot { height: 100%; display: grid; }
 .split { display: grid; min-width: 0; min-height: 0; }
 .split > * { min-width: 0; min-height: 0; }
-.edge { position: relative; touch-action: none; border-radius: 4px; }
+/* Arranging (the ⋮ menu beside Settings): each panel gets a cover to drag it by, and the gaps become resize edges */
+.edge.on { position: relative; touch-action: none; border-radius: 4px; }
 .edge.v { cursor: col-resize; } .edge.h { cursor: row-resize; }
-.edge::after { content: ""; position: absolute; border-radius: 2px; background: var(--sep); opacity: 0; transition: opacity .15s; }
+.edge.on::after { content: ""; position: absolute; border-radius: 2px; background: var(--lilac); opacity: .45; transition: opacity .15s; }
 .edge.v::after { left: 3px; width: 4px; top: 30%; bottom: 30%; } .edge.h::after { top: 3px; height: 4px; left: 30%; right: 30%; }
-.edge:hover::after, .edge:focus-visible::after, .edge:active::after { opacity: 1; background: var(--lilac); }
-.edge:focus-visible { outline: 2px solid var(--lilac); outline-offset: -1px; }
-.grip { flex: none; display: inline-grid; place-items: center; width: 24px; height: 28px; margin: -4px 2px -4px -6px; padding: 0;
-  border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: grab; touch-action: none; }
-.grip:hover { color: var(--lilac); background: var(--input); }
-.grip:focus-visible { outline: 2px solid var(--lilac); outline-offset: 1px; }
-.phl { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.vis.merged .tabs .grip { margin: 0 2px 0 -4px; align-self: center; }
-.board.dragging, .board.dragging * { cursor: grabbing !important; user-select: none; }
+.edge.on:hover::after, .edge.on:focus-visible::after, .edge.on:active::after { opacity: 1; }
+.edge.on:focus-visible { outline: 2px solid var(--lilac); outline-offset: -1px; }
+.arrange { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 0; margin: 0; cursor: grab; touch-action: none;
+  border: 2px dashed var(--lilac); border-radius: var(--r); color: var(--lilac); background: color-mix(in srgb, var(--panel) 55%, transparent); }
+.arrange svg { width: 28px; height: 28px; flex: none; }
+.vis .arrange svg { width: 28px; height: 28px; }
+.arrange:hover { background: color-mix(in srgb, var(--lilac) 12%, var(--panel) 55%); }
+.arrange:focus-visible { outline: 3px solid var(--lilac); outline-offset: -3px; border-style: solid; }
+.board.arranging, .board.arranging * { user-select: none; -webkit-user-select: none; }
+.board.dragging, .board.dragging * { cursor: grabbing !important; }
 .panel.moving { opacity: .45; }
-.dropzone { position: absolute; z-index: 1; pointer-events: none; border: 2px dashed var(--lilac); border-radius: var(--r);
+.dropzone { position: absolute; z-index: 3; pointer-events: none; border: 2px dashed var(--lilac); border-radius: var(--r);
   background: color-mix(in srgb, var(--lilac) 18%, transparent); box-sizing: border-box; }
 .dropzone.center { border-style: solid; }
-@media (prefers-reduced-motion: reduce) { .edge::after { transition: none; } }
+.cardpanel { grid-template-rows: minmax(0, 1fr); }
+.cardpanel .viscards { overflow: auto; }
+/* The ⋮ layout menu, right of Settings */
+.lmenu { position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.gear.lit { color: var(--lilac); border-color: var(--lilac); }
+.lmenu .btn.sm { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.lpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 200px; display: grid; padding: 4px;
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--r); box-shadow: var(--shadow); }
+.lpop button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px;
+  font: 500 14px var(--font-sans); color: var(--text); cursor: pointer; }
+.lpop button:hover:not(:disabled), .lpop button:focus-visible { background: var(--input); }
+.lpop button:focus-visible { outline: 2px solid var(--lilac); }
+.lpop button:disabled { opacity: .45; cursor: not-allowed; }
+.lcheck { width: 14px; color: var(--lilac); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .edge.on::after { transition: none; } }
 /* The merged visuals + device state panel: tabs and toggles, the drawing with its overlays, the cards below */
 .vis.merged { grid-template-rows: auto minmax(0, 1fr); }
 .vis.merged .tabs { align-items: center; padding-right: 8px; flex-wrap: wrap; row-gap: 4px; }
