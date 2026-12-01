@@ -375,8 +375,25 @@ function compress() {
     .pipe(size())
 }
 
+function verifyCompressedSize(done) {
+  var maxSize = 160 * 1024
+  var compressedSize = fs.statSync('dist/index.html.gz').size
+  if (compressedSize > maxSize) {
+    var errorMessage =
+      'index.html.gz is ' +
+      compressedSize +
+      ' bytes; maximum for the smallest filesystem partition is ' +
+      maxSize +
+      ' bytes'
+    done(new Error(errorMessage))
+    return
+  }
+  done()
+}
+
 gulp.task(clean)
 gulp.task(lint)
+gulp.task(verifyCompressedSize)
 gulp.task(Copy)
 gulp.task(Copytest)
 gulp.task(replaceVersion)
@@ -403,6 +420,7 @@ var packageSeries = gulp.series(
   minifyApp,
   smoosh,
   compress,
+  verifyCompressedSize,
   clean2
 )
 var package2Series = gulp.series(
