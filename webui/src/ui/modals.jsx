@@ -7,6 +7,7 @@ import { fmt, fmtU, fmtProse, prose, editText, editedMm, numMode, unitName } fro
 import { JobsSection } from "./jobs.jsx";
 import { DeviceSection } from "./device.jsx";
 import { ToolLibrary } from "./tools.jsx";
+import { DEFAULT as DEFAULT_LAYOUT } from "./layout.js";
 import { WIFI_MODES, OTHER_WIFI_MODES, NET_SETTINGS, netError, netChanges, netWarnings } from "../device/network.js";
 
 // Pop-ups cover the panels only, so the top bar and Stop stay visible and clickable
@@ -133,7 +134,9 @@ export function Settings({ k, ctx, onClose, theme, setTheme, look, setLook, comp
         <div class="subtabs" role="radiogroup" aria-label="Units">
           {[["mm", "mm"], ["in", "inch"]].map(([v, n]) =>
             <button type="button" role="radio" aria-checked={ctx.units === v} aria-selected={ctx.units === v} onClick={() => ctx.setUnits(v)}>{n}</button>)}
-        </div></Row></>;
+        </div></Row>
+      {!compact && look !== "legacy" && <Row label="Panel layout" hint="To move and resize the panels, turn on Rearrange panels in the ⋮ menu beside Settings. Remembered in this browser.">
+        <button type="button" class="btn" disabled={ctx.layout === DEFAULT_LAYOUT} onClick={ctx.resetLayout}>Reset layout</button></Row>}</>;
   }
   else body = <AdvancedSection k={k} ctx={ctx}>
     <Row label="Command box" hint="A box under the log that sends a line to the machine as typed, for support. No checks: motion and calibration commands run too. Remembered in this browser.">
