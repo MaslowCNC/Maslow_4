@@ -364,7 +364,7 @@ const build_HTML_setting_list = (filter) => {
   current_setting_filter = filter;
   setChecked(`${current_setting_filter}_setting_filter`, true);
 
-  for (let i = 0; i < scl.length; i++) {
+  for (const i of settingRules.displayOrder(scl.map((entry) => entry.pos))) {
     const fname = scl[i].F.trim().toLowerCase();
     if (fname === "network" || fname === filter || filter === "all") {
       const plainLabel = settingRules.label(scl[i].pos);

@@ -213,8 +213,38 @@ function releaseLabel(release) {
     return commit ? `${NIGHTLY_TAG} (${commit.slice(0, 9)})` : NIGHTLY_TAG;
 }
 
-/** Is release an update for a build reporting currentVersion? */
+/**
+ * Which update stream a running build belongs to: "nightly" for a build of an untagged commit
+ * (a nightly, or a local build), "experimental" for a pre-release tag such as v1.28.0-exp.1,
+ * "release" for a bare vX.Y.Z. Null if the version string says neither.
+ */
+function buildStream(currentVersion) {
+    const ref = versionRef(currentVersion);
+    if (!ref) return null;
+    if (!/^v\d/i.test(ref)) return "nightly";
+    return parseVersion(ref).pre.length ? "experimental" : "release";
+}
+
+/** Which update stream a GitHub release belongs to (as selectReleaseForStream picks them). */
+function releaseStream(release) {
+    if (release.tag_name === NIGHTLY_TAG) return "nightly";
+    return release.prerelease ? "experimental" : "release";
+}
+
+/** Is the running build from a different stream than release, so installing it switches streams? */
+function isStreamSwitch(currentVersion, release) {
+    const current = buildStream(currentVersion);
+    return current !== null && current !== releaseStream(release);
+}
+
+/**
+ * Is release an update for a build reporting currentVersion? A build from another stream always
+ * is, even if it is older: the user chose that stream. Within a stream, the newer build is.
+ */
 function isUpdate(currentVersion, release, fetchFn = fetch) {
+    if (isStreamSwitch(currentVersion, release)) {
+        return Promise.resolve(true);
+    }
     if (release.tag_name === NIGHTLY_TAG) {
         return isNightlyNewer(currentVersion, release, fetchFn);
     }
@@ -324,7 +354,13 @@ async function handleReleaseFetched(release, stream) {
         return;
     }
 
-    if (fwUpdateAvailable || uiUpdateAvailable) {
+    if (isStreamSwitch(currentFw, release)) {
+        setHTML(
+            "checkupdates_status",
+            `<span style="color:green;">${translate_text_item("Your firmware is from a different update stream. Install this release to switch.")}</span>`
+        );
+        displayBlock("checkUpdatesDlgInstall");
+    } else if (fwUpdateAvailable || uiUpdateAvailable) {
         setHTML(
             "checkupdates_status",
             `<span style="color:green;">${translate_text_item("A new update is available!")}</span>`
@@ -564,5 +600,6 @@ if (typeof globalThis !== "undefined") {
     globalThis.__checkUpdatesTestApi = {
         parseVersion, compareVersions, selectReleaseForStream, isNewerVersion,
         releaseCommit, versionRef, isNightlyNewer, isUpdate, releaseLabel, mirrorCandidates,
+        buildStream, releaseStream, isStreamSwitch,
     };
 }

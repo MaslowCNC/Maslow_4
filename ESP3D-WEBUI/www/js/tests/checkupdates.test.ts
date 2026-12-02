@@ -169,7 +169,7 @@ describe("Nightly", () => {
     expect(await api.isUpdate("fluidnc v1.27.0 (maslow-main-1234567)", rel("v1.28.0"), fetchFn)).toBe(true);
     expect(await api.isUpdate("fluidnc v1.28.0", rel("v1.28.0"), fetchFn)).toBe(false);
     expect(calls).toEqual([]);
-    expect(await api.isUpdate("fluidnc v1.28.0", nightly, fetchFn)).toBe(true);
+    expect(await api.isUpdate("fluidnc v1.28.0-exp.2 (maslow-main-1234567)", nightly, fetchFn)).toBe(true);
     expect(calls.length).toBe(1);
   });
 
@@ -194,5 +194,43 @@ describe("Nightly", () => {
     expect(api.selectReleaseForStream(releases, "release").tag_name).not.toBe("nightly");
     expect(api.selectReleaseForStream(releases, "experimental").tag_name).not.toBe("nightly");
     expect(api.selectReleaseForStream(list, "experimental").tag_name).not.toBe("nightly");
+  });
+});
+
+describe("switching streams", () => {
+  const nightly = { ...rel("nightly", true), body: "Commit: 8700a9bf9c0ffee0123456789abcdef012345678" };
+  const never = async () => { throw new Error("no API call expected"); };
+
+  test("buildStream tells nightly or local, experimental and release builds apart", () => {
+    expect(api.buildStream("fluidnc v1.28.0-pre.1 (maslow-main-071275728)")).toBe("nightly");
+    expect(api.buildStream("github.com/BarbourSmith/ESP3D-WEBUI@v1.28.0-pre.1-28-g071275728")).toBe("nightly");
+    expect(api.buildStream("fluidnc v1.28.0-pre.1")).toBe("experimental");
+    expect(api.buildStream("github.com/BarbourSmith/ESP3D-WEBUI@v1.28.0-exp.2")).toBe("experimental");
+    expect(api.buildStream("fluidnc v1.27.0")).toBe("release");
+    expect(api.buildStream("fluidnc v1.27.0-dirty")).toBe("release");
+    expect(api.buildStream("")).toBeNull();
+  });
+
+  test("a release or experimental build switching to Nightly is offered it, without asking GitHub", async () => {
+    expect(await api.isUpdate("fluidnc v1.27.0", nightly, never)).toBe(true);
+    expect(await api.isUpdate("fluidnc v1.28.0-pre.1", nightly, never)).toBe(true);
+    expect(await api.isUpdate("github.com/BarbourSmith/ESP3D-WEBUI@v1.28.0-pre.1", nightly, never)).toBe(true);
+  });
+
+  test("a nightly build switching to Release or Experimental is offered it, even if older", async () => {
+    expect(await api.isUpdate("fluidnc v1.28.0-pre.1 (maslow-main-071275728)", rel("v1.27.0"), never)).toBe(true);
+    expect(await api.isUpdate("fluidnc v1.28.0-pre.1 (maslow-main-071275728)", rel("v1.28.0-pre.1", true), never)).toBe(true);
+  });
+
+  test("an experimental build switching to Release is offered the release, even if older", async () => {
+    expect(await api.isUpdate("fluidnc v1.28.0-pre.1", rel("v1.27.0"), never)).toBe(true);
+    expect(api.isStreamSwitch("fluidnc v1.28.0-pre.1", rel("v1.27.0"))).toBe(true);
+  });
+
+  test("within the same stream, only a newer build is offered", async () => {
+    expect(await api.isUpdate("fluidnc v1.27.0", rel("v1.27.0"), never)).toBe(false);
+    expect(await api.isUpdate("fluidnc v1.28.0-exp.10", rel("v1.28.0-exp.2", true), never)).toBe(false);
+    expect(await api.isUpdate("fluidnc v1.28.0-exp.2", rel("v1.28.0-exp.10", true), never)).toBe(true);
+    expect(api.isStreamSwitch("fluidnc v1.27.0", rel("v1.27.0"))).toBe(false);
   });
 });
