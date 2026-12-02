@@ -29,6 +29,7 @@ Format: **title** — what goes wrong, where, and how we found it.
 
 ## Medium: stopping
 
+
 - [ ] **0x18 during a Maslow belt operation alarms.** Retract, extend, take slack and
   calibrate run in Home state, where a reset goes through `Homing::fail` (ALARM "Homing fail
   reset"). The motors stop at once, and the `$STOP` that follows clears the alarm, but the
@@ -72,7 +73,6 @@ Format: **title** — what goes wrong, where, and how we found it.
   Find Anchors and Release Tension are each refused from their own state, so only a retract
   gets out of it. Apply Tension (5) is handled (`Calibration::stopTakingSlack`). Seen by reading
   the code (2026-11-04), not tested.
-- [ ] **CALIBRATION_COMPUTING (9) is unreachable.** Nothing requests it.
 - [ ] **`$CALRESET` from READY_TO_CUT is silently rejected.**
 - [ ] **NVS state isn't tied to the config file.** Belt positions, Z and G54 are shared
   across `.yaml` setups, so switching setups keeps the old belts/Z.
@@ -99,6 +99,12 @@ Format: **title** — what goes wrong, where, and how we found it.
 
 ## Tooling
 
+- [ ] **`web-assets/latest/` gets pre-releases too.** `release.yml` mirrors every tag into
+  `web-assets/latest/`, `-exp.N` ones included, so the browser installer
+  (`docs/firmware-installer/`, which reads `latest/`) and the update dialog's fallback
+  (`mirrorCandidates` in `checkupdatesdlg.js`) can hand an Experimental build to someone who
+  wants the stable one. Found while adding nightlies, 2026-12-01. `latest/` should only follow
+  bare `vX.Y.Z` tags.
 - [ ] **New `$Hostname` didn't apply after the FluidNC tab's Restart button** (2026-10-29,
   Maslow 4.1 renamed to `m4`); a power cycle applied it. The button sends `[ESP444]RESTART`
   (`restartdlg.js`), which raises `fullResetEvent` (`WebCommands.cpp`, `Protocol.cpp`) and

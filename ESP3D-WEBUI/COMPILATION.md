@@ -11,7 +11,7 @@ npm install
 # 2. Build for English language (recommended)
 gulp package --lang en
 
-# 3. Output: dist/index.html.gz (~124KB)
+# 3. Output: dist/index.html.gz (~153 KiB)
 ```
 
 ## System Requirements
@@ -24,16 +24,14 @@ gulp package --lang en
 
 ### Single Language (Recommended for ESP32)
 ```bash
-gulp package --lang en      # English (~122KB)
-gulp package --lang fr      # French (~122KB)
-gulp package --lang es      # Spanish (~125KB)
-gulp package --lang de      # German (~122KB)
+gulp package --lang en      # English (~153 KiB)
+# Other single-language builds are subject to the same size check.
 # ... other languages available
 ```
 
 ### Multiple Languages (May be too large for ESP32)
 ```bash
-gulp package                 # All languages (~150KB+)
+gulp package                 # All languages (may exceed the ESP32 size budget)
 ```
 
 ### NPM Shortcuts
@@ -69,14 +67,15 @@ The local proxy server (fluidnc-web-sim.py) can introduce bugs and doesn't accur
 
 ## Build Output
 
-- **Compressed**: `dist/index.html.gz` (~122-125KB) ← Upload this to ESP32
-- **Uncompressed**: `dist/index.html` (~535KB) ← For development only
+- **Compressed**: `dist/index.html.gz` (~153 KiB for English) ← Upload this to ESP32
+- **Uncompressed**: `dist/index.html` (~650 KiB) ← For development only
 
 ## File Size Limits
 
-ESP32 storage is limited:
-- ✅ **Single language**: ~122-125KB (fits)
-- ⚠️ **Multi-language**: ~150KB+ (may not fit)
+The smallest supported filesystem partition is 192 KiB (`firmware/min_littlefs.csv`).
+The UI build enforces a 160 KiB compressed-file budget, leaving the remaining space for
+machine configurations and filesystem overhead. Builds over this limit fail with the measured
+size and maximum.
 
 ## Troubleshooting
 
@@ -94,7 +93,7 @@ pip3 install flask zeroconf websockets requests
 JSHint ES6/ES8 warnings are **normal** and don't break the build.
 
 ### Build Too Large
-Use single language: `gulp package --lang en`
+Build a single language: `gulp package --lang en`
 
 ## Language Availability
 

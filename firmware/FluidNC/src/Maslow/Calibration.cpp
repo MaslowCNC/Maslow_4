@@ -302,7 +302,6 @@ static Kinematics::MaslowKinematics* getKinematics() {
 // #define CALIBRATION_IN_PROGRESS 6
 // #define READY_TO_CUT 7
 // #define RELEASE_TENSION 8
-// #define CALIBRATION_COMPUTING 9
 // #define TENSIONED 10
 
 // Constructor
@@ -323,6 +322,19 @@ int Calibration::getCurrentState() {
 //Prints the machine's current state
 void Calibration::printCurrentState() {
     log_info("Current state: " << currentState);
+}
+
+// After an e-stop is cleared the belts may not be where the machine thinks (the 15 mm position
+// error that stops it usually means a belt is off).  Make Apply Tension, which measures the belts
+// against the anchors, the next step instead of going straight back to cutting.  Set directly:
+// no belt operation runs here, so none of the requestStateChange() transitions fit.
+void Calibration::requireApplyTension() {
+    if (currentState != READY_TO_CUT) {
+        return;
+    }
+    currentState = EXTENDEDOUT;
+    log_warn("Belt positions need checking after the emergency stop: Apply Tension before cutting");
+    printCurrentState();
 }
 
 // $STOP during Apply Tension: nothing else leaves TAKING_SLACK once the update loop stops
@@ -353,11 +365,39 @@ void Calibration::setExtendedState(bool tl, bool tr, bool bl, bool br) {
     extended[_BR] = br;
 }
 
+// The UI's name for the belt operation a state runs, for messages
+static const char* operationName(int state) {
+    switch (state) {
+        case RETRACTING:
+            return "Retract";
+        case EXTENDING:
+            return "Extend";
+        case TAKING_SLACK:
+            return "Apply Tension";
+        case CALIBRATION_IN_PROGRESS:
+            return "Find Anchors";
+        default:
+            return "Belt operation";
+    }
+}
+
 //Request a state change to a new state. Returns true on success and false on failure (although return value is never used atm)
 bool Calibration::requestStateChange(int newState) {
     log_info("Requesting state change from " << stateNames[currentState].name << " to " << stateNames[newState].name);
 
     bool success = false;
+
+    // Extend, Apply Tension and Find Anchors all trust the encoders' belt lengths, so none starts
+    // while one is failing reads.  Retract still does: it re-measures the belts, and refuses to
+    // zero one whose encoder fails during it.
+    if (newState == EXTENDING || newState == TAKING_SLACK || newState == CALIBRATION_IN_PROGRESS) {
+        std::string why;
+        if (Maslow.failingEncoder(why) >= 0) {
+            log_error("Cannot start " << operationName(newState) << ": " << why.c_str());
+            printCurrentState();
+            return false;
+        }
+    }
 
     switch (newState) {
         case UNKNOWN:  //We can enter unknown from any stable state (the machine is not currently performing an action)
@@ -415,9 +455,9 @@ bool Calibration::requestStateChange(int newState) {
                 log_info("Cannot extend the belts until they have been retracted");
                 break;
             }
-        case EXTENDEDOUT:  //We can enter extended from extending or in the event of a failure from taking slack, release tension, or calibration computing
+        case EXTENDEDOUT:  //We can enter extended from extending or in the event of a failure from taking slack, release tension, or Find Anchors
             if (currentState == EXTENDING || currentState == TAKING_SLACK || currentState == RELEASE_TENSION ||
-                currentState == CALIBRATION_COMPUTING || currentState == CALIBRATION_IN_PROGRESS) {
+                currentState == CALIBRATION_IN_PROGRESS) {
                 currentState = EXTENDEDOUT;
                 sys.set_state(State::Idle);
                 // Save belt positions now that belts are extended and at a known position
@@ -489,18 +529,8 @@ bool Calibration::requestStateChange(int newState) {
                 log_info("Cannot take slack until the belts have been extended");
                 break;
             }
-        case CALIBRATION_IN_PROGRESS:  //We can enter calibration in progress from EXTENDEDOUT, TENSIONED, READY_TO_CUT, or CALIBRATION_COMPUTING
-            if (currentState == EXTENDEDOUT || currentState == TENSIONED || currentState == READY_TO_CUT ||
-                currentState == CALIBRATION_COMPUTING) {
-                // If we're coming from CALIBRATION_COMPUTING and calibration is already complete,
-                // go directly to READY_TO_CUT instead of cycling through CALIBRATION_IN_PROGRESS
-                if (currentState == CALIBRATION_COMPUTING && waypoint > pointCount && pointCount > 0) {
-                    log_info("Find Anchors already complete (waypoint " << waypoint << " > pointCount " << pointCount
-                             << "), transitioning directly to READY_TO_CUT");
-                    resetCalibrationState();
-                    return requestStateChange(READY_TO_CUT);
-                }
-
+        case CALIBRATION_IN_PROGRESS:  //We can enter calibration in progress from EXTENDEDOUT, TENSIONED or READY_TO_CUT
+            if (currentState == EXTENDEDOUT || currentState == TENSIONED || currentState == READY_TO_CUT) {
                 // When entering from EXTENDEDOUT or TENSIONED this is always a fresh calibration start
                 // (either the first run or a re-run after a failure).  Reset waypoint counters and fitness
                 // tracking so stale data from any previous run cannot affect this run.
@@ -599,22 +629,11 @@ bool Calibration::requestStateChange(int newState) {
                 log_info("Cannot start Find Anchors until the belts have been extended");
                 break;
             }
-        case CALIBRATION_COMPUTING:  //We can enter calibration computing from calibration in progress
-            if (currentState == CALIBRATION_IN_PROGRESS) {
-                currentState          = CALIBRATION_COMPUTING;
-                calibrationInProgress = false;
-                success               = true;
-                break;
-            } else {
-                log_info("Cannot enter Find Anchors computing from state " << stateNames[currentState].name);
-                break;
-            }
-        case READY_TO_CUT:  //We can enter ready to cut from calibration in progress, calibration computing or taking slack
-            if (currentState == CALIBRATION_IN_PROGRESS || currentState == CALIBRATION_COMPUTING || currentState == TAKING_SLACK) {
+        case READY_TO_CUT:  //We can enter ready to cut from calibration in progress or taking slack
+            if (currentState == CALIBRATION_IN_PROGRESS || currentState == TAKING_SLACK) {
                 currentState = READY_TO_CUT;
                 
                 // Synchronize motor positions with actual belt positions to prevent jogging issues
-                // This is especially critical when transitioning from CALIBRATION_COMPUTING
                 float beltLength[ARM_COUNT];
                 for (int arm = _TL; arm < ARM_COUNT; arm++) {
                     beltLength[arm] = Maslow.axis[arm].getPosition();  // Actual belt position from hardware
@@ -645,7 +664,7 @@ bool Calibration::requestStateChange(int newState) {
             }
         case RELEASE_TENSION:  //We can enter release tension from any stable state (the machine is not currently performing an action)
             if (currentState == READY_TO_CUT || currentState == UNKNOWN || currentState == EXTENDEDOUT || currentState == TENSIONED ||
-                currentState == CALIBRATION_COMPUTING || currentState == RELEASE_TENSION) {
+                currentState == RELEASE_TENSION) {
                 previousState   = (currentState != RELEASE_TENSION) ? currentState : previousState;
                 currentState    = RELEASE_TENSION;
                 complyCallTimer = millis();
@@ -688,7 +707,57 @@ void Calibration::printDiagnostics() {
     log_info("  axisHomed  TL/TR/BL/BR = " << axisHomed[_TL] << axisHomed[_TR] << axisHomed[_BL] << axisHomed[_BR]);
 }
 
+// A belt operation can't go on once a belt's length is in doubt: a retract would zero the belt
+// in the wrong place, and Extend, Apply Tension or Find Anchors would build the error into the
+// lengths or the anchors.  Stop it, say why, and leave the belts UNKNOWN so the next step is a
+// retract.  Returns true if it stopped the operation.
+bool Calibration::stopOnEncoderFailure() {
+    std::string why;
+    int         failingArm = -1;
+    if (currentState == RETRACTING) {
+        for (int arm = _TL; arm < ARM_COUNT && failingArm < 0; arm++) {
+            if (retracting[arm] && Maslow.axis[arm].retractRefusal().length()) {
+                failingArm = arm;
+                why        = std::string("the ") + Maslow.axis[arm].label().c_str() + " belt was not zeroed because " +
+                      Maslow.axis[arm].retractRefusal().c_str() + ". Check its encoder cable, then Retract All again";
+            }
+        }
+    } else if (currentState == EXTENDING || currentState == TAKING_SLACK || currentState == CALIBRATION_IN_PROGRESS) {
+        failingArm = Maslow.failingEncoder(why);
+        if (failingArm >= 0) {
+            why += ". The belt lengths are no longer known: once it is fixed, unhook the belts and Retract All";
+        }
+    }
+    if (failingArm < 0) {
+        return false;
+    }
+
+    log_error(operationName(currentState) << " stopped: " << why.c_str());
+    Maslow.stopMotors();
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        retracting[arm] = false;
+        Maslow.axis[arm].reset();
+    }
+    if (currentState == CALIBRATION_IN_PROGRESS) {
+        resetCalibrationState();
+    }
+    if (currentState == TAKING_SLACK) {
+        takeSlack       = false;
+        recoveringBelts = false;
+        if (calibration_data) {
+            deallocateCalibrationMemory();
+        }
+    }
+    requestStateChange(UNKNOWN);
+    sys.set_state(State::Idle);
+    return true;
+}
+
 void Calibration::home() {
+    if (stopOnEncoderFailure()) {
+        return;
+    }
+
     switch (currentState) {
         case RETRACTING:
             //run all the retract functions untill we hit the current limit
@@ -798,10 +867,9 @@ void Calibration::home() {
                     }
                     // Don't call sys.set_state here - it will be called by requestStateChange
 
-                    // If the machine was in READY_TO_CUT, EXTENDEDOUT, or CALIBRATION_COMPUTING state before releasing tension,
+                    // If the machine was in READY_TO_CUT or EXTENDEDOUT state before releasing tension,
                     // return to EXTENDEDOUT state, otherwise go to UNKNOWN
-                    if (previousState == READY_TO_CUT || previousState == EXTENDEDOUT || previousState == TENSIONED ||
-                        previousState == CALIBRATION_COMPUTING) {
+                    if (previousState == READY_TO_CUT || previousState == EXTENDEDOUT || previousState == TENSIONED) {
                         requestStateChange(EXTENDEDOUT);
                     } else {
                         requestStateChange(UNKNOWN);
@@ -811,12 +879,6 @@ void Calibration::home() {
             break;
         case CALIBRATION_IN_PROGRESS:
             calibration_loop();
-            break;
-        case CALIBRATION_COMPUTING:
-            // In CALIBRATION_COMPUTING state, we're waiting for the computer to acknowledge
-            for (int arm = _TL; arm < ARM_COUNT; arm++) {
-                Maslow.axis[arm].stop();
-            }
             break;
         case READY_TO_CUT:
             // When calibration is complete and we're ready to cut, ensure we're in Idle state
@@ -831,8 +893,7 @@ void Calibration::home() {
     handleMotorOverides();
 
     //if we are done with all the homing moves, switch system state back to Idle?
-    if (currentState != RETRACTING && currentState != EXTENDING && currentState != RELEASE_TENSION &&
-        currentState != CALIBRATION_COMPUTING && !calibrationInProgress &&
+    if (currentState != RETRACTING && currentState != EXTENDING && currentState != RELEASE_TENSION && !calibrationInProgress &&
         !takeSlack && !checkOverides()) {
         sys.set_state(State::Idle);
     }
@@ -1368,7 +1429,7 @@ bool Calibration::takeSlackFunc() {
             }
 
             log_warn("Maslow Apply Tension retraction warning: Belt "
-                     << Maslow.axis_id_to_label(arm).c_str() << " retracted " << retractedAmount
+                     << Maslow.arm_label(arm).c_str() << " retracted " << retractedAmount
                      << "mm while applying tension (limit " << applyTensionBeltRetractionLimitMm
                      << "mm). A belt may not be anchored. Continue to keep retracting or Cancel to stop. Reduce Extend Dist or extend Belt Retraction Limit (Options) if Belts Attached to Anchors. Release Tension will allow Approx. 10mm of belt to be released.");
 
@@ -1535,13 +1596,13 @@ bool Calibration::recoverBeltsFunc() {
         if (!recoverPulling[arm]) {
             recoverPulling[arm]  = true;
             recoverStartPos[arm] = Maslow.axis[arm].getPosition();
-            log_info("Apply Tension: pulling the " << Maslow.axis_id_to_label(arm).c_str() << " belt tight");
+            log_info("Apply Tension: pulling the " << Maslow.arm_label(arm).c_str() << " belt tight");
         }
         const float retractedAmount = recoverStartPos[arm] - Maslow.axis[arm].getPosition();
         if (applyTensionAllowLimiting && retractedAmount > applyTensionBeltRetractionLimitMm) {
             Maslow.stopMotors();
             log_warn("Maslow Apply Tension retraction warning: Belt "
-                     << Maslow.axis_id_to_label(arm).c_str() << " retracted " << retractedAmount
+                     << Maslow.arm_label(arm).c_str() << " retracted " << retractedAmount
                      << "mm while applying tension (limit " << applyTensionBeltRetractionLimitMm
                      << "mm). A belt may not be anchored. Continue to keep retracting or Cancel to stop.");
             requestStateChange(UNKNOWN);
@@ -1994,8 +2055,7 @@ bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
                 //print all the measurements in readable form:
                 for (int i = 0; i < 4; i++) {
                     for (int j = 0; j < 4; j++) {
-                        //use axis id to label:
-                        log_info(Maslow.axis_id_to_label(i).c_str() << " " << measurements[j][i]);
+                        log_info(Maslow.arm_label(i).c_str() << " " << measurements[j][i]);
                     }
                 }
                 //reset the run counter to run the measurements again
@@ -2057,12 +2117,13 @@ bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
                 if (!kinematics)
                     return false;
 
-                double threshold = 100;
-                float  diff[ARM_COUNT];
-                diff[_TL] = measurements[0][0] - measurementToXYPlane(kinematics->computeTL(x, y, 0), kinematics->getTlZ());
-                diff[_TR] = measurements[0][1] - measurementToXYPlane(kinematics->computeTR(x, y, 0), kinematics->getTrZ());
-                diff[_BL] = measurements[0][2] - measurementToXYPlane(kinematics->computeBL(x, y, 0), kinematics->getBlZ());
-                diff[_BR] = measurements[0][3] - measurementToXYPlane(kinematics->computeBR(x, y, 0), kinematics->getBrZ());
+                double      threshold = 100;
+                float       diff[ARM_COUNT];
+                const float stackZ = kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+                diff[_TL] = measurements[0][0] - measurementToXYPlane(kinematics->computeTL(x, y, 0), kinematics->getTlZ() + stackZ);
+                diff[_TR] = measurements[0][1] - measurementToXYPlane(kinematics->computeTR(x, y, 0), kinematics->getTrZ() + stackZ);
+                diff[_BL] = measurements[0][2] - measurementToXYPlane(kinematics->computeBL(x, y, 0), kinematics->getBlZ() + stackZ);
+                diff[_BR] = measurements[0][3] - measurementToXYPlane(kinematics->computeBR(x, y, 0), kinematics->getBrZ() + stackZ);
                 log_info("Center point off by: TL: " << diff[_TL] << " TR: " << diff[_TR] << " BL: " << diff[_BL] << " BR: " << diff[_BR]);
 
                 if (abs(diff[_TL]) > threshold || abs(diff[_TR]) > threshold || abs(diff[_BL]) > threshold || abs(diff[_BR]) > threshold) {
@@ -2671,9 +2732,11 @@ float Calibration::measurementToXYPlane(float measurement, float zHeight) {
     if (!kinematics)
         return 0.0f;
 
-    // Include spoilboard and work thickness in the total Z height to match normal operation
-    // This ensures calibration measurements are consistent with actual cutting operations
-    float totalZHeight = zHeight + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+    // zHeight is the whole vertical offset between the arm and the anchor: anchor Z + spoilboard + work
+    // thickness (+ router Z), exactly as MaslowKinematics::compute() uses it. Callers include the
+    // spoilboard and work thickness, so they must not be added again here: counting them twice made
+    // Find Anchors fit the anchors with a different belt angle than the one used for cutting.
+    float totalZHeight = zHeight;
 
     // Validate that measurement is sufficient to reach the XY plane at this Z height
     // If totalZHeight >= measurement, the belt would be too short to reach the anchor point
@@ -2693,9 +2756,8 @@ float Calibration::measurementFromXYPlane(float xyPlaneDistance, float zHeight) 
     if (!kinematics)
         return 0.0f;
 
-    // Include spoilboard and work thickness in the total Z height to match normal operation
-    // This ensures calibration measurements are consistent with actual cutting operations
-    float totalZHeight = zHeight + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+    // zHeight already includes the spoilboard and work thickness (see measurementToXYPlane)
+    float totalZHeight = zHeight;
     float lengthInXY =
         xyPlaneDistance - kinematics->getBeltEndExtension() - kinematics->getArmLength();  //Subtract the belt end extension and arm length
 

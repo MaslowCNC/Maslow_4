@@ -80,6 +80,12 @@ extern const char* VERSION_NUMBER;
 #define IDLE_UPDATE_WATCHDOG_MS 500
 
 int ENCODER_READ_FREQUENCY_HZ = 1000;  //max frequency for polling the encoders
+// Encoder read failures.  A healthy encoder fails none (none in a whole Find Anchors run or cut on
+// 2026-11-19), so this many in one second means a bad connection: belt operations and jobs are
+// refused, and running ones stopped, until ENCODER_TROUBLE_HOLD_MS has passed without it.
+constexpr uint32_t      ENCODER_TROUBLE_FAILURES  = 3;
+constexpr unsigned long ENCODER_TROUBLE_HOLD_MS   = 10000;
+constexpr uint32_t      ENCODER_STOP_MIN_FAILURES = 10;  // and over 10% of an encoder's reads in a second stops the machine
 
 //------------------------------------------------------
 //------------------------------------------------------ Main Function Loops
@@ -146,6 +152,14 @@ void Maslow_::begin(void (*sys_rt)()) {
     initialized = true;
 }
 
+// Whether the belts are under position control. FluidNC reports Idle whenever a job's motion pauses
+// (M3/M5/M6, G4, a slow SD read), but the job is still running: switching the motors off then lets the
+// most heavily loaded belt's gearbox slide and the sled settle, so the belts are held until the job ends.
+static bool beltsHeld() {
+    State state = sys.state();
+    return state == State::Jog || state == State::Cycle || state == State::Hold || (state == State::Idle && Job::active());
+}
+
 // Maslow main loop, everything is processed here
 void Maslow_::update() {
     updateCount++;
@@ -167,8 +181,6 @@ void Maslow_::update() {
         wdt_registered = true;
     }
     esp_task_wdt_reset();
-
-    static State prevState = sys.state();
 
     // Watchdog fired: rapid double-blink on both RED and WiFi LEDs (distinct from the slow
     // 300 ms error blink).  Triggered when update() is not called for > UPDATE_WATCHDOG_MS.
@@ -195,10 +207,15 @@ void Maslow_::update() {
     // Triggered by eStop() (position error > 15 mm while running, $ESTOP command) or by
     // a hardware fault detected at startup (encoder or motor not found).
     // The machine ignores all movement commands while in this state.
-    // Recovery: fix the underlying cause (check console log for details), then power-cycle.
+    // Recovery: fix the underlying cause (check console log for details), then $X (clearError).
     if (error) {
         static unsigned long timer = millis();
         static bool          st    = true;  //This is used to blink the LED
+        // Hold FluidNC in Alarm for as long as the latch is set, so nothing can start a job
+        // (runFile refuses in Alarm) while the belt motors are off.  $X clears the latch first.
+        if (sys.state() == State::Idle) {
+            sys.set_state(State::Alarm);
+        }
         if (millis() - timer > 300) {
             stopMotors();
             st = !st;
@@ -221,8 +238,13 @@ void Maslow_::update() {
         digitalWrite(ETHERNETLEDPIN, HIGH);
     }
 
-    //Save the z-axis position if the prevous state was jog or cycle and the current state is idle
-    if ((prevState == State::Jog || prevState == State::Cycle) && sys.state() == State::Idle) {
+    // Save the z-axis position when the belts stop being held and the machine is idle: after a jog, a move,
+    // or the end of a job (not at every pause inside a job, where a flash write would stall both cores)
+    static bool prevBeltsHeld = false;
+    bool        held          = beltsHeld();
+    bool        holdEnded     = prevBeltsHeld && !held;
+    prevBeltsHeld             = held;
+    if (holdEnded && sys.state() == State::Idle) {
         saveZPos();
         // Only save belt positions when in READY_TO_CUT, RETRACTED, EXTENDEDOUT or TENSIONED state (belts are tight and valid)
         int currentMaslowState = calibration.getCurrentState();
@@ -266,8 +288,7 @@ void Maslow_::update() {
             firstUpdateCall = false;
         }
         int  calibrationState = calibration.getCurrentState();
-        bool beltMotionActive = sys.state() == State::Cycle || sys.state() == State::Jog || sys.state() == State::Hold ||
-                                sys.state() == State::Homing || calibrationState == RETRACTING || calibrationState == EXTENDING ||
+        bool beltMotionActive = held || sys.state() == State::Homing || calibrationState == RETRACTING || calibrationState == EXTENDING ||
                                 calibrationState == TAKING_SLACK || calibrationState == CALIBRATION_IN_PROGRESS ||
                                 calibrationState == RELEASE_TENSION;
         unsigned int watchdogLimit = beltMotionActive ? ACTIVE_UPDATE_WATCHDOG_MS : IDLE_UPDATE_WATCHDOG_MS;
@@ -312,8 +333,8 @@ void Maslow_::update() {
 
         //------------------------ Maslow State Machine
 
-        //-------Jog or G-code execution.
-        if (sys.state() == State::Jog || sys.state() == State::Cycle || sys.state() == State::Hold) {
+        //-------Jog or G-code execution, including pauses inside a job
+        if (held) {
             // With MaslowKinematics, read belt motor positions directly from the axis system
             // Axis mapping: A=TL, B=TR, C=BL, D=BR, Z=Router
             float beltLength[ARM_COUNT];
@@ -354,7 +375,7 @@ void Maslow_::update() {
         else if (sys.state() == State::Homing) {
             homeCallCount++;
             calibration.home();
-        } else {  //This is confusing to understand. This is an else if so this is only run if we are not in jog, cycle, or homing
+        } else {  // Not held (no jog, move or job) and not homing
             // Clear any motor override flags to ensure motors stop
             calibration.clearMotorOverrides();
             Maslow.stopMotors();
@@ -376,8 +397,6 @@ void Maslow_::update() {
 
         print_motor_currents();
     }
-
-    prevState = sys.state();  //Store for next time
 }
 
 //------------------------------------------------------
@@ -389,33 +408,11 @@ bool Maslow_::updateEncoderPositions() {
     bool                 success               = true;
     static unsigned long lastCallToEncoderRead = millis();
 
-    static int           encoderFailCounter[4] = { 0, 0, 0, 0 };
-    static unsigned long encoderFailTimer      = millis();
+    static unsigned long encoderFailTimer = millis();
 
     if (!readingFromSD && (millis() - lastCallToEncoderRead > 1000 / (ENCODER_READ_FREQUENCY_HZ))) {
         static int encoderToRead = 0;
-        switch (encoderToRead) {
-            case 0:
-                if (!axis[_TL].updateEncoderPosition()) {
-                    encoderFailCounter[TLEncoderLine]++;
-                }
-                break;
-            case 1:
-                if (!axis[_TR].updateEncoderPosition()) {
-                    encoderFailCounter[TREncoderLine]++;
-                }
-                break;
-            case 2:
-                if (!axis[_BL].updateEncoderPosition()) {
-                    encoderFailCounter[BLEncoderLine]++;
-                }
-                break;
-            case 3:
-                if (!axis[_BR].updateEncoderPosition()) {
-                    encoderFailCounter[BREncoderLine]++;
-                }
-                break;
-        }
+        axis[encoderToRead].updateEncoderPosition();  // arms are read in order _TL, _TR, _BL, _BR
         encoderToRead++;
         if (encoderToRead > 3) {
             encoderToRead         = 0;
@@ -423,31 +420,61 @@ bool Maslow_::updateEncoderPositions() {
         }
     }
 
-    // if more than 1% of readings fail, warn user, if more than 10% fail, stop the machine and raise alarm
+    // Once a second, count each encoder's failed reads (MotorUnit counts every read, including
+    // the ones a retract makes).  Any failure is warned about.  A few in a second mark the belt's
+    // length untrustworthy for a while (failingEncoder), and more than 10% of an encoder's reads
+    // stop the machine.  That limit used to be 100 failures a second whichever encoder it was, but
+    // each encoder is read only ~250 times a second, so one could lose ~40% of its reads (seen
+    // 2026-11-19: BL failing 70-89 a second for minutes) without anything stopping.
     if (millis() - encoderFailTimer > 1000) {
-        for (int i = 0; i < 4; i++) {
-            //turn i into proper label
-            String label = axis_id_to_label(i);
+        static uint32_t lastReads[ARM_COUNT]    = { 0, 0, 0, 0 };
+        static uint32_t lastFailures[ARM_COUNT] = { 0, 0, 0, 0 };
+        bool            stopMachine             = false;
+        for (int arm = _TL; arm < ARM_COUNT; arm++) {
+            const uint32_t reads    = axis[arm].encoderReads() - lastReads[arm];
+            const uint32_t failures = axis[arm].encoderReadFailures() - lastFailures[arm];
+            lastReads[arm]          = axis[arm].encoderReads();
+            lastFailures[arm]       = axis[arm].encoderReadFailures();
 #if MASLOW_DISABLE_BOOT_SELFTEST
             // Bench-test mode: encoders may be absent, so don't warn or panic on read failures.
-            (void)label;
 #else
-            if (encoderFailCounter[i] > 0.1 * ENCODER_READ_FREQUENCY_HZ) {
+            if (failures >= ENCODER_TROUBLE_FAILURES) {
+                encoderTroubleReads[arm]    = reads;
+                encoderTroubleFailures[arm] = failures;
+                encoderTroubleMs[arm]       = millis();
+            }
+            if (failures >= ENCODER_STOP_MIN_FAILURES && failures * 10 > reads) {
                 // log error statement with appropriate label
-                log_error("Failure on " << label.c_str() << " encoder, failed to read " << encoderFailCounter[i]
+                log_error("Failure on " << axis[arm].label().c_str() << " encoder, failed to read " << failures << " of " << reads
                                         << " times in the last second");
-                Maslow.panic();
-            } else if (encoderFailCounter[i] > 0) {  //0.01*ENCODER_READ_FREQUENCY_HZ){
-                log_warn("Bad connection on " << label.c_str() << " encoder, failed to read " << encoderFailCounter[i]
-                                              << " times in the last second");
+                stopMachine = true;
+            } else if (failures > 0) {
+                log_warn("Bad connection on " << axis[arm].label().c_str() << " encoder, failed to read " << failures << " of "
+                                              << reads << " times in the last second");
             }
 #endif
-            encoderFailCounter[i] = 0;
-            encoderFailTimer      = millis();
+        }
+        encoderFailTimer = millis();
+        // A belt operation stops itself on a failing encoder (Calibration::home) and leaves its
+        // state machine in a state that says so; a panic here would leave it mid-operation.
+        if (stopMachine && sys.state() != State::Homing) {
+            Maslow.panic();
         }
     }
 
     return success;
+}
+
+int Maslow_::failingEncoder(std::string& why) const {
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        if (encoderTroubleMs[arm] != 0 && millis() - encoderTroubleMs[arm] < ENCODER_TROUBLE_HOLD_MS) {
+            why = std::string("the ") + Maslow.axis[arm].label().c_str() + " encoder failed " + std::to_string(encoderTroubleFailures[arm]) +
+                  " of " + std::to_string(encoderTroubleReads[arm]) + " reads in one second " +
+                  std::to_string((millis() - encoderTroubleMs[arm]) / 1000) + "s ago. Check its cable";
+            return arm;
+        }
+    }
+    return -1;
 }
 
 // This computes the target lengths of the belts based on the target x and y coordinates and sends that information to each arm.
@@ -1054,6 +1081,21 @@ String Maslow_::axis_id_to_label(int axis_id) {
     return label;
 }
 
+// The belt's name for an arm index (_TL, _TR, _BL, _BR)
+String Maslow_::arm_label(int arm) {
+    switch (arm) {
+        case _TL:
+            return axis_id_to_label(TLEncoderLine);
+        case _TR:
+            return axis_id_to_label(TREncoderLine);
+        case _BL:
+            return axis_id_to_label(BLEncoderLine);
+        case _BR:
+            return axis_id_to_label(BREncoderLine);
+    }
+    return "";
+}
+
 //Runs the self test feature
 void Maslow_::test_() {
     log_info("Firmware Version: " << VERSION_NUMBER);
@@ -1285,6 +1327,8 @@ bool Maslow_::clearError() {
     if (error) {
         log_warn("Clearing error state. Motion is enabled again - make sure the cause was fixed, then re-check belt "
                  "tension and machine position before cutting");
+        // A job was run straight after an e-stop on 2026-11-19, with a belt still 36 mm off
+        calibration.requireApplyTension();
     }
 
     error              = false;
@@ -1313,7 +1357,7 @@ String Maslow_::motionBlockedReason() const {
 //Emergency Stop
 void Maslow_::eStop(String message) {
     log_error("Emergency stop! Stopping all motors");
-    log_warn("The machine will not respond until turned off and back on again");
+    log_warn("Motion is disabled. Fix the cause, then clear the alarm ($X). Apply Tension is needed before cutting again");
     stop();
     stopSpindle();
     error              = true;
@@ -1339,7 +1383,7 @@ void Maslow_::safety_control() {
             panicCounter[i]++;
             if (panicCounter[i] > tresholdHitsBeforePanic) {
                 if (sys.state() == State::Jog || sys.state() == State::Cycle) {
-                    log_warn("Motor current on " << axis_id_to_label(i).c_str() << " axis exceeded threshold of " << 4000);
+                    log_warn("Motor current on " << arm_label(i).c_str() << " axis exceeded threshold of " << 4000);
                     //Maslow.panic();
                 }
                 tick[i] = true;
@@ -1359,10 +1403,10 @@ void Maslow_::safety_control() {
         if (axis[i].getMotorPower() > 450 && abs(axis[i].getBeltSpeed()) < 0.1 && !tick[i]) {
             axisSlackCounter[i]++;
             if (axisSlackCounter[i] > 3000) {
-                // log_info("SLACK:" << axis_id_to_label(i).c_str() << " motor power is " << int(axis[i].getMotorPower())
+                // log_info("SLACK:" << arm_label(i).c_str() << " motor power is " << int(axis[i].getMotorPower())
                 //                   << ", but the belt speed is" << axis[i].getBeltSpeed());
                 // log_info(axisSlackCounter[i]);
-                // log_info("Pull on " << axis_id_to_label(i).c_str() << " and restart!");
+                // log_info("Pull on " << arm_label(i).c_str() << " and restart!");
                 tick[i]             = true;
                 axisSlackCounter[i] = 0;
                 Maslow.panic();
@@ -1372,16 +1416,20 @@ void Maslow_::safety_control() {
 
         //If the motor has a position error greater than 1mm and we are running a file or jogging
         if ((abs(axis[i].getPositionError()) > 1) && (sys.state() == State::Jog || sys.state() == State::Cycle) && !tick[i]) {
-            // log_error("Position error on " << axis_id_to_label(i).c_str() << " axis exceeded 1mm, error is " << axis[i].getPositionError()
+            // log_error("Position error on " << arm_label(i).c_str() << " axis exceeded 1mm, error is " << axis[i].getPositionError()
             //                                << "mm");
             tick[i] = true;
         }
 
-        //If the motor has a position error greater than 15mm and we are running a file or jogging
+        //If the motor has a position error greater than 15mm and we are running a file or a move.
+        //Only in Ready To Cut: the belts are under position control only then (update() runs the PID
+        //only in READY_TO_CUT). Outside it the error is meaningless, e.g. 65 mm after Release Tension,
+        //and a Z-only move (G0 Z0 to Z home) must be allowed like a Z jog.
         previousPositionError[i] = axis[i].getPositionError();
-        if ((abs(axis[i].getPositionError()) > 15) && (sys.state() == State::Cycle)) {
+        if ((abs(axis[i].getPositionError()) > 15) && calibration.currentState == READY_TO_CUT &&
+            (sys.state() == State::Cycle || (sys.state() == State::Idle && Job::active()))) {
             positionErrorCounter[i]++;
-            log_warn("Position error on " << axis_id_to_label(i).c_str() << " axis exceeded 15mm while running. Error is "
+            log_warn("Position error on " << arm_label(i).c_str() << " axis exceeded 15mm while running. Error is "
                                           << axis[i].getPositionError() << "mm" << " Counter: " << positionErrorCounter[i]);
             log_warn("Previous error was " << previousPositionError[i] << "mm");
 
