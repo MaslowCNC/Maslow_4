@@ -99,6 +99,12 @@ Format: **title** — what goes wrong, where, and how we found it.
 
 ## Tooling
 
+- [ ] **`web-assets/latest/` gets pre-releases too.** `release.yml` mirrors every tag into
+  `web-assets/latest/`, `-exp.N` ones included, so the browser installer
+  (`docs/firmware-installer/`, which reads `latest/`) and the update dialog's fallback
+  (`mirrorCandidates` in `checkupdatesdlg.js`) can hand an Experimental build to someone who
+  wants the stable one. Found while adding nightlies, 2026-12-01. `latest/` should only follow
+  bare `vX.Y.Z` tags.
 - [ ] **New `$Hostname` didn't apply after the FluidNC tab's Restart button** (2026-10-29,
   Maslow 4.1 renamed to `m4`); a power cycle applied it. The button sends `[ESP444]RESTART`
   (`restartdlg.js`), which raises `fullResetEvent` (`WebCommands.cpp`, `Protocol.cpp`) and
