@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PANELS, DEFAULT, KEY, VERSION, MIN, GAP, leaves, valid, normalize, remove, swap, move, zoneAt, neighbour, minSize, resize, at, load, save } from "./layout.js";
+import { PANELS, DEFAULT, KEY, VERSION, MIN, GAP, leaves, valid, normalize, remove, swap, move, zoneAt, neighbour, minSize, resize, at, load, save, withOptional } from "./layout.js";
 
 const sorted = (t) => [...leaves(t)].sort();
 const store = (init = {}) => {
@@ -136,4 +136,20 @@ test("save and load round-trip; saving the default forgets it; failures are quie
   save(s, DEFAULT);
   assert.equal(s.m[KEY], undefined);
   assert.doesNotThrow(() => save({ setItem() { throw new Error("full"); }, removeItem() { throw new Error("x"); } }, t));
+});
+
+test("the Macros panel is optional: shown between the jog pad and the files only while there are macros, and kept where it was moved", () => {
+  const shown = withOptional(DEFAULT, { macros: true });
+  assert.ok(valid(shown));
+  assert.deepEqual(at(shown, [1]).c, ["jog", "macros", "files"]);
+  assert.deepEqual(at(shown, [1]).s, [2.6, 0.5, 0.5]);   // the jog pad keeps its space
+  assert.equal(withOptional(DEFAULT, { macros: false }), DEFAULT);
+  assert.deepEqual(leaves(withOptional(shown, { macros: false })), leaves(DEFAULT));
+  // Moved beside the drawing and saved: it stays there, and a saved tree holding it loads
+  const moved = move(shown, "macros", "drawing", "left");
+  assert.equal(withOptional(moved, { macros: true }), moved);
+  const st = store();
+  save(st, moved);
+  assert.deepEqual(load(st), normalize(moved));
+  assert.equal(valid({ d: "row", s: [1, 1, 1, 1, 1, 1], c: [...PANELS, "macros", "macros"] }), false);
 });

@@ -15,8 +15,8 @@ export function MacroSection({ ctx, busy }) {
   return <><h4>Macros</h4>
     <div class="tlib">
       <div class="tlhead"><small>Buttons that send one or more lines (G-code or $ commands), in order, stopping at the first error.
-        Saved on the board, so every browser and phone sees the same set. They show on the jog pad once there is one, and are off
-        whenever jogging is. A macro that moves the machine or starts the spindle shows its lines and asks first.</small></div>
+        Saved on the board, so every browser and phone sees the same set. They show in their own panel (a tab on a phone) once there is one, and are
+        off whenever jogging is. A macro that moves the machine or starts the spindle shows its lines and asks first.</small></div>
       {lib.problem && <p class="note alert">{lib.problem}</p>}
       {lib.detail && <p class="note alert" role="status">{lib.detail}</p>}
       {lib.status === "reading" && !list.length && <p class="note">Reading…</p>}
@@ -67,9 +67,10 @@ function MacroForm({ macro, list, off, onSave, onCancel }) {
   </form>;
 }
 
-// The jog pad's Macros row, only once there's at least one macro. Off whenever jogging is (lock: jogLock), and while
-// one runs. A macro that moves the machine or starts the spindle shows its lines and asks first.
-export function MacroRow({ d, send, lock }) {
+// The Macros panel (desktop) or tab (phone), only once there's at least one macro. Off whenever jogging is (lock:
+// jogLock, said here since the jog pad's cover doesn't reach it), and while one runs. A macro that moves the machine or
+// starts the spindle shows its lines and asks first.
+export function MacroPanel({ d, send, lock }) {
   const lib = d.macros;
   const [ask, setAsk] = useState(null);
   if (!lib?.list?.length) return null;
@@ -77,7 +78,8 @@ export function MacroRow({ d, send, lock }) {
   const go = (m, lines) => { setAsk(null); send("runMacro", { id: m.id, lines }); };
   const flagged = ask ? new Map(moveLines(ask).map(x => [x.line, x.why])) : null;
   return <div class="macros">
-    <div class="mrow" role="group" aria-label="Macros"><span class="mhead">Macros</span>
+    {lock && <p class="note"><b>{lock[0]}.</b> {lock[1]}</p>}
+    <div class="mrow" role="group" aria-label="Macros">
       {lib.list.map(m => <button type="button" class="btn ghost" disabled={off} aria-pressed={ask?.id === m.id}
         title={run?.id === m.id ? `Running line ${run.line} of ${run.total}` : m.lines.join("\n")}
         onClick={() => (moveLines(m).length ? setAsk(m) : go(m))}>{m.label}{run?.id === m.id && ` · ${run.line}/${run.total}`}</button>)}

@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect } from "preact/hooks";
+import { useState, useRef, useEffect, useMemo } from "preact/hooks";
 import { SCREENS, STEP_HELP, isSetup, stepName } from "../flow/screens.js";
 import { ask, mainActions } from "../flow/asks.jsx";
 import { prose } from "../units.js";
-import { move, resize, zoneAt, neighbour, minSize, GAP, DEFAULT } from "./layout.js";
-import { Btn, BackArrow, mainButtons, AppHeader, ModePill, DetailCards, progress, Segs, StepArt, Frame, LogView, JogPad, DetailsBody, FilesBody, UploadBtn, VisReadouts, CommandBox, SaveLogBtn } from "./parts.jsx";
+import { move, resize, zoneAt, neighbour, minSize, withOptional, GAP, DEFAULT } from "./layout.js";
+import { MacroPanel } from "./macros.jsx";
+import { Btn, BackArrow, mainButtons, AppHeader, ModePill, DetailCards, progress, Segs, StepArt, Frame, LogView, JogPad, DetailsBody, FilesBody, UploadBtn, VisReadouts, CommandBox, SaveLogBtn, jogLock } from "./parts.jsx";
 
 export const StopBtn = ({ send, label = "Stop" }) => <button class="btn danger" type="button" onClick={() => send("stop")}>{label}</button>;
 
@@ -190,7 +191,10 @@ export function Desktop({ k, ctx, onSettings, overlay }) {
   const [showMotors, setShowMotors] = useState(false);
   const [showWorkspace, setShowWorkspace] = useState(true);
   const [arranging, setArranging] = useState(false);
-  const dock = useDock(ctx.layout, ctx.setLayout, arranging);
+  // The Macros panel shows only while there are macros (layout.js, withOptional)
+  const hasMacros = !!ctx.d.macros?.list?.length;
+  const layout = useMemo(() => withOptional(ctx.layout, { macros: hasMacros }), [ctx.layout, hasMacros]);
+  const dock = useDock(layout, ctx.setLayout, arranging);
   const P = (id, cls, children) =>
     <section class={`panel${cls ? ` ${cls}` : ""}${dock.drop?.id === id ? " moving" : ""}`} data-panel={id}>{children}{arranging && <Cover id={id} dock={dock} />}</section>;
   const panels = {
@@ -210,6 +214,7 @@ export function Desktop({ k, ctx, onSettings, overlay }) {
       </div></>),
     cards: P("cards", "cardpanel", <div class="viscards"><DetailCards k={k} d={ctx.d} a={ctx.a} /></div>),
     jog: P("jog", "", <><div class="ph">Jog / Home<small></small></div><div class="pb"><JogPad k={k} d={ctx.d} send={ctx.send} /></div></>),
+    macros: P("macros", "", <><div class="ph">Macros<small></small></div><div class="pb"><MacroPanel d={ctx.d} send={ctx.send} lock={jogLock(k, ctx.d)} /></div></>),
     files: P("files", "", <><div class="ph">File management<UploadBtn k={k} {...ctx} /></div><div class="pb"><FilesBody k={k} {...ctx} /></div></>)
   };
   const [mw, mh] = minSize(dock.tree);

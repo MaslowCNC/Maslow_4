@@ -9,7 +9,6 @@ import { activity } from "../flow/activity.js";
 import { stepArt, visSvg, frameMap, toolpathSvg, toolpathView, workspaceCaption, currentColour, MAX_CURRENT_MA } from "../art.js";
 import { makeFrame, accuracyMap, safeRect, checkJob, startRing, TOLERANCE, SLED_MASS } from "../accuracy.js";
 import logo from "../assets/maslow-logo.webp";
-import { MacroRow } from "./macros.jsx";
 import { UpdateNotice } from "./device.jsx";
 
 // The units the page shows (Settings › Display): "mm" or "in". App provides it; values in state stay mm (units.js).
@@ -309,7 +308,6 @@ export function JogPad({ k, d, send }) {
     {/* One click: home is where the machine is now. Typing a home, and Reset home, are in Settings › Home */}
     <div class="row"><NotYetBtn d={d} id="setHomeXY" label="Set home XY" send={send} />
       <NotYetBtn d={d} id="setZ" label="Set Z" send={send} /></div>
-    <MacroRow d={d} send={send} lock={lock} />
     {lock && <div class="locked"><div><b>{lock[0]}</b><span>{lock[1]}</span></div></div>}
   </div>;
 }
