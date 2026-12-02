@@ -10,11 +10,12 @@ import { TOLERANCE, SLED_MASS } from "./accuracy.js";
 import { Settings } from "./ui/modals.jsx";
 import { SimPanel } from "./ui/sim.jsx";
 import { savedStream } from "./ui/device.jsx";
-import { createRecorder } from "./device/jobrecord.js";
+import { createRecorder, outcomeOf } from "./device/jobrecord.js";
 import { openJobStore } from "./device/jobstore.js";
 import { exampleJobs } from "./device/jobrecord.sample.js";
 import { handleMessage } from "./device/jobreceiver.js";
 import { addRecent, readRecent } from "./device/tools.js";
+import { addFile, markDone, keepOnCard, summary, readQueue } from "./flow/jobqueue.js";
 import { UnitsCtx } from "./ui/parts.jsx";
 
 // The device behind the UI: the real machine (machine.js) or the simulator, both with the same interface
@@ -104,6 +105,23 @@ function useRecentStickouts() {
   return [list, add];
 }
 
+// The job queue from Abundance (flow/jobqueue.js), remembered in this browser like the file chosen from it: each
+// browser follows its own queue. The ref holds the latest, for the message handler and timers registered once.
+const QUEUE_KEY = "maslow.jobQueue";
+function useJobQueue() {
+  const [q, setQ] = useState(() => { try { return readQueue(localStorage.getItem(QUEUE_KEY)); } catch { return null; } });
+  const ref = useRef(q);
+  const set = (next) => {
+    if (next === ref.current) return;
+    ref.current = next;
+    setQ(next);
+    try { next ? localStorage.setItem(QUEUE_KEY, JSON.stringify(next)) : localStorage.removeItem(QUEUE_KEY); } catch { /* not remembered */ }
+  };
+  return [q, set, ref];
+}
+// How long after a job ends a report can still say it was stopped or failed, before it counts as finished
+const JOB_SETTLE_MS = 3000;
+
 export function App() {
   const d = useDevice();
   const [a, setAnswers] = useState(freshAnswers);
@@ -119,6 +137,7 @@ export function App() {
   const narrow = useNarrow();
   const [layout, setLayout] = useLayout();
   const [notice, setNotice] = useState(null);         // { text, bad }: a file received from Abundance, in the header
+  const [queue, setQueue, queueRef] = useJobQueue();
 
   const setA = (patch) => setAnswers(prev => ({ ...prev, ...patch }));
   const mark = (step) => setAnswers(prev => prev.ran.includes(step) ? prev : { ...prev, ran: [...prev.ran, step] });
@@ -146,7 +165,7 @@ export function App() {
   const k = derive(d, ans);
   const openSettings = (section) => setModal({ name: "settings", section });
   const ctx = { d, a: ans, notice, setNotice, setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
-    toolId, setToolId, recentStickouts, addStickout, layout, setLayout, resetLayout: () => setLayout(DEFAULT_LAYOUT) };
+    toolId, setToolId, recentStickouts, addStickout, queue, setQueue, layout, setLayout, resetLayout: () => setLayout(DEFAULT_LAYOUT) };
 
   useEffect(() => { send("connect"); }, []);
   // Once the board's firmware version is known, check GitHub once per page load for a newer release in the chosen
@@ -174,11 +193,47 @@ export function App() {
         }
       },
       notify: (name, why) => setNotice({ text: `Could not receive ${name}: ${why.detail}`, bad: true }),
-      received: ({ name }) => { mark(7); setA({ file: name }); setNotice({ text: `Received ${name} from Abundance` }); }
+      // A file whose id is the previous one's batch id and -n joins its queue (flow/jobqueue.js): the first file of
+      // the batch stays chosen. Anything else is chosen, as before, and may start a new queue.
+      received: ({ name }) => {
+        const { queue: q, joined } = addFile(queueRef.current, event.data.id, name);
+        setQueue(q);
+        if (joined) return setNotice({ text: `Received ${q.files.length} files from Abundance: ${summary(q).project}` });
+        mark(7); setA({ file: name }); setNotice({ text: `Received ${name} from Abundance` });
+      }
     });
     addEventListener("message", onMessage);
     return () => removeEventListener("message", onMessage);
   }, []);
+  // A job from the queue that finished (not stopped, faulted or cut off) is done, and the next file is chosen and
+  // offered. Never run: the user presses Run. The end counts once JOB_SETTLE_MS pass with no report saying otherwise.
+  const ending = useRef(null);   // { file, ok, timer } while a job's end settles
+  const jobFile = useRef(null);
+  useEffect(() => {
+    if (d.job) { jobFile.current = d.job.file; if (ending.current) { clearTimeout(ending.current.timer); ending.current = null; } return; }
+    if (jobFile.current) {
+      const end = { file: jobFile.current, ok: true };
+      jobFile.current = null;
+      ending.current = end;
+      end.timer = setTimeout(() => {
+        if (ending.current !== end) return;
+        ending.current = null;
+        if (!end.ok) return;
+        const q = markDone(queueRef.current, end.file);
+        if (q === queueRef.current) return;
+        setQueue(q);
+        const s = summary(q);
+        if (!s) return;
+        if (!s.next) return setNotice({ text: `All ${s.total} sheets of ${s.project} are done` });
+        setA({ file: s.next });
+        setNotice({ text: `Next: sheet ${s.place} of ${s.total} (${s.next}). Press Run when it's ready` });
+      }, JOB_SETTLE_MS);
+    }
+    const e = ending.current;
+    if (e && (!d.connected || d.spindle === "recovering" || outcomeOf(d).kind !== "finished")) e.ok = false;
+  }, [d]);
+  // A file deleted from the SD card leaves the queue (once the card has been listed)
+  useEffect(() => { if (d.sd && queueRef.current) setQueue(keepOnCard(queueRef.current, d.files.map(f => f.name))); }, [d.files, d.sd]);
   // The device reads the chosen file (for the preview and Trace boundary) whenever the choice changes
   useEffect(() => { send("chooseFile", { file: a.file }); }, [a.file]);
   // A (re)connection means the device may have changed: setup starts again from what the machine reports

@@ -3,6 +3,7 @@ import { jobFit } from "./fit.js";
 import { SEAT_TO_WORK, helperZ } from "./screens.js";
 import { editText, editedMm, fmtU, fmtProse, numMode, unitName } from "../units.js";
 import { matchSuggestion, stickoutSuggestions } from "../device/tools.js";
+import { QueueLine } from "../ui/queue.jsx";
 
 // What each screen asks for in the top bar, and what its buttons do. The rule from REWRITE.md: whatever the
 // top bar asks for can be completed in the top bar (small inputs here, bigger tasks in a pop-up opened from here).
@@ -193,7 +194,9 @@ function askFor(k, ctx) {
       const fit = fitFor(d, a, u);
       // Back to setup: the last setup step (the job file) asks again, and its Back goes further
       const toSetup = { ...back({ file: null }), label: "Back to setup" };
-      return fit && (fit.level === "outside" || fit.level === "pastFrame") ? { text: fit.text, alert: true, buttons: [toSetup] } : { text: "", buttons: [toSetup] };
+      // A job queue from Abundance: which sheet this is, done and left (ui/queue.jsx)
+      const input = <QueueLine ctx={ctx} />;
+      return fit && (fit.level === "outside" || fit.level === "pastFrame") ? { text: fit.text, alert: true, input, buttons: [toSetup] } : { text: "", input, buttons: [toSetup] };
     }
     // Continue from the stopped line, or one the user types; Discard forgets the stopped job ($SD/Discard)
     case "stopped": {
