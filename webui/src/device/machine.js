@@ -16,6 +16,7 @@ import { MACHINE_SETTINGS, settingError } from "./settings.js";
 import { parseSettingsList, valueError, espSetCommand, withValues } from "./settingslist.js";
 import { FLASH_IDLE, flashActions, filesQuery, fileUrl, parentPath, parseFileList, statusFailed } from "./flashfiles.js";
 import { TOOLS_IDLE, toolActions } from "./tools.js";
+import { MACROS_IDLE, macroActions } from "./macros.js";
 import { UPDATE_IDLE, updateActions, parseFwVersion, RELEASES_URL } from "./update.js";
 import { NET_IDLE, parseNetSettings, parseNetStatus, parseApList, onFallbackHotspot, setCommand, netChanges } from "./network.js";
 
@@ -125,7 +126,8 @@ export function createMachine({ host = location.host } = {}) {
     upload: null,            // this page's upload in progress: { file, loaded, total } bytes
     net: NET_IDLE,           // the network settings (device/network.js), read when Settings › Network or Device opens
     flash: FLASH_IDLE,       // the board's own files (device/flashfiles.js), read when Settings › Advanced › Files opens
-    tools: TOOLS_IDLE        // the tool library, /tools.json on the flash (device/tools.js), read on each connect
+    tools: TOOLS_IDLE,       // the tool library, /tools.json on the flash (device/tools.js), read on each connect
+    macros: MACROS_IDLE      // the macros, /macros.json on the flash (device/macros.js), read on each connect
   };
 
   // Files read from the SD card through the G-code reader (gcode/reader.js), each fetched once: url → Promise of
@@ -503,6 +505,20 @@ export function createMachine({ host = location.host } = {}) {
     failed: (a) => (statusFailed(a?.status) ? a.status : null),
     io: flashIo
   });
+  // The macros are a flash file too. Running one sends its lines through the command box's path (command), one at a
+  // time; the jog pad also keeps them off whenever jogging is off.
+  const macros = macroActions({
+    get: () => s.macros,
+    set: (patch) => set({ macros: { ...s.macros, ...patch } }),
+    log: (line) => { log(line); emit(); },
+    lock: () => (!s.connected ? "Waiting for the device to answer." : s.readOnly ? "Another tab is driving the machine; this one can only look."
+      : s.job ? "Not while a job runs." : null),
+    runLock: () => (!s.connected ? "Waiting for the device to answer." : s.readOnly ? "Another tab is driving the machine; this one can only look."
+      : s.job ? "Not while a job runs." : s.motion || s.fluid === "Run" || s.fluid === "Jog" ? "Not while the machine moves." : null),
+    failed: (a) => (statusFailed(a?.status) ? a.status : null),
+    sendLine: (line) => command(line),
+    io: flashIo
+  });
 
   // Firmware update, check for updates and system status (device/update.js). GitHub and its mirror are reached from
   // this browser; the board only gets the files. A fetch that can't connect at all is "offline": the computer may be
@@ -679,9 +695,10 @@ export function createMachine({ host = location.host } = {}) {
   // one at a time. The machine's output lines show in the log as they arrive (onData), then ok or error:N.
   // [ESP…] commands go over HTTP, as everywhere else; ?, ! and ~ are realtime bytes that get no ok.
   const REALTIME = { "?": 0x3f, "!": 0x21, "~": 0x7e };
+  // Resolves null on ok, or why the line failed (a macro stops there).
   async function command(line) {
     const text = String(line || "").trim();
-    if (!text) return;
+    if (!text) return null;
     log(`> ${text}`);
     emit();
     if (/^\[ESP\d+\]/i.test(text)) {
@@ -690,20 +707,26 @@ export function createMachine({ host = location.host } = {}) {
         const body = (await r.text()).trim();
         for (const l of body.split(/\r?\n/).filter(Boolean)) log(l);
         if (!r.ok) log(`HTTP ${r.status}`);
+        emit();
+        return r.ok ? null : `HTTP ${r.status}`;
       } catch (e) {
         log(`Couldn't send ${text}: ${e.message}`);
+        emit();
+        return e.message;
       }
-      emit();
-      return;
     }
     const ws = globalThis.wsCommands;
-    const sent = REALTIME[text] != null ? ws.sendRealtime(REALTIME[text]) !== false
-      : ws.send(text, {
-        quiet: true,   // its error is logged here, once
-        onOk: () => { log("ok"); emit(); },
-        onError: (why) => { log(/^\d+$/.test(why) ? `error:${why}` : `No answer to ${text} (${why})`); emit(); }
-      });
-    if (!sent) { log(`Not sent: ${text} (not connected)`); emit(); }
+    return new Promise((done) => {
+      const fail = (why) => { log(why); emit(); done(why); };
+      const sent = REALTIME[text] != null ? ws.sendRealtime(REALTIME[text]) !== false
+        : ws.send(text, {
+          quiet: true,   // its error is logged here, once
+          onOk: () => { log("ok"); emit(); done(null); },
+          onError: (why) => fail(/^\d+$/.test(why) ? `error:${why}` : `No answer to ${text} (${why})`)
+        });
+      if (!sent) fail(`Not sent: ${text} (not connected)`);
+      else if (REALTIME[text] != null) done(null);
+    });
   }
 
   // Split what the socket sends into lines and hand each to Tristan's files, as socket.js does
@@ -768,6 +791,7 @@ export function createMachine({ host = location.host } = {}) {
       checkHotspot();
       listFiles();
       tools.readTools();
+      macros.readMacros();
     };
     ws.onmessage = (e) => onData(e.data);
     ws.onclose = (e) => {
@@ -900,6 +924,7 @@ export function createMachine({ host = location.host } = {}) {
     // The board's files are HTTP too; changes are refused in flashActions while a job runs or nothing answers
     if (flash[action]) return flash[action](payload);
     if (tools[action]) return tools[action](payload);
+    if (macros[action]) return macros[action](payload);
     if (!m) return;
     if (action === "command") { command(payload.line); return; }
     if (action === "run") { run("run", () => m.runFile(`/${payload.file}`)); return; }
@@ -941,6 +966,7 @@ export function createMachine({ host = location.host } = {}) {
       return;
     }
     if (action === "stop") {
+      macros.abortMacro();
       s = { ...s, op: null };
       m.stop().catch(err => { log(`Stop: ${err.detail || err.reason}`); emit(); });
       return;

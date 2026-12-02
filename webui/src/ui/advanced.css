@@ -101,3 +101,16 @@
 .tfield input.mono { font-family: var(--font-mono); }
 .tfield input[aria-invalid="true"] { border-color: var(--danger); }
 .tfield .bad { color: var(--danger); font-size: 12px; }
+
+/* Macros: Settings › Macros (the tool library's rows) and the jog pad's row */
+.mlines { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tacts .btn[aria-label^="Move"] { min-width: 44px; padding-inline: 0; }
+.tfield textarea { box-sizing: border-box; width: 100%; resize: vertical; background: var(--input); border: 1px solid var(--sep);
+  border-radius: 6px; color: var(--text); padding: 8px; font: 13px/1.4 var(--font-mono); }
+.tfield textarea[aria-invalid="true"] { border-color: var(--danger); }
+.macros { display: grid; gap: 8px; }
+.mrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mhead { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.mrow .btn { min-height: 40px; }
+.mlist { margin: 0; padding-left: 2.2em; font-size: 12px; max-height: 10em; overflow: auto; }
+.mlist .mmove { color: var(--warn); font-weight: 600; }

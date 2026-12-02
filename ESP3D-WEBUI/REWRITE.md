@@ -33,7 +33,7 @@ up in a new session, read "Where we are", "How to work on it" and "What we still
   - Settings: State, Device, Network, Frame and belts (extend distance, spoil board,
     stock thickness, work area and offset, Park, scale, belt retraction limit, retraction force,
     Workspace tolerance, sled weight), Home (typed home, Reset home), Tool and Z (Spindle on / off,
-    Mini only), Display, Advanced (command box, belt motor test).
+    Mini only), Macros (2026-12-02), Display, Advanced (command box, belt motor test).
 - **The new UI is the page the board serves on `firmwareRewrite` (2026-11-27).** `npm run build:board` in
   `webui/` gzips it into `index.html.gz` (about 104 KB, checked against the 145 KB budget); `release.yml`,
   `compile-on-review.yml` and `flash-maslow.sh --fs` build it instead of the old UI, and the old UI no longer
@@ -527,7 +527,7 @@ currents; Extend distance, spoil board and stock thickness, Reboot.
 | Feed override, motors off, probe | Main › GRBL and Controls panels | **Dropped** (decided 2026-11-27). Probe may come back with the 4.1's Z flow |
 | Camera (IP webcam tab) | `camera.js` | **Dropped for now** (decided 2026-11-27); might come back as a Settings field plus a panel |
 | Languages | `translate.js`, `js/language/` | **To try** (decided 2026-11-27): translations for the new UI; size and how strings are looked up still to work out |
-| Macros | `macrodlg.js` | **New version, to build** (decided 2026-11-27): named buttons (a label plus one or more command lines) edited in Settings, saved on the board's flash as `macros.json` (the file manager's path), so every connection sees the same set. Shown as a Macros row on the jog pad only once the user has set at least one. Off during a job; a macro that moves the machine asks to confirm |
+| Macros | `macrodlg.js` | **New version, to build** (decided 2026-11-27): named buttons (a label plus one or more command lines) edited in Settings, saved on the board's flash as `macros.json` (the file manager's path), so every connection sees the same set. Shown as a Macros row on the jog pad only once the user has set at least one. Off during a job; a macro that moves the machine asks to confirm. **Done 2026-12-02** (simulator only): `device/macros.js` (+ tests), edited in Settings › Macros (add, edit, move up / down, delete), a Macros row under Set home XY / Set Z on the jog pad (desktop and phone). Decided while building it: the row is off whenever jogging is (the same lock and overlay), and while a macro runs; lines go one at a time through the command box's path in `machine.js` and the macro stops at the first error, or on Stop; a line asks to confirm when it moves the machine (G0–G3, G28 / G30, G38, canned cycles, a bare axis word, `$H…`, `$J=`, `$SD/Run`, `$RM`, the belt and calibration commands) or starts the spindle (M3 / M4), and the confirm lists every line with those marked; realtime keys (`?`, `!`, `~`) and `[ESP…]` lines can't go in a macro; up to 30 macros of 20 lines. Not tried on the board: a missing `/macros.json` should read as a 404 like `tools.json` |
 | Login | `logindlg.js` | **Dropped** (decided 2026-11-27): the firmware is built without `ENABLE_AUTHENTICATION` |
 | UI lock | `controls.js` (`lock_UI`) | **Dropped** (decided 2026-11-27): jogging already locks by state. New idea instead: a sleep mode, so an idle page left open goes dormant (no accidental taps, less traffic) until woken |
 | Preferences | `preferencesdlg.js`, `preferences.json` | **Dropped** (decided 2026-11-27): Settings › Display covers what's left |
