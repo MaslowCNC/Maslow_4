@@ -1,0 +1,15 @@
+/* The drawing's 3D tab (view3d.jsx) */
+.v3d-wrap, .v3d { position: absolute; inset: 0; }
+.v3d canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+.v3d canvas:active { cursor: grabbing; }
+.v3d canvas:focus-visible { box-shadow: inset 0 0 0 2px var(--lilac); }
+.v3d-lost { position: absolute; inset: 0; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+.v3d-bar { position: absolute; right: 10px; bottom: 10px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: calc(100% - 20px); pointer-events: none; }
+.v3d-bar > * { pointer-events: auto; }
+.v3d-bar .tgl { background: color-mix(in srgb, var(--panel) 85%, transparent); }
+.v3d-views { display: flex; gap: 4px; }
+.v3d-depth { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--font-mono); color: var(--muted); }
+.v3d-depth i { width: 48px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--lilac), var(--temp)); }
+/* The desktop's log overlay sits on the left: keep the bar clear of it */
+.visbody .v3d-bar { left: calc(min(38%, 300px) + 20px); }
+.pt-draw .v3d-bar .tgl { min-height: 36px; }

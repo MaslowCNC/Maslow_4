@@ -6,6 +6,7 @@ import { move, resize, zoneAt, neighbour, minSize, withOptional, GAP, DEFAULT } 
 import { MacroPanel } from "./macros.jsx";
 import { Btn, BackArrow, mainButtons, AppHeader, ModePill, DetailCards, progress, Segs, StepArt, Frame, LogView, JogPad, DetailsBody, FilesBody, UploadBtn, VisReadouts, CommandBox, SaveLogBtn, jogLock } from "./parts.jsx";
 import { GcodeView, LogSwitch, useLogTab } from "./gcodeview.jsx";
+import { Toolpath3D } from "./view3d.jsx";
 
 export const StopBtn = ({ send, label = "Stop" }) => <button class="btn danger" type="button" onClick={() => send("stop")}>{label}</button>;
 
@@ -202,14 +203,15 @@ export function Desktop({ k, ctx, onSettings, overlay }) {
   const panels = {
     // The drawing (Frame or Toolpath, with the log, the workspace and the belt and motor readouts when toggled)
     drawing: P("drawing", "vis merged", <><div class="tabs" role="tablist" aria-label="Drawing">
-        {[["frame", "Frame"], ["toolpath", "Toolpath"]].map(([id, label]) =>
+        {[["frame", "Frame"], ["toolpath", "Toolpath"], ["3d", "3D"]].map(([id, label]) =>
           <button type="button" role="tab" class={`vtab${view === id ? " on" : ""}`} aria-selected={view === id} onClick={() => setView(id)}>{label}</button>)}
-        <button type="button" role="tab" class="vtab" aria-selected={false} disabled title="Not built yet">3D</button><span class="tabs-gap" />
+        <span class="tabs-gap" />
         <Toggle on={showBelts} set={setShowBelts}>Belts</Toggle><Toggle on={showMotors} set={setShowMotors}>Motors</Toggle>
         <Toggle on={showWorkspace} set={setShowWorkspace}>Workspace</Toggle></div>
       <div class="visbody">
-        <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />
-        {view === "toolpath" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
+        {view === "3d" ? <Toolpath3D d={ctx.d} />
+          : <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />}
+        {view !== "frame" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
         <span class="viscap">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>
         <div class="inset" style={logOpen ? "" : "bottom:auto"}><div class="ph"><span class="logtitle"><LogSwitch tab={logTab} setTab={setLogTab} />{logTab === "log" && <SaveLogBtn d={ctx.d} />}</span><button type="button" class="linkbtn" onClick={() => setLogOpen(!logOpen)}>{logOpen ? "collapse ▾" : "expand ▸"}</button></div>
           {logOpen && <div class="pb logbody">{logTab === "gcode" ? <GcodeView d={ctx.d} /> : <><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</>}</div>}</div>
