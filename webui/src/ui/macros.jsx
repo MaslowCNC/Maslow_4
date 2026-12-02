@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { macroErrors, moveLines, splitLines, MAX_LABEL, MAX_LINES } from "../device/macros.js";
 
 // Settings › Macros: named buttons (device/macros.js), on the board as /macros.json so every connection sees the same
@@ -69,25 +69,33 @@ function MacroForm({ macro, list, off, onSave, onCancel }) {
 
 // The Macros panel (desktop) or tab (phone), only once there's at least one macro. Off whenever jogging is (lock:
 // jogLock, said here since the jog pad's cover doesn't reach it), and while one runs. A macro that moves the machine or
-// starts the spindle shows its lines and asks first.
+// starts the spindle asks first: its button turns into Run / Cancel in the same place (its lines in the tooltip).
 export function MacroPanel({ d, send, lock }) {
   const lib = d.macros;
   const [ask, setAsk] = useState(null);
   if (!lib?.list?.length) return null;
   const run = lib.running, off = !!lock || !!run;
-  const go = (m, lines) => { setAsk(null); send("runMacro", { id: m.id, lines }); };
-  const flagged = ask ? new Map(moveLines(ask).map(x => [x.line, x.why])) : null;
+  const go = (m) => { setAsk(null); send("runMacro", { id: m.id, lines: m.lines }); };
   return <div class="macros">
     {lock && <p class="note"><b>{lock[0]}.</b> {lock[1]}</p>}
     <div class="mrow" role="group" aria-label="Macros">
-      {lib.list.map(m => <button type="button" class="btn ghost" disabled={off} aria-pressed={ask?.id === m.id}
-        title={run?.id === m.id ? `Running line ${run.line} of ${run.total}` : m.lines.join("\n")}
-        onClick={() => (moveLines(m).length ? setAsk(m) : go(m))}>{m.label}{run?.id === m.id && ` · ${run.line}/${run.total}`}</button>)}
+      {lib.list.map(m => {
+        if (ask?.id === m.id && !off) return <MacroAsk m={m} onRun={() => go(m)} onCancel={() => setAsk(null)} />;
+        return <button type="button" class="btn ghost" disabled={off}
+          title={run?.id === m.id ? `Running line ${run.line} of ${run.total}` : m.lines.join("\n")}
+          onClick={() => (moveLines(m).length ? setAsk(m) : go(m))}>{m.label}{run?.id === m.id && ` · ${run.line}/${run.total}`}</button>;
+      })}
     </div>
-    {ask && <div class="fpanel warn" role="alertdialog" aria-label={`Run ${ask.label}?`}>
-      <p><b>Run {ask.label}?</b> It {[...new Set(flagged.values())].join(" and ")}. Its lines, sent in order:</p>
-      <ol class="mono mlist">{ask.lines.map(l => <li class={flagged.has(l) ? "mmove" : ""}>{l}</li>)}</ol>
-      <span class="frename"><button class="btn" type="button" disabled={off} onClick={() => go(ask, ask.lines)}>Run</button>
-        <button class="btn ghost" type="button" onClick={() => setAsk(null)}>Cancel</button></span></div>}
   </div>;
+}
+
+// A moving macro's button, asking: Run (focused) and Cancel in the button's place; Escape cancels
+function MacroAsk({ m, onRun, onCancel }) {
+  const runRef = useRef(null);
+  useEffect(() => { runRef.current?.focus(); }, []);
+  const why = [...new Set(moveLines(m).map(x => x.why))].join(" and ");
+  return <span class="mask" role="group" aria-label={`Run ${m.label}? It ${why}.`} title={`${m.label} ${why}:\n${m.lines.join("\n")}`}
+    onKeyDown={e => e.key === "Escape" && onCancel()}>
+    <button type="button" class="btn warnbtn" ref={runRef} onClick={onRun}>Run {m.label}</button>
+    <button type="button" class="btn ghost" onClick={onCancel}>Cancel</button></span>;
 }

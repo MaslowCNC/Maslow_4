@@ -113,5 +113,6 @@
 .mrow .btn { flex: 1 1 auto; }
 .macros .note { margin: 0; }
 .mrow .btn { min-height: 44px; }
-.mlist { margin: 0; padding-left: 2.2em; font-size: 12px; max-height: 10em; overflow: auto; }
-.mlist .mmove { color: var(--warn); font-weight: 600; }
+.mask { flex: 1 1 auto; display: flex; gap: 4px; }
+.mask .btn { flex: 1 1 auto; min-height: 44px; }
+.mask .warnbtn { background: var(--warn); border-color: var(--warn); color: #fff; }
