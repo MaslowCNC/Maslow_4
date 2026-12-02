@@ -411,7 +411,9 @@ html, body { margin: 0; }
 .appshell { min-height: 100vh; background: var(--page); color: var(--text); }
 .screen.app { height: 100vh; height: 100dvh; box-sizing: border-box; border-radius: 0; box-shadow: none; padding: 10px; grid-template-rows: auto minmax(0, 1fr); }
 /* Pop-ups cover the panels, under the top card */
-.screen.app > .modal-bg { grid-row: 2; }
+.screen.app > .modal-bg { grid-row: 2; container-type: size; }
+/* Sit a little above centre: up to 10% of the screen higher, never past the top of the space it has */
+.screen.app > .modal-bg > .modal:not(.compact) { translate: 0 calc(-1 * min(10vh, max(0px, (100cqh - min(600px, 100cqh)) / 2))); }
 /* The top card: the app header, a thin line, then the setup guide or the mode bar. The card carries the mode's
    colour on its top edge; the bar inside it is no longer a card of its own. */
 .topbox { background: var(--panel); border: 1px solid var(--panel-border); border-top: 4px solid var(--tone); border-radius: var(--r);
