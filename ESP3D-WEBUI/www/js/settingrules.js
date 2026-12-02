@@ -35,7 +35,34 @@ const settingRules = (() => {
 		return null;
 	};
 
-	return { label, refusal };
+	// Within a group, these come first, in this order; the rest keep the firmware's order.
+	const FIRST_IN_GROUP = ["SSID", "Password"];
+
+	/**
+	 * Order in which to show settings, as indices into `names` (firmware setting names, in the
+	 * firmware's order). The firmware lists its settings in reverse registration order, which
+	 * scatters a group like Sta/: settings that share a prefix ("Sta/", "AP/") are shown together
+	 * where the group first appears, with the name and password first. Config-tree paths
+	 * ("/kinematics/...") already come grouped and keep their order.
+	 */
+	const displayOrder = (names) => {
+		const groups = new Map();
+		names.forEach((name, index) => {
+			const slash = name.indexOf("/");
+			const key = slash > 0 ? name.slice(0, slash) : `#${index}`;
+			if (!groups.has(key)) {
+				groups.set(key, []);
+			}
+			groups.get(key).push(index);
+		});
+		const rank = (index) => {
+			const at = FIRST_IN_GROUP.indexOf(names[index].slice(names[index].indexOf("/") + 1));
+			return at < 0 ? FIRST_IN_GROUP.length : at;
+		};
+		return [...groups.values()].flatMap((members) => members.sort((a, b) => rank(a) - rank(b) || a - b));
+	};
+
+	return { label, refusal, displayOrder };
 })();
 
 globalThis.settingRules = settingRules;
