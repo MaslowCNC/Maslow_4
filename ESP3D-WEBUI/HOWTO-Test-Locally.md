@@ -29,7 +29,7 @@ WebUI is compiled with the "gulp" packager program that runs on top of nodejs.
 
 ### Basic Compilation
 ```bash
-# Build English version (recommended for ESP32 - ~124KB)
+# Build English version (recommended for ESP32 - ~153 KiB)
 gulp package --lang en
 
 # Build all languages (may be too large for ESP32 - use with caution)
@@ -38,26 +38,26 @@ gulp package
 
 ### Language-Specific Builds
 ```bash
-# Available languages and approximate sizes:
-gulp package --lang en      # English (~122KB)
-gulp package --lang fr      # French (~122KB)
-gulp package --lang es      # Spanish (~125KB)  
-gulp package --lang de      # German (~122KB)
-gulp package --lang it      # Italian (~122KB)
-gulp package --lang ja      # Japanese (~122KB)
-gulp package --lang pl      # Polish (~122KB)
-gulp package --lang ptbr    # Portuguese Brazil (~122KB)
-gulp package --lang ru      # Russian (~122KB)
-gulp package --lang tr      # Turkish (~122KB)
-gulp package --lang uk      # Ukrainian (~122KB)
-gulp package --lang zh_CN   # Chinese Simplified (~122KB)
-gulp package --lang hu      # Hungarian (~122KB)
+# Available single-language builds (each is checked against the 160 KiB budget):
+gulp package --lang en
+gulp package --lang fr
+gulp package --lang es
+gulp package --lang de
+gulp package --lang it
+gulp package --lang ja
+gulp package --lang pl
+gulp package --lang ptbr
+gulp package --lang ru
+gulp package --lang tr
+gulp package --lang uk
+gulp package --lang zh_CN
+gulp package --lang hu
 ```
 
 ### Build Output
 After compilation, you'll find:
-- **`dist/index.html.gz`**: Compressed version for ESP32 (~122-125KB)
-- **`dist/index.html`**: Uncompressed version for development (~535KB)
+- **`dist/index.html.gz`**: Compressed version for ESP32 (~153 KiB for English; 160 KiB maximum)
+- **`dist/index.html`**: Uncompressed version for development (~650 KiB)
 
 ### NPM Convenience Scripts
 ```bash
@@ -71,7 +71,7 @@ npm run serve        # Start test server only (must build first)
 ```
 [XX:XX:XX] Starting 'package'...
 Enable Language: en
-[XX:XX:XX] Size index.html.gz : 124.95 kB
+[XX:XX:XX] Size index.html.gz : 156.77 kB
 [XX:XX:XX] Finished 'package' after 2.2 s
 ```
 
@@ -109,11 +109,8 @@ gulp package --lang en
 **Important**: Always test on actual hardware. Local testing can miss critical issues that only appear on the ESP32 environment.
 
 ### File Size Monitoring
-ESP32 has limited storage, so monitor file sizes:
-- **Target size**: <130KB compressed
-- **English build**: ~122KB (safe)
-- **Spanish build**: ~125KB (safe)
-- **Multi-language**: Often >150KB (too large for ESP32)
+The smallest supported filesystem partition is 192 KiB. Single-language builds are checked
+against a 160 KiB compressed-file budget; builds over this limit fail.
 
 ## Automated Builds
 
@@ -166,14 +163,14 @@ brew install node           # macOS
 # Check output files exist and have reasonable sizes
 ls -la dist/
 file dist/index.html.gz    # Should show: gzip compressed
-du -h dist/index.html.gz   # Should be ~122-125KB
+du -h dist/index.html.gz   # English build is about 153 KiB
 ```
 
 ## Contributing
 
 ### Before Submitting PRs
 1. **Test on hardware**: Upload `dist/index.html.gz` to ESP32 and verify UI works
-2. **Check file size**: Ensure build is <130KB
+2. **Check file size**: Ensure compressed build is at most 160 KiB
 3. **Test multiple languages** if you modified text
 4. **Use automated builds** for final verification with @MaslowBot reviewer
 
@@ -182,4 +179,3 @@ du -h dist/index.html.gz   # Should be ~122-125KB
 - ES6/ES8 syntax is acceptable (ignore JSHint warnings)
 - Minimize file size impact
 - **Always test changes on real ESP32 hardware**
-

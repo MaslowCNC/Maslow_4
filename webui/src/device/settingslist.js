@@ -23,7 +23,7 @@ const FRIENDLY = Object.fromEntries([
 const RANGES = {
   ...Object.fromEntries(Object.values(MACHINE_SETTINGS).map((s) => [s.path, [s.min, s.max]])),
   Maslow_spoilboardThickness: [0, 50], Maslow_workThickness: [0, 50], Maslow_Extend_Dist: [0, 4250],
-  Maslow_Acceptable_Calibration_Threshold: [0, 1], Maslow_calibration_grid_width_mm_X: [0, 3000],
+  Maslow_calibration_grid_width_mm_X: [0, 3000],
   Maslow_calibration_grid_height_mm_Y: [0, 3000], arc_tolerance_mm: [0.001, 1], junction_deviation_mm: [0.01, 1]
 };
 // Flash settings the board only uses after a restart: its network and servers (WifiConfig.cpp, NetSettings.cpp)

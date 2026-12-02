@@ -472,8 +472,9 @@ The calibration state machine (`MaslowEnums.h`):
 | 1 | RETRACTING | 6 | CALIBRATION_IN_PROGRESS |
 | 2 | RETRACTED | 7 | READY_TO_CUT |
 | 3 | EXTENDING | 8 | RELEASE_TENSION |
-| 4 | EXTENDEDOUT | 9 | CALIBRATION_COMPUTING (never reached) |
-| | | 10 | TENSIONED |
+| 4 | EXTENDEDOUT | 10 | TENSIONED |
+
+9 was `CALIBRATION_COMPUTING` (the hand-off to the browser-side anchor solve). It was removed and the number is not reused.
 
 `TENSIONED` (Maslow): Apply Tension pulled the belts tight and measured them, but the lengths
 don't fit the saved anchors (they can't be solved, or the center deviates more than 25 mm). The

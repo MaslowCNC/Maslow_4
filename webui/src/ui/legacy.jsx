@@ -192,7 +192,7 @@ export const legacyAnswers = (a, d) => ({ ...a, retractChecked: true, zDone: !Z_
 const BLUE = "#cfe2ff", GREEN = "#d1e7dd", YELLOW = "#fff3cd", RED = "#f8d7da", GREY = "#e9ecef";
 const OLD_STATE = { 0: ["Unknown", RED], 1: ["Retracting", BLUE], 2: ["Retracted", GREEN], 3: ["Extending", BLUE], 4: ["Extended", YELLOW],
   5: ["Taking Slack", BLUE], 6: ["Finding Anchors", BLUE], 7: ["Ready to Cut", GREEN], 8: ["Releasing Tension", BLUE],
-  9: ["Find Anchors Computing", BLUE], 10: ["Tensioned", YELLOW] };
+  10: ["Tensioned", YELLOW] };
 // The old tile's wording for the same actions
 const OLD_LABEL = { "Retract belts": "Retract", "Extend belts": "Extend", "Extend again": "Extend", "Done extending": "Done Extending",
   "Apply tension": "Apply Tension", "Continue applying tension": "Apply Tension", "Find anchors": "Find Anchors",

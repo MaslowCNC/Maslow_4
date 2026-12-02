@@ -73,7 +73,6 @@ Format: **title** — what goes wrong, where, and how we found it.
   Find Anchors and Release Tension are each refused from their own state, so only a retract
   gets out of it. Apply Tension (5) is handled (`Calibration::stopTakingSlack`). Seen by reading
   the code (2026-11-04), not tested.
-- [ ] **CALIBRATION_COMPUTING (9) is unreachable.** Nothing requests it.
 - [ ] **`$CALRESET` from READY_TO_CUT is silently rejected.**
 - [ ] **NVS state isn't tied to the config file.** Belt positions, Z and G54 are shared
   across `.yaml` setups, so switching setups keeps the old belts/Z.

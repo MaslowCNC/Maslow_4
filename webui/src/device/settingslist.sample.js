@@ -79,7 +79,6 @@ const SAMPLE = [
   ["Maslow_calibration_grid_height_mm_Y", "tree", "R", 1000],
   ["Maslow_calibration_grid_size", "tree", "I", "9", { M: 3, S: 9 }],
   ["Maslow_Retract_Current_Threshold", "tree", "I", "1300", { M: 0, S: 3500 }],
-  ["Maslow_Acceptable_Calibration_Threshold", "tree", "R", 0.5],
   ["Maslow_Apply_Tension_Belt_Retraction_Limit", "tree", "R", 300],
   ["Maslow_Apply_Tension_Allow_Limiting", "tree", "B", "1", { O: bool }],
   ["Maslow_Extend_Dist", "tree", "R", 0],

@@ -12,6 +12,7 @@ var gulp = require('gulp'),
   htmlmin = require('gulp-htmlmin'),
   replace = require('gulp-replace'),
   fs = require('fs'),
+  path = require('path'),
   smoosher = require('gulp-smoosher')
 size = require('gulp-filesize')
 
@@ -63,10 +64,34 @@ function Copy() {
   )
 }
 
+function appScripts() {
+  const jsFiles = []
+  const collectJsFiles = (directory) => {
+    fs.readdirSync(directory, { withFileTypes: true }).forEach((entry) => {
+      const file = path.join(directory, entry.name)
+      if (entry.isDirectory()) {
+        if (file !== path.join('www', 'js', 'tests')) collectJsFiles(file)
+      } else if (file.endsWith('.js')) {
+        jsFiles.push(file)
+      }
+    })
+  }
+  collectJsFiles(path.join('www', 'js'))
+
+  const app = path.join('www', 'js', 'app.js')
+  const scriptOrder = Array.from(
+    fs.readFileSync('www/index.html', 'utf8').matchAll(/<script\s+src="(js\/[^"]+\.js)"\s*><\/script>/g),
+    (match) => path.join('www', match[1])
+  )
+  const ordered = [...new Set(scriptOrder)].filter((file) => jsFiles.includes(file) && file !== app)
+  const additional = jsFiles.filter((file) => !ordered.includes(file) && file !== app).sort()
+  return [...ordered, ...additional, ...(jsFiles.includes(app) ? [app] : [])]
+}
+
 function concatApptest() {
   return merge(
     gulp
-      .src(['www/js/**/*.js', '!www/js/tests/**'])
+      .src(appScripts())
       .pipe(concat('app.js'))
       .pipe(removeCode({ production: false }))
       .pipe(removeCode({ cleanheader: true }))
@@ -79,7 +104,7 @@ function concatApptest() {
 function concatApp() {
   return merge(
     gulp
-      .src(['www/js/**/*.js', '!www/js/tests/**'])
+      .src(appScripts())
       .pipe(concat('app.js'))
       .pipe(removeCode({ production: true }))
       .pipe(removeCode({ cleanheader: true }))
@@ -375,8 +400,25 @@ function compress() {
     .pipe(size())
 }
 
+function verifyCompressedSize(done) {
+  var maxSize = 160 * 1024
+  var compressedSize = fs.statSync('dist/index.html.gz').size
+  if (compressedSize > maxSize) {
+    var errorMessage =
+      'index.html.gz is ' +
+      compressedSize +
+      ' bytes; maximum for the smallest filesystem partition is ' +
+      maxSize +
+      ' bytes'
+    done(new Error(errorMessage))
+    return
+  }
+  done()
+}
+
 gulp.task(clean)
 gulp.task(lint)
+gulp.task(verifyCompressedSize)
 gulp.task(Copy)
 gulp.task(Copytest)
 gulp.task(replaceVersion)
@@ -403,6 +445,7 @@ var packageSeries = gulp.series(
   minifyApp,
   smoosh,
   compress,
+  verifyCompressedSize,
   clean2
 )
 var package2Series = gulp.series(
