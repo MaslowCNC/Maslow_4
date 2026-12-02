@@ -6,6 +6,7 @@ import { GcodeView, LogSwitch, useLogTab } from "./gcodeview.jsx";
 import "./phone.css";
 import { prose } from "../units.js";
 import { MacroPanel } from "./macros.jsx";
+import { Toolpath3D } from "./view3d.jsx";
 
 // Phone layout: the mode is pinned on top and Run and Stop at the bottom (down the right edge in landscape). Between them a
 // rail of tabs down the left edge, each showing one panel that fits the screen, with no long scroll.
@@ -42,13 +43,14 @@ function FrameTab({ k, ctx }) {
   const s = SCREENS[k];
   return <div class="pt-frame">
     <div class="pt-tools">
-      {[["frame", "Frame"], ["toolpath", "Toolpath"]].map(([id, label]) =>
+      {[["frame", "Frame"], ["toolpath", "Toolpath"], ["3d", "3D"]].map(([id, label]) =>
         <Toggle on={view === id} set={() => setView(id)}>{label}</Toggle>)}<span class="tabs-gap" />
       <Toggle on={belts} set={setBelts}>Belts</Toggle><Toggle on={motors} set={setMotors}>Motors</Toggle><Toggle on={ws} set={setWs}>Area</Toggle>
     </div>
     <div class="pt-draw">
-      <Frame k={k} d={ctx.d} view={view} showLengths={belts} showCurrents={motors} showWorkspace={ws} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />
-      {view === "toolpath" && <VisReadouts d={ctx.d} belts={belts} motors={motors} />}
+      {view === "3d" ? <Toolpath3D d={ctx.d} />
+        : <Frame k={k} d={ctx.d} view={view} showLengths={belts} showCurrents={motors} showWorkspace={ws} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />}
+      {view !== "frame" && <VisReadouts d={ctx.d} belts={belts} motors={motors} />}
     </div>
     {(s.nopos || s.stale) && <span class="note">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>}
   </div>;
