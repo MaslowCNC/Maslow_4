@@ -23,7 +23,7 @@ const Icon = ({ id }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="n
 
 // The open tab, remembered in this browser
 const TAB_KEY = "maslow.phoneTab";
-const TABS = ["next", "frame", "jog", "macros", "files", "info", "log"];
+const TABS = ["next", "frame", "jog", "info", "files", "log", "macros"];
 function useTab() {
   const [tab, setTabState] = useState(() => { try { const t = localStorage.getItem(TAB_KEY); return TABS.includes(t) ? t : "next"; } catch { return "next"; } });
   const set = (t) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* not remembered */ } };
@@ -87,10 +87,10 @@ export function Phone({ k, ctx, onSettings, overlay }) {
     ["next", setup ? "Setup" : "Next", "next"],
     ["frame", "Frame", "frame"],
     ["jog", "Jog", "jog"],
-    ...(hasMacros ? [["macros", "Macros", "macros"]] : []),   // only once there's a macro
-    ["files", "Files", "files"],
     ["info", "Details", "info"],
-    ["log", "Log", "log"]
+    ["files", "Files", "files"],
+    ["log", "Log", "log"],
+    ...(hasMacros ? [["macros", "Macros", "macros"]] : [])   // only once there's a macro
   ];
   let body;
   if (tab === "frame") body = <FrameTab k={k} ctx={ctx} />;

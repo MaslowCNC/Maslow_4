@@ -233,7 +233,8 @@ These are FluidNC's `MPos`, `WCO` and `WPos = MPos − WCO`.
 **Phone: side tabs** (`webui/src/ui/phone.jsx`, `phone.css`; decided 2026-11-27, replacing layout B's folding
 sections, which hid the Setup answers under the Run / Stop bar and scrolled about 300 px at 360 × 640):
 - the header: connection and ⚙, then the mode and its one-line message (or the setup progress);
-- a rail of tabs down the left edge (icon and label): Setup or Next, Frame, Jog, Files, Details, Log. Each tab is one
+- a rail of tabs down the left edge (icon and label): Setup or Next, Frame, Jog, Details, Files, Log, and Macros once
+  there is one (order set 2026-12-02). Each tab is one
   panel that fits the screen without scrolling (checked at 375 × 812 and 360 × 640). The open tab is remembered per
   browser. A dot on Setup / Next means it's asking something while another tab is open, and an incident or error
   brings it forward;
@@ -587,6 +588,7 @@ they come up):
 | Long actions (Apply tension, Find anchors, Retract, Extend, reading or uploading a file, Home Z, Remove tool) | Nothing on screen shows the action is still running, so a 30 s Apply tension or a slow file read looks stuck | An activity indicator in the top bar (and the phone's mode bar) while an operation runs: a spinner when the length is unknown, a progress bar when it's known (upload bytes, Find anchors point n of total once the firmware reports it). It follows the machine's state, so every connection sees it (added 2026-11-27). **Done 2026-11-27:** `flow/activity.js`, in the top bar, the phone's mode bar and the legacy look; Find anchors' bar waits for the firmware to report `d.calPoint` |
 | Files | No sign of how full the SD card is | **Done 2026-11-27:** "SD card: used of total (%)" under the list, from the `/upload` listing's `total`, `used`, `occupation` |
 | Settings › Device | No credit or licence | **Done 2026-11-27:** one line naming Maslow, FluidNC and ESP3D-WebUI, and the GPLv3 |
+| Phone layout | Some things don't look right (reported 2026-12-02; the details still to be listed) | To do: go through every tab at 375 × 812, 360 × 640 and in landscape, list what's off, and fix it in one pass |
 
 **3. Build and ship** (**done on `firmwareRewrite`, 2026-11-27**):
 
