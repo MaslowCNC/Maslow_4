@@ -96,20 +96,21 @@ architecture rules". They apply to every agent. Follow them.
 - The web UI's update check (`checkupdatesdlg.js`, Preferences > Update stream) picks a release by
   GitHub's pre-release flag: Release takes the newest full release, Experimental the newest
   pre-release, Nightly the release tagged `nightly`. `release.yml` sets the flag from the tag: any
-  `-` suffix makes a pre-release (never "Latest"), a bare `vX.Y.Z` the latest full release. Whether
-  the picked release is an update is decided by strict semver
-  (`v1.28.0-exp.1` < `-exp.2` < `-exp.10` < `v1.28.0`).
-- Nightlies: `nightly.yml` runs daily at 05:00 UTC and on demand (Actions > Nightly Firmware >
-  Run workflow). It builds `Maslow-Main` only if `firmware/`, `ESP3D-WEBUI/` or the packaging
-  changed since the commit the `nightly` tag points at (a manual run can force it). It moves the
-  `nightly` tag to the built commit and replaces the one rolling `nightly` release, named
-  `Nightly YYYY-MM-DD (<commit>)` (always a pre-release, never "Latest"). Its mirror is
-  `web-assets/nightly/` on the `nightly-web-assets` branch, force-pushed as a single commit, not on
-  `Maslow-Main`. Only the Nightly stream offers it, and only when the GitHub compare API says its commit (the `Commit:`
-  line in the release notes) is ahead of, or diverged from, the machine's build. Don't create or
-  edit the `nightly` tag or release by hand. The version scripts (`firmware/git-version.py`,
-  `ESP3D-WEBUI/gulpfile.js`) pass `--exclude nightly` to `git describe`, so a build never
-  reports `nightly` as its version.
+  `-` suffix makes a pre-release (never "Latest"), a bare `vX.Y.Z` the latest full release. If the
+  running build is from another stream (a commit hash in its version = nightly or local build, a
+  `-` suffix = experimental, bare = release), the picked release is always offered, even if older.
+  Within a stream, strict semver decides (`v1.28.0-exp.1` < `-exp.2` < `-exp.10` < `v1.28.0`).
+- Nightlies: `nightly.yml` runs daily at 05:00 UTC and on demand (Actions > Nightly Firmware > Run
+  workflow). It builds `Maslow-Main` only if `firmware/`, `ESP3D-WEBUI/` or the packaging changed
+  since the commit the `nightly` tag points at (a manual run can force it). It moves the `nightly`
+  tag to the built commit and replaces the one rolling `nightly` release, named `Nightly YYYY-MM-DD
+  (<commit>)` (always a pre-release, never "Latest"). Its mirror is `web-assets/nightly/` on the
+  `nightly-web-assets` branch, force-pushed as a single commit, not on `Maslow-Main`. Only the
+  Nightly stream offers it. To a nightly or local build, it is offered when the GitHub compare API
+  says its commit (the `Commit:` line in the release notes) is ahead of, or diverged from, the
+  machine's build. Don't create or edit the `nightly` tag or release by hand. The version scripts
+  (`firmware/git-version.py`, `ESP3D-WEBUI/gulpfile.js`) pass `--exclude nightly` to `git describe`,
+  so a build never reports `nightly` as its version.
 - Reproducing a bug on an old nightly: each nightly replaces the last one's files, but its version
   names the commit it was built from (`fluidnc v1.28.0-pre.1 (maslow-main-6e01711a0)`; the UI's
   is the `-g6e01711a0` part). Ask for both, since the UI can be installed separately. The Actions
