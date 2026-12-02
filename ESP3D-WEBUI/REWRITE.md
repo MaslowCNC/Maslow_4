@@ -50,7 +50,16 @@ up in a new session, read "Where we are", "How to work on it" and "What we still
   and no `encoderTeeth` warning with the right value (35). Fixed after the test: Check the tool (Settings ›
   State) did nothing after Continue with no tool (the real adapter drops `toolCheck`; it now goes back to the
   tool steps, and Reset Z when Z needs homing), and Remove tool was offered with no bit loaded (`TS:4`).
-  **Not yet:** the spoil board box at Find anchors,
+  **On 2026-12-02** (`d3b411d0b`, flashed with `--fs`, plus fixes tried from the dev server): the Maslow-Main merge
+  (no config alarm with the retired threshold key still in `maslow.yaml`; `$CO` then dropped it; not in the Maslow
+  settings list), panels (move, resize, remembered on reload, Reset layout), the G-code tab (follows the running
+  line), the 3D tab (orbit, zoom, views, Z ×5), macros (saved to `/macros.json`; the confirm panel was replaced by
+  Run / Cancel in the button's place), the tool library, SD space (it moves in 10 KB steps, so a small file's delete
+  doesn't show), the activity indicator, one file and a 3-sheet batch from Abundance (`Received 3 files`, sheet 1
+  chosen, queue in order). Fixed after the test: the tool check's Bit picker now starts on the last-used bit, and
+  Apply tension that can't recover the belt lengths ("… full retract required") now shows a screen that offers
+  Retract instead of Apply tension again. **Not yet:** a whole job finishing and the queue offering the next sheet,
+  the 3D tab marking the cut part during a job, the spoil board box at Find anchors,
   the `encoderTeeth` warning with a wrong value, the phone layout on a real phone.
 - **The Mini's tool check is connected (2026-11-20; on the Mini 2026-11-25):** the
   firmware reports the tool state in the status report's `TS` field, and the tool steps and the spindle-fault
