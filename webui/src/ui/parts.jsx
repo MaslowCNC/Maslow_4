@@ -10,6 +10,7 @@ import { stepArt, visSvg, frameMap, toolpathSvg, toolpathView, workspaceCaption,
 import { makeFrame, accuracyMap, safeRect, checkJob, startRing, TOLERANCE, SLED_MASS } from "../accuracy.js";
 import logo from "../assets/maslow-logo.webp";
 import { UpdateNotice } from "./device.jsx";
+import { QueueBox } from "./queue.jsx";
 
 // The units the page shows (Settings › Display): "mm" or "in". App provides it; values in state stay mm (units.js).
 export const UnitsCtx = createContext("mm");
@@ -424,7 +425,7 @@ export function UploadBtn({ k, a, setA, send, mark }) {
     onClick={() => Promise.resolve(send("uploadFile")).then(f => { if (f && (a.file || isSetup(k))) { mark(7); setA({ file: f }); } })}><UploadIcon /></button>;
 }
 
-export function FilesBody({ k, d, a, setA, send, mark, upload = false }) {
+export function FilesBody({ k, d, a, setA, send, mark, queue, setQueue, upload = false }) {
   const locked = SCREENS[k].mode === "Job";
   // Deleting can't be undone, so the trash asks once: the first press arms it ("Delete"), the second deletes
   const [armed, setArmed] = useState(null);
@@ -437,6 +438,7 @@ export function FilesBody({ k, d, a, setA, send, mark, upload = false }) {
   return <>
     {upload && <div class="fhead"><span>{d.files.length} file{d.files.length === 1 ? "" : "s"} on the SD card</span>
       <UploadBtn k={k} a={a} setA={setA} send={send} mark={mark} /></div>}
+    <QueueBox ctx={{ queue, setQueue, a, setA, mark }} locked={locked} />
     {!d.files.length && <p class="note">No files yet. Upload one with the upload icon.</p>}
     <ul class="files">{d.files.map(f => {
       const running = d.job?.file === f.name;

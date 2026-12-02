@@ -574,6 +574,13 @@ What the UI does with a file:
 - The name is reduced to a plain file name: no path, characters outside `A-Z a-z 0-9 . _ - space`
   become `_`, `.nc` is added unless it already ends in a G-code extension, and it is cut to 60
   characters. The result carries the name actually used.
+- **Several files from one project** (the sheets of a Cut Layout) are sent one message each, in
+  order, each after the previous one's `ok` result. Their ids tie them together: the first file's
+  `id` is the batch id `X`, the following ones `X-1`, `X-2`, … (the file's 0-based place in the
+  batch). The new UI (`webui/src/flow/jobqueue.js`) treats a file whose id is the current batch id
+  plus `-n` as the next in a job queue: the batch's first file stays chosen, and after a job from
+  the queue finishes the next file is chosen (never run). Any other id starts over. The messages
+  and replies are the same as for a single file; nothing new is sent.
 - Messages are accepted only from `https://abundance.maslowcnc.com`, and from `http://localhost`
   or `http://127.0.0.1` on any port for people developing Abundance. Anything else is ignored
   without a reply. Replies go only to the origin that asked.
