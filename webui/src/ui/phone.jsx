@@ -4,6 +4,7 @@ import { ask, mainActions } from "../flow/asks.jsx";
 import { Btn, AppHeader, Activity, ModePill, progress, Segs, StepArt, Frame, VisReadouts, LogView, CommandBox, SaveLogBtn, JogPad, DetailCards, DetailsBody, FilesBody, jogLock, BackArrow, mainButtons } from "./parts.jsx";
 import "./phone.css";
 import { prose } from "../units.js";
+import { MacroPanel } from "./macros.jsx";
 
 // Phone layout: the mode is pinned on top and Run and Stop at the bottom (down the right edge in landscape). Between them a
 // rail of tabs down the left edge, each showing one panel that fits the screen, with no long scroll.
@@ -14,14 +15,15 @@ const P = {
   jog: "M12 3v18M3 12h18M12 3 9 6M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3",
   files: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5",
   info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.5",
-  log: "M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4"
+  log: "M4 5h16v14H4zM7.5 9.5l3 2.5-3 2.5M12.5 15h4",
+  macros: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
 };
 const Icon = ({ id }) => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"
   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={P[id]} /></svg>;
 
 // The open tab, remembered in this browser
 const TAB_KEY = "maslow.phoneTab";
-const TABS = ["next", "frame", "jog", "files", "info", "log"];
+const TABS = ["next", "frame", "jog", "info", "files", "log", "macros"];
 function useTab() {
   const [tab, setTabState] = useState(() => { try { const t = localStorage.getItem(TAB_KEY); return TABS.includes(t) ? t : "next"; } catch { return "next"; } });
   const set = (t) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t); } catch { /* not remembered */ } };
@@ -80,17 +82,20 @@ export function Phone({ k, ctx, onSettings, overlay }) {
   useEffect(() => { if (alerting && !was.current) setTab("next"); was.current = alerting; }, [alerting]);
   // A dot on Setup / Next when it asks something and another tab is open
   const asking = mainButtons(q.buttons).length > 0 || !!q.input || alerting;
+  const hasMacros = !!ctx.d.macros?.list?.length;
   const tabs = [
     ["next", setup ? "Setup" : "Next", "next"],
     ["frame", "Frame", "frame"],
     ["jog", "Jog", "jog"],
-    ["files", "Files", "files"],
     ["info", "Details", "info"],
-    ["log", "Log", "log"]
+    ["files", "Files", "files"],
+    ["log", "Log", "log"],
+    ...(hasMacros ? [["macros", "Macros", "macros"]] : [])   // only once there's a macro
   ];
   let body;
   if (tab === "frame") body = <FrameTab k={k} ctx={ctx} />;
   else if (tab === "jog") body = <div class="pt-jog">{lock && <p class="note">{lock[0]}</p>}<div class="jogbox"><JogPad k={k} d={ctx.d} send={ctx.send} /></div></div>;
+  else if (tab === "macros" && hasMacros) body = <div class="pt-macros"><MacroPanel d={ctx.d} send={ctx.send} lock={lock} /></div>;
   else if (tab === "files") body = <div class="pt-files"><FilesBody k={k} {...ctx} upload /></div>;
   else if (tab === "info") body = <div class="pt-info"><DetailsBody k={k} d={ctx.d} a={ctx.a} /></div>;
   else if (tab === "log") body = <div class="logbody pt-log"><div class="fhead"><span>The last 200 lines</span><SaveLogBtn d={ctx.d} /></div><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</div>;

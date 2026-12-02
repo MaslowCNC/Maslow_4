@@ -7,6 +7,7 @@ import { fmt, fmtU, fmtProse, prose, editText, editedMm, numMode, unitName } fro
 import { JobsSection } from "./jobs.jsx";
 import { DeviceSection } from "./device.jsx";
 import { ToolLibrary } from "./tools.jsx";
+import { MacroSection } from "./macros.jsx";
 import { DEFAULT as DEFAULT_LAYOUT } from "./layout.js";
 import { WIFI_MODES, OTHER_WIFI_MODES, NET_SETTINGS, netError, netChanges, netWarnings } from "../device/network.js";
 
@@ -86,7 +87,7 @@ function StateSection({ k, ctx, close }) {
   </>;
 }
 
-const SECTIONS = [["state", "State"], ["device", "Device"], ["network", "Network"], ["frame", "Frame and belts"], ["home", "Home"], ["tool", "Tool and Z"], ["jobs", "Jobs"], ["display", "Display"], ["advanced", "Advanced"]];
+const SECTIONS = [["state", "State"], ["device", "Device"], ["network", "Network"], ["frame", "Frame and belts"], ["home", "Home"], ["tool", "Tool and Z"], ["macros", "Macros"], ["jobs", "Jobs"], ["display", "Display"], ["advanced", "Advanced"]];
 
 // stacked (the phone layout): the sections as a list first, then one section at a time with a way back to the list
 export function Settings({ k, ctx, onClose, theme, setTheme, look, setLook, compact, stacked, stop, section }) {
@@ -116,6 +117,7 @@ export function Settings({ k, ctx, onClose, theme, setTheme, look, setLook, comp
     <Row label="Last stick-out" hint="Set when you measure a tool."><span class="mono">{d.zFromStickout ? fmtU(d.zFromStickout, ctx.units) : "–"}</span></Row>
     <Row label="Z after Stop" hint={prose("Stop leaves Z where it is, so the bit may stay in the work. Continue lifts it to at least 2 mm above work Z 0 before moving.", ctx.units)}><span>Stays put</span><span class="note">set in firmware</span></Row>
     <ToolLibrary ctx={ctx} busy={s.mode === "Job"} /></>;
+  else if (sec === "macros") body = <MacroSection ctx={ctx} busy={s.mode === "Job"} />;
   else if (sec === "jobs") body = <JobsSection recorder={ctx.recorder} />;
   // One choice: Light, Dark, or the legacy UI (the old page's layout, ui/legacy.jsx), which says what it is in its tooltip
   else if (sec === "display") {

@@ -10,6 +10,7 @@ import { FLASH_IDLE, MAX_EDIT, flashActions } from "./flashfiles.js";
 import { createFlashFs } from "./flashfiles.sample.js";
 import { parseFileList, statusFailed } from "./flashfiles.js";
 import { TOOLS_IDLE, TOOLS_PATH, serializeTools, toolActions } from "./tools.js";
+import { MACROS_IDLE, MACROS_PATH, serializeMacros, macroActions } from "./macros.js";
 import { UPDATE_IDLE, updateActions, checkFirmware, safeTag } from "./update.js";
 import { SIM_RELEASES, simFirmware, simManifest } from "./update.sample.js";
 
@@ -100,7 +101,8 @@ function initialState() {
     net: NET_IDLE,                // the network settings, as the machine adapter has them (device/network.js)
     netSaved: { ...SIM_NET },     // what the board would use after a restart
     flash: FLASH_IDLE,            // the board's own files (device/flashfiles.js), read when Settings › Advanced › Files opens
-    tools: TOOLS_IDLE,            // the tool library, /tools.json in the stand-in flash (device/tools.js), read on each connect
+    tools: TOOLS_IDLE,
+    macros: MACROS_IDLE,          // the macros, /macros.json in the stand-in flash (device/macros.js), read on each connect            // the tool library, /tools.json in the stand-in flash (device/tools.js), read on each connect
     pending: null                 // the question the simulator is asking the tester
   };
 }
@@ -188,6 +190,7 @@ export function createSimulator() {
     set({ ...(teeth ? { incident: null } : {}), connected: true, everConnected: true, hotspot: false, maslow, fluid: "Idle", tool: "unknown", job: null, motion: null,
       result: null, spindle: "off", error: null, pending: null, connectId: s.connectId + 1, ...extra });
     tools.readTools();
+    macros.readMacros();
     update.updateConnected(s.fwVersion);
   }
 
@@ -232,6 +235,24 @@ export function createSimulator() {
     log: (line) => log(line),
     lock: () => (!s.connected ? "Waiting for the device to answer." : s.job ? "Not while a job runs." : null),
     failed: (a) => (statusFailed(a?.status) ? a.status : null),
+    io: { read: async (path) => { const c = flashFs.read(path); return later(typeof c === "string" ? c : null); },
+      upload: (path, text) => later(flashFs.write(path, text)) }
+  });
+
+  // Macros: a sample /macros.json, so the jog pad's row shows on load: one that only asks the board, one that moves
+  // (and so asks first). Edits last until the page reloads. Lines are answered as the command box answers them; nothing moves.
+  flashFs.write(MACROS_PATH, serializeMacros([
+    { id: "m1", label: "Machine info", lines: ["$I", "$MINFO"] },
+    { id: "m2", label: "Go to home", lines: ["G21", "G90", "G0 X0 Y0"] }
+  ]));
+  const macros = macroActions({
+    get: () => s.macros,
+    set: (patch) => set({ macros: { ...s.macros, ...patch } }),
+    log: (line) => log(line),
+    lock: () => (!s.connected ? "Waiting for the device to answer." : s.job ? "Not while a job runs." : null),
+    runLock: () => (!s.connected ? "Waiting for the device to answer." : s.job ? "Not while a job runs." : s.motion ? "Not while the machine moves." : null),
+    failed: (a) => (statusFailed(a?.status) ? a.status : null),
+    sendLine: (line) => later(actions.command({ line })),
     io: { read: async (path) => { const c = flashFs.read(path); return later(typeof c === "string" ? c : null); },
       upload: (path, text) => later(flashFs.write(path, text)) }
   });
@@ -295,6 +316,7 @@ export function createSimulator() {
   const actions = {
     ...flash,
     ...tools,
+    ...macros,
     ...update,
     ackIncident() { set({ incident: null }); },
     // The wrong-encoderTeeth incident's Fix: what machine.js sends, logged
@@ -439,6 +461,7 @@ export function createSimulator() {
     },
 
     stop() {
+      macros.abortMacro();
       log("$STOP");
       const m = s.maslow;
       if (s.job) { set({ fluid: "Idle", spindle: "off", lastJob: { file: s.job.file, result: "stopped", line: 1240 }, job: null, pending: null }); return; }
@@ -538,13 +561,16 @@ export function createSimulator() {
     },
     deleteFile({ name }) { log(`Deleted ${name}`); set({ files: s.files.filter(f => f.name !== name) }); },
     // A line typed in the command box: echo it and answer roughly as the firmware would. Nothing moves.
+    // Returns null on ok, or the error (a macro stops there).
     command({ line }) {
       const text = String(line || "").trim();
-      if (!text) return;
+      if (!text) return null;
       log(`> ${text}`);
-      if (!s.connected) { log(`Not sent: ${text} (not connected)`); emit(); return; }
-      log(...simReply(text));
+      if (!s.connected) { log(`Not sent: ${text} (not connected)`); emit(); return "not connected"; }
+      const reply = simReply(text);
+      log(...reply);
       emit();
+      return /^error/.test(reply.at(-1)) ? reply.at(-1) : null;
     },
     // A file from Abundance (device/jobreceiver.js): kept in this page, as an upload is
     async receiveFile({ file }) {

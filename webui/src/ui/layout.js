@@ -4,9 +4,11 @@
 // and a split never holds a split of its own direction (normalize() folds those in).
 
 export const PANELS = ["drawing", "cards", "jog", "files"];
+// Panels that show only when they have something: Macros, once at least one is saved (withOptional)
+export const OPTIONAL = ["macros"];
 
 // The smallest a panel may get, in px, so nothing collapses to zero
-export const MIN = { drawing: [360, 240], cards: [260, 96], jog: [260, 220], files: [220, 120] };
+export const MIN = { drawing: [360, 240], cards: [260, 96], jog: [260, 220], files: [220, 120], macros: [220, 90] };
 export const GAP = 10;          // px between panels (the resize handle sits in it)
 
 export const DEFAULT = { d: "row", s: [2.2, 1], c: [
@@ -26,7 +28,7 @@ export function valid(n, ids = PANELS) {
     && n.c.length >= 2 && n.s.length === n.c.length && n.s.every(x => typeof x === "number" && isFinite(x) && x > 0) && n.c.every(ok));
   if (!ok(n)) return false;
   const l = leaves(n);
-  return l.length === ids.length && new Set(l).size === l.length && ids.every(id => l.includes(id));
+  return new Set(l).size === l.length && ids.every(id => l.includes(id)) && l.every(id => ids.includes(id) || OPTIONAL.includes(id));
 }
 
 // Fold single-child splits away and splits of the parent's direction into the parent (their sizes scaled to the slot)
@@ -59,21 +61,34 @@ export function swap(n, a, b) {
 export function move(tree, id, target, zone) {
   if (id === target || !leaves(tree).includes(id) || !leaves(tree).includes(target)) return tree;
   if (zone === "center") return swap(tree, id, target);
+  return place(remove(tree, id), id, target, zone);
+}
+
+// A panel not in the tree, put beside target. share: the part of target's space it takes.
+function place(tree, id, target, zone, share = 0.5) {
   const d = zone === "left" || zone === "right" ? "row" : "col";
   const before = zone === "left" || zone === "top";
   const put = (n) => {
-    if (n === target) return { d, s: [1, 1], c: before ? [id, target] : [target, id] };
+    if (n === target) return { d, s: (before ? [share, 1 - share] : [1 - share, share]).map(x => x * 2), c: before ? [id, target] : [target, id] };
     if (!isSplit(n)) return n;
     const i = n.c.indexOf(target);
     // Beside a panel in a split of the same direction: a new sibling, sharing that panel's space
     if (i >= 0 && n.d === d) {
-      const c = [...n.c], s = [...n.s], half = s[i] / 2;
-      s[i] = half; c.splice(before ? i : i + 1, 0, id); s.splice(before ? i : i + 1, 0, half);
+      const c = [...n.c], s = [...n.s], part = s[i] * share;
+      s[i] -= part; c.splice(before ? i : i + 1, 0, id); s.splice(before ? i : i + 1, 0, part);
       return { ...n, c, s };
     }
     return { ...n, c: n.c.map(put) };
   };
-  return normalize(put(remove(tree, id)));
+  return normalize(put(tree));
+}
+
+// The tree as shown: the optional Macros panel taken out when there are no macros, and put above File management (half
+// its space, so the jog pad keeps all of its own) when there are and the saved arrangement doesn't place it yet
+export function withOptional(tree, { macros }) {
+  const has = leaves(tree).includes("macros");
+  if (!macros) return has ? remove(tree, "macros") : tree;
+  return has ? tree : place(tree, "macros", "files", "top", 1 / 2);
 }
 
 // Which drop zone a point is in: the outer third nearest an edge, or the middle
