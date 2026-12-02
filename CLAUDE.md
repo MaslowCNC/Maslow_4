@@ -110,3 +110,13 @@ architecture rules". They apply to every agent. Follow them.
   edit the `nightly` tag or release by hand. The version scripts (`firmware/git-version.py`,
   `ESP3D-WEBUI/gulpfile.js`) pass `--exclude nightly` to `git describe`, so a build never
   reports `nightly` as its version.
+- Reproducing a bug on an old nightly: each nightly replaces the last one's files, but its version
+  names the commit it was built from (`fluidnc v1.28.0-pre.1 (maslow-main-6e01711a0)`; the UI's
+  is the `-g6e01711a0` part). Ask for both, since the UI can be installed separately. The Actions
+  run usually still has the exact binaries (GitHub keeps run artifacts 90 days by default):
+  ```bash
+  gh run list --repo MaslowCNC/Maslow_4 --workflow nightly.yml --commit "$(git rev-parse 6e01711a0)"
+  gh run download <run-id> --repo MaslowCNC/Maslow_4 -n release-input-wifi_s3
+  ```
+  After that, rebuild from the commit: `git checkout 6e01711a0 && scripts/flash-maslow.sh build --fs`.
+  Same source, though not byte-identical (CI installs the newest PlatformIO tools).
