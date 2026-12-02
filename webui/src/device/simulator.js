@@ -330,7 +330,7 @@ export function createSimulator() {
 
     retract() {
       log("[MSG:INFO: Retracting all belts]");
-      set({ maslow: state(1), fluid: "Home", result: null, restored: false, lastJob: null });
+      set({ maslow: state(1), fluid: "Home", result: null, restored: false, lastJob: null, noRecover: null });
       ask("Retracting belts", "Each belt winds in until it meets resistance. About 16 s on the machine.",
         [["Retract finished", () => { log("[MSG:INFO: Belts pulled tight with offsets …]"); set({ maslow: state(2), fluid: "Idle", belts: [0, 0, 0, 0], pending: null }); }]]);
     },
@@ -350,7 +350,11 @@ export function createSimulator() {
         ["Belt lengths don't fit the anchors", () => { log("[MSG:ERR: Apply Tension failed: the measured belt lengths do not fit the anchor locations, maybe try running Find Anchors again?]");
           set({ maslow: state(4), fluid: "Idle", result: { step: "tension", outcome: "nofit" }, pending: null }); }, "bad"],
         ["A belt wound in more than 300 mm", () => { log("[MSG:WARN: Maslow Apply Tension retraction warning: Belt Top Right retracted 300.140mm while applying tension (limit 300.000mm). A belt may not be anchored.]");
-          set({ maslow: state(4), fluid: "Idle", result: { step: "tension", outcome: "notattached" }, pending: null }); }, "bad"]
+          set({ maslow: state(4), fluid: "Idle", result: { step: "tension", outcome: "notattached" }, pending: null }); }, "bad"],
+        ["Recovery failed: a belt moved since it was saved", () => {
+          log("[MSG:INFO: BL encoder moved -1425 counts since the belt positions were saved; BL belt length is unknown]");
+          log("[MSG:ERR: Apply Tension: unexpected encoder position after tension applied, full retract required]");
+          set({ maslow: state(0), fluid: "Idle", noRecover: { belts: ["BL"] }, pending: null }); }, "bad"]
       ]);
     },
     release() {

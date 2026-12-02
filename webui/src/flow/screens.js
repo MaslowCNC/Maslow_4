@@ -33,6 +33,7 @@ export const SCREENS = {
   wifi: { mode: "Connecting", tone: T.wait, sub: "WiFi setup", nopos: true, msg: "Connected through the Maslow hotspot. Choose a network for the machine to join, or keep using the hotspot" },
   unknown: { mode: "Setup", tone: T.setup, sub: "Belt lengths unknown", step: 0, nopos: true, msg: "No saved belt lengths, or a retract was stopped. Start by retracting the belts" },
   recover: { mode: "Setup", tone: T.setup, sub: "Some belt lengths known", step: 2, nopos: true, msg: "Some belt lengths were restored at boot. Apply tension can recover the rest" },
+  norecover: { mode: "Setup", tone: T.setup, sub: "Belt lengths can't be recovered", step: 0, nopos: true, alert: true, msg: "Apply tension couldn't recover the belt lengths. Retract all the belts and extend them again" },
   retracting: { mode: "Setup", tone: T.setup, sub: "Retracting belts", step: 0, nopos: true, moving: true, msg: "Winding each belt in until it meets resistance" },
   retracted: { mode: "Setup", tone: T.setup, sub: "Belts retracted", step: 0, nopos: true, msg: "Retract finished. Check each arm by eye before extending" },
   toextend: { mode: "Setup", tone: T.setup, sub: "Belts retracted", step: 1, nopos: true, msg: "All four belts are fully wound in. Press Extend belts when you're ready" },
@@ -76,7 +77,7 @@ export function derive(d, a) {
   if (d.motion === "parking") return d.lastJob?.result === "success" ? "success" : "parking";
   if (d.motion === "tracing") return "tracing";
   switch (d.maslow) {
-    case 0: return d.beltsKnown > 0 ? "recover" : "unknown";   // some belts known: Apply tension recovers the rest
+    case 0: return d.noRecover ? "norecover" : d.beltsKnown > 0 ? "recover" : "unknown";   // some belts known: Apply tension recovers the rest
     case 1: return "retracting";
     case 2: return a.retractChecked ? "toextend" : "retracted";
     case 3: return "extending";

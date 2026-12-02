@@ -80,6 +80,8 @@ function FilePicker({ files, onPick, onUpload }) {
   </span>;
 }
 
+const LOST_NAMES = { TL: "top left", TR: "top right", BL: "bottom left", BR: "bottom right" };
+
 // What this page's last action is doing (d.op, from the real machine; the simulator has none). While it starts,
 // its buttons are disabled so it can't be sent twice; Stop stays live. If it failed, the reason leads the text.
 export function ask(k, ctx) {
@@ -119,6 +121,12 @@ function askFor(k, ctx) {
       buttons: [B("Join network", () => ctx.openSettings?.("network")), B("Use the hotspot only", () => send("saveNetwork", { mode: "AP" }), "ghost")] };
     case "recover": return { text: `${d.beltsKnown} of 4 belt lengths are still known. Apply tension holds those and pulls the others tight to recover them. Check every belt is attached first.`,
       buttons: [B("Apply tension", () => { mark(2); send("tension"); }), B("Retract belts", () => { mark(0); send("retract"); }, "ghost")] };
+    case "norecover": {
+      const lost = d.noRecover?.belts || [];
+      const which = lost.length ? `The ${lost.map(b => LOST_NAMES[b]).join(" and ")} ${lost.length === 1 ? "belt has" : "belts have"} moved` : "Some belts have moved";
+      return { text: `${which} since the belt lengths were last saved (a job stopped partway, or the sled was pulled), so they can't be recovered. Retract all the belts, then extend and apply tension again. The anchors are kept, so Find anchors isn't needed.`,
+        buttons: [B("Retract belts", () => { mark(0); send("retract"); })] };
+    }
     case "unknown": return { text: "Clear the area around the sled so the belts can wind in freely.", buttons: [B("Retract belts", () => { mark(0); send("retract"); })] };
     case "retracting": return { text: "Winding the belts in. Each one stops when it meets resistance. Stopping loses the belt lengths.", buttons: [stop("Stop retracting")] };
     case "retracted": return { text: "Check each arm by eye: are all four belts fully wound in?",

@@ -73,6 +73,19 @@ export function sdSpace(j) {
 // The firmware finished (or gave up) recovering from a spindle fault: TS left 7
 export const recoveryEnded = (before, ts) => before === TS_RECOVERING && ts != null && ts !== TS_RECOVERING;
 
+// Apply tension couldn't recover the belt lengths after a restart, so only a full retract gets out of Unknown. The
+// firmware says so in one of three [MSG:ERR] lines, all ending "full retract required" (Calibration.cpp,
+// Maslow.cpp beltRecoveryPossible), after "<arm> encoder moved N counts since the belt positions were saved; <arm>
+// belt length is unknown" for each belt that moved. Exact text: change both sides together.
+const LOST_BELT = /^\[MSG:INFO: (TL|TR|BL|BR) encoder moved -?\d+ counts since the belt positions were saved/;
+const NO_RECOVERY = /^\[MSG:ERR: Apply Tension: .*full retract required\]$/;
+/** The belt a log line says was lost ("BL"), true when recovery gave up, or null for any other line */
+export function recoveryLine(line) {
+  const lost = LOST_BELT.exec(line);
+  if (lost) return lost[1];
+  return NO_RECOVERY.test(line) ? true : null;
+}
+
 // Setting Z from the measured stick-out isn't in the firmware yet: the measure step ends with the user setting Z
 const NO_STICKOUT_Z = "Setting Z from the measured stick-out needs a firmware change";
 
@@ -94,6 +107,8 @@ export function createMachine({ host = location.host } = {}) {
     incident: null,          // something the user must acknowledge before the flow goes on (flow/incidents.js)
     op: null,                // { action, phase: "starting" | "running" | "failed", detail, maslowAt } for this page's last action
     beltsKnown: 0,           // how many belt lengths the machine knows (BL "?" = unknown)
+    noRecover: null,         // Apply tension gave up recovering the belt lengths: { belts: ["BL", ...] }; a retract clears it
+    lostBelts: [],           // belts the firmware said moved since they were saved, during this Apply tension
     toolSteps: false,        // the report carries the tool state (TS, Mini only); without it the tool check can only be skipped
     toolCode: null,          // the last TS value, to notice a spindle-fault recovery ending
     notYet: {                // actions this page can't send yet, and why; their buttons are disabled with the reason
@@ -249,6 +264,7 @@ export function createMachine({ host = location.host } = {}) {
     }
     return {
       incident, op, beltsKnown: [b.tl, b.tr, b.bl, b.br].filter(v => v != null).length,
+      noRecover: [0, 5].includes(ms.maslow) ? s.noRecover : null,
       ...toolFields(ts, ms.spindleSpeed),
       maslow: ms.maslow, fluid: ms.grbl,
       pos: ms.mpos || s.pos, wco: ms.wco || s.wco,
@@ -745,6 +761,9 @@ export function createMachine({ host = location.host } = {}) {
         if (!s.statusSeen) { s = { ...s, statusSeen: true }; checkRestart(); }
       } else if (line !== "ok" && line !== "PING") {
         if (line.startsWith("ALARM:") || line.startsWith("[MSG:ERR:")) s = { ...s, error: { reason: line } };
+        const rec = recoveryLine(line);
+        if (typeof rec === "string") s = { ...s, lostBelts: [...new Set([...s.lostBelts, rec])] };
+        else if (rec) s = { ...s, noRecover: { belts: s.lostBelts }, lostBelts: [] };
         log(line);
       }
     }
