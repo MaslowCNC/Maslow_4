@@ -103,9 +103,9 @@ architecture rules". They apply to every agent. Follow them.
   Run workflow). It builds `Maslow-Main` only if `firmware/`, `ESP3D-WEBUI/` or the packaging
   changed since the commit the `nightly` tag points at (a manual run can force it). It moves the
   `nightly` tag to the built commit and replaces the one rolling `nightly` release, named
-  `Nightly YYYY-MM-DD (<commit>)` (always a pre-release, never "Latest"). Its mirror is `web-assets/nightly/` on the
-  `nightly-web-assets` branch, force-pushed as a single commit, not on `Maslow-Main`. Only the
-  Nightly stream offers it, and only when the GitHub compare API says its commit (the `Commit:`
+  `Nightly YYYY-MM-DD (<commit>)` (always a pre-release, never "Latest"). Its mirror is
+  `web-assets/nightly/` on the `nightly-web-assets` branch, force-pushed as a single commit, not on
+  `Maslow-Main`. Only the Nightly stream offers it, and only when the GitHub compare API says its commit (the `Commit:`
   line in the release notes) is ahead of, or diverged from, the machine's build. Don't create or
   edit the `nightly` tag or release by hand. The version scripts (`firmware/git-version.py`,
   `ESP3D-WEBUI/gulpfile.js`) pass `--exclude nightly` to `git describe`, so a build never
