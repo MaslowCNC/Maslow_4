@@ -631,6 +631,22 @@ html, body { margin: 0; }
 .logbody { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .logbody .log { flex: 1 1 auto; }
 .logtitle { display: flex; align-items: center; gap: 8px; }
+/* Log or G-code (ui/gcodeview.jsx): only the lines in view are drawn, each --lh high, inside a box as tall as the file */
+.logswitch { display: inline-flex; gap: 2px; }
+.logswitch button { font: 600 12px var(--font-mono); padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.logswitch button.on { color: var(--lilac); background: var(--input); }
+.logswitch button:focus-visible { outline: 2px solid var(--lilac); }
+.gcode { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+.gc-scroll { flex: 1 1 auto; overflow: auto; min-height: 0; font: 12px var(--font-mono); color: var(--muted); background: var(--panel); border-radius: 6px; }
+.gc-scroll:focus-visible { outline: 2px solid var(--lilac); outline-offset: -2px; }
+.gc-all { position: relative; min-width: max-content; }
+.gc-rows > div { height: var(--lh); line-height: var(--lh); white-space: pre; padding-right: 8px; }
+.gc-rows i { position: sticky; left: 0; display: inline-block; width: var(--ln); padding-right: 1ch; margin-right: 1ch; text-align: right;
+  font-style: normal; color: var(--muted); opacity: .7; background: var(--panel); }
+.gc-rows .on { background: color-mix(in srgb, var(--lilac) 22%, transparent); color: var(--text); }
+.gc-rows .on i { opacity: 1; color: var(--lilac); background: color-mix(in srgb, var(--lilac) 22%, var(--panel)); }
+.btn.gc-follow { position: absolute; right: 8px; bottom: 8px; min-height: 32px; font-size: 12px; background: var(--panel); border: 1px solid var(--lilac); }
+.gc-note { margin: 0; font-size: 12px; color: var(--muted); }
 .iconbtn.sm { width: 26px; height: 26px; border-radius: 6px; }
 .ph .iconbtn.sm { margin: -3px 0; }
 .linkbtn:disabled { opacity: .4; cursor: not-allowed; }

@@ -121,6 +121,7 @@ function centerFromRadius(from, to, r, clockwise, P) {
  * @param {string} text the file's contents
  * @returns {{
  *   lineCount: number,     lines in the file, as the machine numbers them when it runs it
+ *   lines: string[],       the file's lines as text (the log's G-code tab shows them; line n is lines[n - 1])
  *   moves: Array<{ line, rapid, from: {x,y,z}, to: {x,y,z}, machine?: true,
  *                  arc?: { plane: "G17"|"G18"|"G19", center: {x,y,z}, clockwise } }>,
  *                          in file order; line is 1-based; rapid is G0; arcs also have arc (draw with arcPoints)
@@ -228,7 +229,7 @@ export function readGcode(text) {
   });
 
   const found = (e) => (AXES.some(k => e.min[k] <= e.max[k]) ? fill(e) : null);
-  return { lineCount: lines.length, moves, extent: found(cut), travelExtent: found(all) };
+  return { lineCount: lines.length, lines, moves, extent: found(cut), travelExtent: found(all) };
 }
 
 // The points Trace boundary visits: the extent as a closed rectangle (from its lower-left corner, counter-clockwise),

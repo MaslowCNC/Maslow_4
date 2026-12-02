@@ -535,7 +535,7 @@ currents; Extend distance, spoil board and stock thickness, Reboot.
 | Credits | `creditsdlg.js` | **One line** (decided 2026-11-27): a one-line credit and the licence in Settings › Device |
 | Spindle speed override, jog feed rate (mm/min) | Main › GRBL and Controls panels | **Dropped** (decided 2026-11-27) |
 | SD card space (used / total) | Main › SD Files | Missing |
-| The file's G-code as text, under the preview | Maslow tab (`tablettab_gcode`) | **Not under the preview** (decided 2026-11-27): a G-code tab in the log instead, with line numbers, the running line highlighted and followed during a job |
+| The file's G-code as text, under the preview | Maslow tab (`tablettab_gcode`) | **Done** (2026-12-02, simulator only; not under the preview, decided 2026-11-27): Log / G-code switch in the log (desktop overlay and the phone's Log tab; the choice is remembered per browser). The chosen file's lines, numbered, from the text `readGcode()` already read (now kept as `lines`; no second read). During a job the report's line is highlighted and kept in view; scrolling away stops that and shows Follow line N. Only the lines in view are drawn (`ui/gcodeview.js`, 18 px rows), checked with 300,000 lines; past about 900,000 lines Firefox's tallest box cuts the end off. The report's line is the last one the firmware read, so the motion can be a few lines behind |
 | On-screen numpad for the jog step sizes | Maslow tab (`numpad.js`) | **Dropped** (decided 2026-11-27): phones and tablets bring their own number keyboard |
 
 *From Maslow-Main* (merged into `firmwareRewrite` by #1170, 2026-11-25; the current UI has these, the new UI doesn't):

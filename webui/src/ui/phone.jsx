@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { SCREENS, isSetup, stepName } from "../flow/screens.js";
 import { ask, mainActions } from "../flow/asks.jsx";
 import { Btn, AppHeader, Activity, ModePill, progress, Segs, StepArt, Frame, VisReadouts, LogView, CommandBox, SaveLogBtn, JogPad, DetailCards, DetailsBody, FilesBody, jogLock, BackArrow, mainButtons } from "./parts.jsx";
+import { GcodeView, LogSwitch, useLogTab } from "./gcodeview.jsx";
 import "./phone.css";
 import { prose } from "../units.js";
 import { MacroPanel } from "./macros.jsx";
@@ -73,6 +74,7 @@ function NextTab({ k, ctx, q }) {
 export function Phone({ k, ctx, onSettings, overlay }) {
   const s = SCREENS[k], setup = isSetup(k), q = ask(k, ctx);
   const [tab, setTab] = useTab();
+  const [logTab, setLogTab] = useLogTab();
   const { skipped, label } = setup ? progress(s.step, ctx.a.ran) : {};
   const lock = jogLock(k, ctx.d);
   const main = mainActions(k, ctx).map(b => ({ ...b, label: b.label.replace(/^Run .*/, "Run").replace(/^Continue from .*/, "Continue") }));
@@ -98,7 +100,8 @@ export function Phone({ k, ctx, onSettings, overlay }) {
   else if (tab === "macros" && hasMacros) body = <div class="pt-macros"><MacroPanel d={ctx.d} send={ctx.send} lock={lock} /></div>;
   else if (tab === "files") body = <div class="pt-files"><FilesBody k={k} {...ctx} upload /></div>;
   else if (tab === "info") body = <div class="pt-info"><DetailsBody k={k} d={ctx.d} a={ctx.a} /></div>;
-  else if (tab === "log") body = <div class="logbody pt-log"><div class="fhead"><span>The last 200 lines</span><SaveLogBtn d={ctx.d} /></div><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</div>;
+  else if (tab === "log") body = <div class="logbody pt-log"><div class="fhead"><LogSwitch tab={logTab} setTab={setLogTab} />{logTab === "log" && <SaveLogBtn d={ctx.d} />}</div>
+    {logTab === "gcode" ? <GcodeView d={ctx.d} /> : <><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</>}</div>;
   else body = <NextTab k={k} ctx={ctx} q={q} />;
   return <div class="phoneapp tabbed">
     <header class="p-head">
