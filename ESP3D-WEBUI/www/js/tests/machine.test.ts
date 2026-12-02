@@ -393,6 +393,35 @@ describe("settings and failures", () => {
     await op;
   });
 
+  test("setFlashSetting keeps spaces and backslashes, and escapes % for the firmware's decode", async () => {
+    const op = g.machine.setFlashSetting("Sta/SSID", "My Home\\Net 5G");
+    expect(lastSent()).toBe("$Sta/SSID=My Home\\Net 5G\n");
+    reply("ok");
+    await op;
+    const pw = g.machine.setFlashSetting("Sta/Password", "100% sure pass");
+    expect(lastSent()).toBe("$Sta/Password=100%25 sure pass\n");
+    reply("ok");
+    await pw;
+  });
+
+  test("a refused setting says why in plain words", async () => {
+    const op = g.machine.setFlashSetting("Hostname", "maslow2");
+    reply("error:8");
+    await expect(op).rejects.toMatchObject({
+      reason: "rejected",
+      code: 8,
+      detail: expect.stringContaining("can't change settings while the machine is moving"),
+    });
+    const cfg = g.machine.setSetting("Maslow_Park_Z", 2);
+    reply("error:999");
+    await expect(cfg).rejects.toMatchObject({ code: 999, detail: "the machine refused it (error 999)" });
+  });
+
+  test("a value with a line break is refused without sending", async () => {
+    await expect(g.machine.setFlashSetting("AP/SSID", "a\nb")).rejects.toMatchObject({ reason: "not-ready" });
+    expect(g.ws_source.sent.length).toBe(0);
+  });
+
   test("not-sent when the socket is closed", async () => {
     g.ws_source.readyState = 3;
     await expect(g.machine.retractBelts()).rejects.toMatchObject({ reason: "not-sent" });
