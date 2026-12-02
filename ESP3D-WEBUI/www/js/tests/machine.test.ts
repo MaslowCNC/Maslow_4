@@ -158,6 +158,31 @@ describe("belt operations", () => {
     await expect(op.accepted).resolves.toBeUndefined();
   });
 
+  test("done extending: sends $EXTDONE, done when EXTENDEDOUT and Idle, and ends the extend", async () => {
+    reply(idle(2));
+    const extend = g.machine.extendBelts();
+    reply("ok", home(3));
+    await tick();
+    const op = g.machine.doneExtending();
+    let done = false;
+    op.then(() => (done = true));
+    expect(lastSent()).toBe("$EXTDONE\n");
+    reply("ok", home(3)); // a report from before the command
+    await tick();
+    expect(done).toBe(false);
+    reply(idle(4));
+    await op;
+    await extend;
+    expect(g.machine.runningCount()).toBe(0);
+  });
+
+  test("done extending refused when not extending", async () => {
+    reply(idle(7));
+    const op = g.machine.doneExtending();
+    reply("error:3");
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 3 });
+  });
+
   test("apply tension falling back to EXTENDEDOUT fails it", async () => {
     reply(idle(4));
     const op = g.machine.applyTension();

@@ -5,7 +5,7 @@
 export const COMMANDS = {
   retract:        { api: "retractBelts()", cmd: "$ALL", status: "exists" },
   extend:         { api: "extendBelts()", cmd: "$EXT", status: "exists" },
-  doneExtending:  { api: null, cmd: null, status: "planned", note: "Extend still ends by itself at extendDist" },
+  doneExtending:  { api: "doneExtending()", cmd: "$EXTDONE", status: "exists", note: "Ends Extend where the belts are (EXTENDEDOUT). With Extend distance 0 it's the only way Extend ends, besides Stop (which also ends in EXTENDEDOUT); with a set distance it finishes early" },
   tension:        { api: "applyTension()", cmd: "$TKSLK", status: "exists", note: "Ends in READY_TO_CUT, or TENSIONED (10) when the belts don't fit the anchors" },
   release:        { api: "releaseTension()", cmd: "$CMP", status: "exists" },
   findAnchors:    { api: "calibrate()", cmd: "$CAL", status: "exists", note: "No progress field yet (issue 16)" },
@@ -13,7 +13,7 @@ export const COMMANDS = {
   removeTool:     { api: "removeTool()", cmd: "$Spindle/RemoveTool", status: "exists", note: "Mini only. Done on ok, before the board has finished; the report's TS field shows removing, then no tool" },
   watchForTool:   { api: null, cmd: null, status: "exists", note: "The spindle board loads a bit by itself when it breaks the beam (TS loading, then loaded); nothing to send" },
   setZFromStickout: { api: null, cmd: null, status: "planned", note: "Set Z from the measured stick-out. Until then the real machine's measure step ends with the user setting Z (Temporary)" },
-  setExtendDist:  { api: "setSetting() + saveConfig()", cmd: "$/Maslow_Extend_Dist=…", status: "exists", note: "0 (extend until Done extending) needs the firmware change" },
+  setExtendDist:  { api: "setSetting() + saveConfig()", cmd: "$/Maslow_Extend_Dist=…", status: "exists", note: "0: extend until Done extending (the default)" },
   setSpoilboard:  { api: "setSetting()", cmd: "$/Maslow_spoilboardThickness=…", status: "exists" },
   setStock:       { api: "setSetting()", cmd: "$/Maslow_workThickness=…", status: "exists" },
   setSettings:    { api: "setSetting() each, then saveConfig()", cmd: "$/Maslow_Work_Area_X=…, $/Maslow_Park_X=…, … then $CO", status: "exists", note: "Work area, park, scale and belt limits (device/settings.js)" },

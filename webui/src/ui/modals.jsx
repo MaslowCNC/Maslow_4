@@ -182,13 +182,11 @@ function FrameSection({ ctx, busy }) {
   const [stock, setStock] = useState(editText(d.stock ?? 0, u));
   // An untouched box keeps the device's value exactly (units.js editedMm), so a rounded inch value is never saved
   const extN = editedMm(ext, d.extendDist, u), spoilN = editedMm(spoil, d.workArea.spoil, u), stockN = editedMm(stock, d.stock, u);
-  const extOk = extN >= 0 && !(extN === 0 && d.notYet?.extendUntilDone);
+  const extOk = extN >= 0;
   return <><h4>Frame and belts</h4>
     <Row label="Extend distance" hint="0: the belts pay out until you press Done extending. Set a length if the machine stands vertically.">
       <input type="text" inputmode={numMode(u)} class="mono" value={ext} onInput={e => setExt(e.currentTarget.value)} aria-label={`Extend distance in ${unitName(u)}`} style="width:90px" /> {u}
       <button class="btn ghost" type="button" disabled={busy || !extOk || extN === d.extendDist} onClick={() => send("setExtendDist", { mm: extN })}>Save</button></Row>
-    {extN === 0 && d.notYet?.extendUntilDone &&
-      <p class="note" style="color:var(--temp)"><b>Temporary:</b> {d.notYet.extendUntilDone}</p>}
     <Row label="Spoil board thickness" hint="Raises the sled, which changes the belt angles. 0 if there isn't one.">
       <input type="text" inputmode={numMode(u)} class="mono" value={spoil} onInput={e => setSpoil(e.currentTarget.value)} aria-label={`Spoil board thickness in ${unitName(u)}`} style="width:90px" /> {u}
       <button class="btn ghost" type="button" disabled={busy || !(spoilN >= 0) || spoilN === d.workArea.spoil} onClick={() => send("setSpoilboard", { mm: spoilN })}>Save</button></Row>

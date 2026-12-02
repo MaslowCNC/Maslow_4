@@ -8,7 +8,7 @@ Maslow_calibration_grid_size: 9
 Maslow_Retract_Current_Threshold: 1300
 Maslow_Apply_Tension_Belt_Retraction_Limit: 300.000000
 Maslow_Apply_Tension_Allow_Limiting: true
-Maslow_Extend_Dist: 2600.000000
+Maslow_Extend_Dist: 0.000000
 Maslow_Scale_X: 1.000000
 Maslow_Scale_Y: 1.000000
 Maslow_debugEnabled: false

@@ -36,3 +36,51 @@ test("setSettings saves the changed machine settings, logs them with $CO, and re
   assert.equal(sim.getState().settings.scaleX, 1);
   assert.match(sim.getState().log.at(-1), /Not sent: Scale/);
 });
+
+// Retract, then Extend, with Extend distance mm
+function extending(mm) {
+  const sim = createSimulator();
+  sim.send("setExtendDist", { mm });
+  sim.send("retract");
+  sim.getState().pending.options[0].apply();
+  sim.send("extend");
+  assert.equal(sim.getState().maslow, 3);
+  return sim;
+}
+
+test("Extend distance 0: Extend waits for Done extending, which ends it in Extended", () => {
+  const sim = extending(0);
+  assert.equal(sim.getState().pending, null);   // nothing ends it by itself
+  sim.send("doneExtending");
+  const s = sim.getState();
+  assert.equal(s.maslow, 4);
+  assert.equal(s.fluid, "Idle");
+  assert.ok(s.log.some(l => l.endsWith("$EXTDONE")));
+});
+
+test("a set Extend distance ends by itself, or early with Done extending", () => {
+  let sim = extending(1200);
+  sim.getState().pending.options[0].apply();
+  assert.equal(sim.getState().maslow, 4);
+  assert.deepEqual(sim.getState().belts, [1200, 1200, 1200, 1200]);
+  sim = extending(1200);
+  sim.send("doneExtending");
+  assert.equal(sim.getState().maslow, 4);
+  assert.equal(sim.getState().pending, null);
+});
+
+test("Done extending when not extending is refused", () => {
+  const sim = createSimulator();
+  const before = sim.getState().maslow;
+  sim.send("doneExtending");
+  assert.equal(sim.getState().maslow, before);
+  assert.ok(sim.getState().log.at(-1).endsWith("error:3"));
+});
+
+test("Stop during Extend ends in Extended, marked as stopped", () => {
+  const sim = extending(0);
+  sim.send("stop");
+  const s = sim.getState();
+  assert.equal(s.maslow, 4);
+  assert.deepEqual(s.result, { step: "extend", outcome: "stopped" });
+});
