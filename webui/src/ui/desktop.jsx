@@ -4,6 +4,7 @@ import { ask, mainActions } from "../flow/asks.jsx";
 import { prose } from "../units.js";
 import { move, resize, zoneAt, neighbour, minSize, GAP, DEFAULT } from "./layout.js";
 import { Btn, BackArrow, mainButtons, AppHeader, ModePill, DetailCards, progress, Segs, StepArt, Frame, LogView, JogPad, DetailsBody, FilesBody, UploadBtn, VisReadouts, CommandBox, SaveLogBtn } from "./parts.jsx";
+import { GcodeView, LogSwitch, useLogTab } from "./gcodeview.jsx";
 
 export const StopBtn = ({ send, label = "Stop" }) => <button class="btn danger" type="button" onClick={() => send("stop")}>{label}</button>;
 
@@ -185,6 +186,7 @@ function useDock(layout, setLayout, on) {
 export function Desktop({ k, ctx, onSettings, overlay }) {
   const s = SCREENS[k];
   const [logOpen, setLogOpen] = useState(true);
+  const [logTab, setLogTab] = useLogTab();
   const [view, setView] = useState("frame");
   const [showBelts, setShowBelts] = useState(false);
   const [showMotors, setShowMotors] = useState(false);
@@ -205,8 +207,8 @@ export function Desktop({ k, ctx, onSettings, overlay }) {
         <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />
         {view === "toolpath" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
         <span class="viscap">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>
-        <div class="inset" style={logOpen ? "" : "bottom:auto"}><div class="ph"><span class="logtitle">Log<SaveLogBtn d={ctx.d} /></span><button type="button" class="linkbtn" onClick={() => setLogOpen(!logOpen)}>{logOpen ? "collapse ▾" : "expand ▸"}</button></div>
-          {logOpen && <div class="pb logbody"><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</div>}</div>
+        <div class="inset" style={logOpen ? "" : "bottom:auto"}><div class="ph"><span class="logtitle"><LogSwitch tab={logTab} setTab={setLogTab} />{logTab === "log" && <SaveLogBtn d={ctx.d} />}</span><button type="button" class="linkbtn" onClick={() => setLogOpen(!logOpen)}>{logOpen ? "collapse ▾" : "expand ▸"}</button></div>
+          {logOpen && <div class="pb logbody">{logTab === "gcode" ? <GcodeView d={ctx.d} /> : <><LogView d={ctx.d} />{ctx.commandBox && <CommandBox d={ctx.d} send={ctx.send} />}</>}</div>}</div>
       </div></>),
     cards: P("cards", "cardpanel", <div class="viscards"><DetailCards k={k} d={ctx.d} a={ctx.a} /></div>),
     jog: P("jog", "", <><div class="ph">Jog / Home<small></small></div><div class="pb"><JogPad k={k} d={ctx.d} send={ctx.send} /></div></>),
