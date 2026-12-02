@@ -101,3 +101,98 @@ describe("what each stream reports as an update", () => {
     expect(offered("release", "fluidnc v1.26.0")).toBe(true);
   });
 });
+
+describe("Nightly", () => {
+  const sha = "8700a9bf9c0ffee0123456789abcdef012345678";
+  const nightly = { ...rel("nightly", true), body: `Automated build.\r\n\r\nCommit: ${sha}\r\nVersion: v1.28.0-exp.2-5-g8700a9bf9` };
+
+  // A stand-in for GitHub's compare API: answers with the given status and records the URL.
+  const compareApi = (status: string | null, ok = true) => {
+    const calls: string[] = [];
+    const fetchFn = async (url: string) => {
+      calls.push(url);
+      return { ok, json: async () => ({ status }) };
+    };
+    return { calls, fetchFn };
+  };
+
+  test("releaseCommit reads the Commit: line nightly.yml writes", () => {
+    expect(api.releaseCommit(nightly)).toBe(sha);
+    expect(api.releaseCommit(rel("nightly", true))).toBeNull();
+    expect(api.releaseCommit({ body: "no commit here" })).toBeNull();
+  });
+
+  test("versionRef finds the commit, or the tag of a build made exactly at one", () => {
+    expect(api.versionRef("fluidnc v1.28.0-exp.2 (maslow-main-8700a9bf9)")).toBe("8700a9bf9");
+    expect(api.versionRef("fluidnc v1.26.0 (claude/zhome-popup-tweaks-71ab5d-8700a9bf9-dirty)")).toBe("8700a9bf9");
+    expect(api.versionRef("github.com/BarbourSmith/ESP3D-WEBUI@v1.28.0-exp.2-5-g8700a9bf9")).toBe("8700a9bf9");
+    expect(api.versionRef("github.com/BarbourSmith/ESP3D-WEBUI@v1.28.0-exp.2-5-g8700a9bf9-dirty")).toBe("8700a9bf9");
+    expect(api.versionRef("fluidnc v1.28.0")).toBe("v1.28.0");
+    expect(api.versionRef("fluidnc v1.28.0-exp.1-dirty")).toBe("v1.28.0-exp.1");
+    expect(api.versionRef("")).toBeNull();
+  });
+
+  test("the build the nightly was made from is up to date, without asking GitHub", async () => {
+    const { calls, fetchFn } = compareApi("ahead");
+    expect(await api.isNightlyNewer("fluidnc v1.28.0-exp.2 (maslow-main-8700a9bf9)", nightly, fetchFn)).toBe(false);
+    expect(await api.isNightlyNewer("github.com/BarbourSmith/ESP3D-WEBUI@v1.28.0-exp.2-5-g8700a9bf9", nightly, fetchFn)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  test("a nightly ahead of the running build is offered; one behind is not", async () => {
+    const ahead = compareApi("ahead");
+    expect(await api.isNightlyNewer("fluidnc v1.28.0-exp.2 (maslow-main-1234567)", nightly, ahead.fetchFn)).toBe(true);
+    expect(ahead.calls[0]).toContain(`/compare/1234567...${sha}`);
+
+    expect(await api.isNightlyNewer("fluidnc v1.28.0-exp.2 (maslow-main-1234567)", nightly, compareApi("behind").fetchFn)).toBe(false);
+    expect(await api.isNightlyNewer("fluidnc v1.28.0-exp.2 (maslow-main-1234567)", nightly, compareApi("identical").fetchFn)).toBe(false);
+    // Another branch's build: the nightly is a different build, so offer it.
+    expect(await api.isNightlyNewer("fluidnc v1.28.0-exp.2 (firmwarerewrite-1234567)", nightly, compareApi("diverged").fetchFn)).toBe(true);
+  });
+
+  test("a release build is compared by its tag", async () => {
+    const behind = compareApi("behind");
+    expect(await api.isNightlyNewer("fluidnc v1.29.0", nightly, behind.fetchFn)).toBe(false);
+    expect(behind.calls[0]).toContain(`/compare/v1.29.0...${sha}`);
+  });
+
+  test("when it can't be told, the nightly is offered", async () => {
+    const current = "fluidnc v1.28.0-exp.2 (maslow-main-1234567)";
+    expect(await api.isNightlyNewer(current, nightly, compareApi(null, false).fetchFn)).toBe(true);  // 404: commit not on GitHub
+    expect(await api.isNightlyNewer(current, nightly, async () => { throw new Error("offline"); })).toBe(true);
+    expect(await api.isNightlyNewer(current, rel("nightly", true), compareApi("behind").fetchFn)).toBe(true);  // no Commit: line
+    expect(await api.isNightlyNewer("", nightly, compareApi("behind").fetchFn)).toBe(true);
+  });
+
+  test("isUpdate compares versions for tagged releases and commits for the nightly", async () => {
+    const { calls, fetchFn } = compareApi("ahead");
+    expect(await api.isUpdate("fluidnc v1.27.0 (maslow-main-1234567)", rel("v1.28.0"), fetchFn)).toBe(true);
+    expect(await api.isUpdate("fluidnc v1.28.0", rel("v1.28.0"), fetchFn)).toBe(false);
+    expect(calls).toEqual([]);
+    expect(await api.isUpdate("fluidnc v1.28.0", nightly, fetchFn)).toBe(true);
+    expect(calls.length).toBe(1);
+  });
+
+  test("the dialog names the nightly by its dated release name", () => {
+    expect(api.releaseLabel({ ...nightly, name: "Nightly 2026-12-02 (8700a9bf9)" })).toBe("Nightly 2026-12-02 (8700a9bf9)");
+    expect(api.releaseLabel(nightly)).toBe("nightly (8700a9bf9)");
+    expect(api.releaseLabel({ ...rel("v1.28.0"), name: "v1.28.0 - Firmware Release" })).toBe("v1.28.0");
+  });
+
+  test("the nightly installs only from its own mirror, never from latest", () => {
+    expect(api.mirrorCandidates("nightly", "firmware.bin")).toEqual([
+      "https://raw.githubusercontent.com/MaslowCNC/Maslow_4/nightly-web-assets/web-assets/nightly/firmware.bin",
+    ]);
+    expect(api.mirrorCandidates("v1.28.0-exp.1", "firmware.bin")).toEqual([
+      "https://raw.githubusercontent.com/MaslowCNC/Maslow_4/Maslow-Main/web-assets/v1.28.0-exp.1/firmware.bin",
+      "https://raw.githubusercontent.com/MaslowCNC/Maslow_4/Maslow-Main/web-assets/latest/firmware.bin",
+    ]);
+  });
+
+  test("Release and Experimental never pick the nightly, even when it is the newest release", () => {
+    const list = [{ ...nightly, prerelease: false }, ...releases];  // even if someone unflags it
+    expect(api.selectReleaseForStream(releases, "release").tag_name).not.toBe("nightly");
+    expect(api.selectReleaseForStream(releases, "experimental").tag_name).not.toBe("nightly");
+    expect(api.selectReleaseForStream(list, "experimental").tag_name).not.toBe("nightly");
+  });
+});
