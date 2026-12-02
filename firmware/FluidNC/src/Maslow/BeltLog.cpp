@@ -10,7 +10,9 @@
 #include "../Planner.h"  // plan_get_current_block()
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <esp_task_wdt.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace BeltLog {
@@ -79,14 +81,23 @@ namespace BeltLog {
     size_t count() { return _count; }
     size_t capacity() { return _capacity; }
 
+    // Writes v (mm) with three decimals using integer formatting: %f is slow enough that a full
+    // buffer took longer than the task watchdog allows
+    static int formatMm(char* out, size_t room, float v) {
+        long um  = lroundf(v * 1000);
+        long mag = um < 0 ? -um : um;
+        return snprintf(out, room, "%s%ld.%03ld", um < 0 ? "-" : "", mag / 1000, mag % 1000);
+    }
+
     bool save(const char* path, std::string& why) {
         if (!samples || _count == 0) {
             why = "nothing recorded";
             return false;
         }
-        // This runs on the protocol task, whose 8 KB stack the SD driver also needs: a 4 KB buffer
-        // there overflowed it (panic in the SPI driver, 2026-12-02).  Internal DMA memory also
-        // spares the SPI driver a bounce buffer.
+        // This runs on the protocol task, which is on the 5 s task watchdog (Maslow_::update()
+        // feeds it) and has an 8 KB stack: so the buffer is on the heap, internal DMA memory to
+        // spare the SPI driver a bounce buffer, and the watchdog is fed after every chunk.  A save
+        // without that panicked m4 twice on 2026-12-02.
         constexpr size_t BUF_SIZE = 4096;
         char*            buf      = static_cast<char*>(heap_caps_malloc(BUF_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
         if (!buf) {
@@ -99,18 +110,15 @@ namespace BeltLog {
             size_t     len = snprintf(buf, BUF_SIZE, "us,arm,target,position,pwm,line\n");
             for (size_t i = 0; i < _count; i++) {
                 const Sample& s = samples[i];
-                len += snprintf(buf + len,
-                                BUF_SIZE - len,
-                                "%u,%u,%.3f,%.3f,%d,%d\n",
-                                unsigned(s.us),
-                                unsigned(s.arm),
-                                s.target,
-                                s.position,
-                                int(s.pwm),
-                                int(s.line));
+                len += snprintf(buf + len, BUF_SIZE - len, "%u,%u,", unsigned(s.us), unsigned(s.arm));
+                len += formatMm(buf + len, BUF_SIZE - len, s.target);
+                buf[len++] = ',';
+                len += formatMm(buf + len, BUF_SIZE - len, s.position);
+                len += snprintf(buf + len, BUF_SIZE - len, ",%d,%d\n", int(s.pwm), int(s.line));
                 if (len > BUF_SIZE - 100) {
                     file.write(reinterpret_cast<uint8_t*>(buf), len);
                     len = 0;
+                    esp_task_wdt_reset();
                 }
             }
             file.write(reinterpret_cast<uint8_t*>(buf), len);
