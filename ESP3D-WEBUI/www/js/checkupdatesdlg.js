@@ -109,7 +109,7 @@ function compareVersions(a, b) {
 /** Select the best release from the list based on the configured stream.
  *
  * Tag convention (see .github/workflows/release.yml and nightly.yml):
- *   nightly      — rolling pre-release, rebuilt whenever Maslow-Main's firmware or UI changes;
+ *   nightly      — rolling pre-release, rebuilt daily when Maslow-Main's firmware or UI changed;
  *                  tag_name is literally "nightly"
  *   experimental — versioned pre-release; tag_name matches v*-exp* (e.g. v1.2.3-exp.1)
  *   release      — stable full release; tag_name is bare semver (e.g. v1.2.3)
@@ -202,6 +202,17 @@ async function isNightlyNewer(currentVersion, release, fetchFn = fetch) {
     }
 }
 
+/**
+ * How the dialog names a release: its tag, or for the nightly the release name nightly.yml
+ * gives it, "Nightly 2026-12-02 (8700a9bf9)".
+ */
+function releaseLabel(release) {
+    if (release.tag_name !== NIGHTLY_TAG) return release.tag_name || "";
+    if (release.name) return release.name;
+    const commit = releaseCommit(release);
+    return commit ? `${NIGHTLY_TAG} (${commit.slice(0, 9)})` : NIGHTLY_TAG;
+}
+
 /** Is release an update for a build reporting currentVersion? */
 function isUpdate(currentVersion, release, fetchFn = fetch) {
     if (release.tag_name === NIGHTLY_TAG) {
@@ -273,8 +284,7 @@ async function handleReleaseFetched(release, stream) {
         return;
     }
 
-    const nightlyCommit = release.tag_name === NIGHTLY_TAG ? releaseCommit(release) : null;
-    const latestTag = (release.tag_name || "") + (nightlyCommit ? ` (${nightlyCommit.slice(0, 9)})` : "");
+    const latestTag = releaseLabel(release);
     const currentFw = fw_version || "";
     const currentUi = web_ui_version || "";
 
@@ -553,6 +563,6 @@ function setProgress(pct) {
 if (typeof globalThis !== "undefined") {
     globalThis.__checkUpdatesTestApi = {
         parseVersion, compareVersions, selectReleaseForStream, isNewerVersion,
-        releaseCommit, versionRef, isNightlyNewer, isUpdate, mirrorCandidates,
+        releaseCommit, versionRef, isNightlyNewer, isUpdate, releaseLabel, mirrorCandidates,
     };
 }

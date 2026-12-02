@@ -99,10 +99,11 @@ architecture rules". They apply to every agent. Follow them.
   `-` suffix makes a pre-release (never "Latest"), a bare `vX.Y.Z` the latest full release. Whether
   the picked release is an update is decided by strict semver
   (`v1.28.0-exp.1` < `-exp.2` < `-exp.10` < `v1.28.0`).
-- Nightlies: `nightly.yml` runs on every push to `Maslow-Main` that touches `firmware/`,
-  `ESP3D-WEBUI/` or the packaging, and on demand (Actions > Nightly Firmware > Run workflow). It
-  moves the `nightly` tag to the built commit and replaces the one rolling `nightly` release
-  (always a pre-release, never "Latest"). Its mirror is `web-assets/nightly/` on the
+- Nightlies: `nightly.yml` runs daily at 05:00 UTC and on demand (Actions > Nightly Firmware >
+  Run workflow). It builds `Maslow-Main` only if `firmware/`, `ESP3D-WEBUI/` or the packaging
+  changed since the commit the `nightly` tag points at (a manual run can force it). It moves the
+  `nightly` tag to the built commit and replaces the one rolling `nightly` release, named
+  `Nightly YYYY-MM-DD (<commit>)` (always a pre-release, never "Latest"). Its mirror is `web-assets/nightly/` on the
   `nightly-web-assets` branch, force-pushed as a single commit, not on `Maslow-Main`. Only the
   Nightly stream offers it, and only when the GitHub compare API says its commit (the `Commit:`
   line in the release notes) is ahead of, or diverged from, the machine's build. Don't create or

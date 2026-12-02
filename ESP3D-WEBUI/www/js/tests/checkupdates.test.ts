@@ -173,6 +173,12 @@ describe("Nightly", () => {
     expect(calls.length).toBe(1);
   });
 
+  test("the dialog names the nightly by its dated release name", () => {
+    expect(api.releaseLabel({ ...nightly, name: "Nightly 2026-12-02 (8700a9bf9)" })).toBe("Nightly 2026-12-02 (8700a9bf9)");
+    expect(api.releaseLabel(nightly)).toBe("nightly (8700a9bf9)");
+    expect(api.releaseLabel({ ...rel("v1.28.0"), name: "v1.28.0 - Firmware Release" })).toBe("v1.28.0");
+  });
+
   test("the nightly installs only from its own mirror, never from latest", () => {
     expect(api.mirrorCandidates("nightly", "firmware.bin")).toEqual([
       "https://raw.githubusercontent.com/MaslowCNC/Maslow_4/nightly-web-assets/web-assets/nightly/firmware.bin",

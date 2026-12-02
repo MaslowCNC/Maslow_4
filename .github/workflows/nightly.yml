@@ -1,7 +1,8 @@
 name: Nightly Firmware
 
-# Builds Maslow-Main whenever something that ships in the firmware changes, and publishes it as
-# the one rolling GitHub release tagged "nightly". The web UI offers that release only to machines
+# Once a day, if anything that ships in the firmware changed on Maslow-Main since the last nightly,
+# builds it and publishes it as the one rolling GitHub release tagged "nightly", named
+# "Nightly YYYY-MM-DD (<commit>)". The web UI offers that release only to machines
 # whose Preferences > Update stream is "Nightly (latest)" (checkupdatesdlg.js).
 #
 # What a run may touch, and nothing else:
@@ -13,18 +14,14 @@ name: Nightly Firmware
 # with release.yml.
 
 on:
-  push:
-    branches:
-      - Maslow-Main
-    paths:
-      - 'firmware/**'
-      - 'ESP3D-WEBUI/**'
-      - 'release-manifest.json'
-      - 'scripts/package_release.py'
-      - 'scripts/release/**'
-      - '.github/workflows/nightly.yml'
-      - '.github/workflows/build-firmware.yml'
+  schedule:
+    - cron: '0 5 * * *'  # 05:00 UTC, about midnight US Eastern
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'Build even if nothing changed since the last nightly'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,6 +30,10 @@ env:
   NIGHTLY_BRANCH: Maslow-Main
   NIGHTLY_TAG: nightly
   MIRROR_BRANCH: nightly-web-assets
+  # A nightly is built only when one of these changed since the commit the nightly tag points at.
+  SHIPPED_PATHS: >-
+    firmware ESP3D-WEBUI release-manifest.json scripts/package_release.py scripts/release
+    .github/workflows/nightly.yml .github/workflows/build-firmware.yml
 
 jobs:
   prepare:
@@ -40,6 +41,8 @@ jobs:
     outputs:
       sha: ${{ steps.meta.outputs.sha }}
       matrix: ${{ steps.meta.outputs.matrix }}
+      changed: ${{ steps.changed.outputs.changed }}
+      date: ${{ steps.meta.outputs.date }}
     steps:
       - name: Only build the nightly branch
         if: github.ref != format('refs/heads/{0}', env.NIGHTLY_BRANCH)
@@ -51,6 +54,26 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check for changes since the last nightly
+        id: changed
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.force }}" = "true" ]; then
+            echo "Forced build."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif ! git rev-parse -q --verify "refs/tags/$NIGHTLY_TAG" >/dev/null; then
+            echo "No nightly yet."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "refs/tags/$NIGHTLY_TAG" "$GITHUB_SHA" -- $SHIPPED_PATHS; then
+            echo "Nothing shipped changed since $(git rev-parse --short "refs/tags/$NIGHTLY_TAG"); no nightly today."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --stat "refs/tags/$NIGHTLY_TAG" "$GITHUB_SHA" -- $SHIPPED_PATHS | tail -1
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Resolve commit and target matrix
         id: meta
@@ -59,11 +82,13 @@ jobs:
           MATRIX="$(python3 -c "import json, pathlib; manifest = json.loads(pathlib.Path('release-manifest.json').read_text()); print(json.dumps([target['env'] for target in manifest['targets']]))")"
           echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u '+%Y-%m-%d')" >> "$GITHUB_OUTPUT"
           echo "Nightly for $GITHUB_SHA using targets: $MATRIX"
 
-  # A newer push cancels a build that is still running.
+  # A newer run cancels a build that is still running.
   build:
     needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
     concurrency:
       group: nightly-build
       cancel-in-progress: true
@@ -83,6 +108,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       SHA: ${{ needs.prepare.outputs.sha }}
+      BUILD_DATE: ${{ needs.prepare.outputs.date }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -125,7 +151,7 @@ jobs:
             echo
             echo "Commit: $SHA"
             echo "Version: $DESCRIBE"
-            echo "Built: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "Built: $BUILD_DATE"
             if [ -n "$LAST_TAG" ]; then
               echo
               echo "Changes since $LAST_TAG: https://github.com/$GITHUB_REPOSITORY/compare/$LAST_TAG...$SHA"
@@ -192,7 +218,8 @@ jobs:
       - name: Update the nightly release
         run: |
           set -euo pipefail
-          TITLE="Nightly build ($(git rev-parse --short "$SHA"))"
+          # checkupdatesdlg.js shows this name as the nightly's version.
+          TITLE="Nightly $BUILD_DATE ($(git rev-parse --short=9 "$SHA"))"
           NOTES_FILE='dist/release-notes.md'
 
           mapfile -t desired_assets < <(
