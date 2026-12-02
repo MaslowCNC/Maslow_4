@@ -84,14 +84,23 @@ namespace BeltLog {
             why = "nothing recorded";
             return false;
         }
+        // This runs on the protocol task, whose 8 KB stack the SD driver also needs: a 4 KB buffer
+        // there overflowed it (panic in the SPI driver, 2026-12-02).  Internal DMA memory also
+        // spares the SPI driver a bounce buffer.
+        constexpr size_t BUF_SIZE = 4096;
+        char*            buf      = static_cast<char*>(heap_caps_malloc(BUF_SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+        if (!buf) {
+            why = "no memory for the write buffer";
+            return false;
+        }
+        bool ok = true;
         try {
             FileStream file(path, "w", SD);
-            char       buf[4096];
-            size_t     len = snprintf(buf, sizeof(buf), "us,arm,target,position,pwm,line\n");
+            size_t     len = snprintf(buf, BUF_SIZE, "us,arm,target,position,pwm,line\n");
             for (size_t i = 0; i < _count; i++) {
                 const Sample& s = samples[i];
                 len += snprintf(buf + len,
-                                sizeof(buf) - len,
+                                BUF_SIZE - len,
                                 "%u,%u,%.3f,%.3f,%d,%d\n",
                                 unsigned(s.us),
                                 unsigned(s.arm),
@@ -99,7 +108,7 @@ namespace BeltLog {
                                 s.position,
                                 int(s.pwm),
                                 int(s.line));
-                if (len > sizeof(buf) - 100) {
+                if (len > BUF_SIZE - 100) {
                     file.write(reinterpret_cast<uint8_t*>(buf), len);
                     len = 0;
                 }
@@ -107,8 +116,9 @@ namespace BeltLog {
             file.write(reinterpret_cast<uint8_t*>(buf), len);
         } catch (...) {
             why = "can't write " + std::string(path);
-            return false;
+            ok  = false;
         }
-        return true;
+        heap_caps_free(buf);
+        return ok;
     }
 }

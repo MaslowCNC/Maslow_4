@@ -27,6 +27,21 @@ Format: **title** — what goes wrong, where, and how we found it.
   closed after 250 ms. Only a debug line on USB serial records it. This can lose state lines,
   warnings and errors.
 
+## Medium: belt motion
+
+- [ ] **Motor driver faults when one belt holds the sled near its anchor.** On m4 (vertical
+  frame) a job's part close to the TR anchor gave 424 "Servo fault!" warnings (DRV8876 nFAULT),
+  one every ~40 ms for 38 s, with TR current ~3370 counts: TR holds the sled up against the other
+  three belts. Today only a warning. Halting the job is a stopgap; something gentler is wanted
+  (lower feed or a reduced-load mode near the anchors, or a work-area limit). Seen 2026-12-02,
+  `test-4.gcode`, part 3 around machine (658, 275); notes `pid-tuning-2026-12-02.md`.
+- [ ] **Belts pay out when position control stops at the end of a job.** At job end
+  `beltsHeld()` goes false and the motors switch off. On m4 with the sled at machine (846, −170)
+  TR then read 7.8 mm and BR 4.5 mm longer than their last targets. Seen 2026-12-02.
+- [ ] **`BE` is stale while the belts aren't held.** `MotorUnit::setpoint` only follows the
+  step counters while held, so after Apply Tension (which resyncs the counters) an Idle report
+  showed BE +5.6 mm on TL with nothing wrong. Seen 2026-12-02.
+
 ## Medium: stopping
 
 
