@@ -8,13 +8,25 @@
 #include "Arduino.h"
 #include "Wire.h"
 #include "AS5600.h"
-#include "MiniPID.h"  //https://github.com/tekdemo/MiniPID
 #include "DCMotor.h"
 #include "memory"
 #include "SparkFun_I2C_Mux_Arduino_Library.h"
 
 class MotorUnit {
 public:
+    // Belt position control, shared by all four arms.  $BPID changes it at runtime; it is not saved,
+    // so a reboot restores these defaults: P only, with the 75 PWM floor.
+    struct Control {
+        double p     = 300;  // PWM per mm of error
+        double i     = 0;    // PWM per mm*s of error, built up only while the belts are under control
+        double d     = 0;    // PWM per mm/s of velocity error (target velocity minus belt velocity)
+        double v     = 0;    // feed-forward, PWM per mm/s of target velocity
+        double iMax  = 300;  // limit on the I term's PWM
+        int    floor = 75;   // PWM that an output of 0 maps to (runAtPWM scales 0..1023 onto floor..1023)
+        double tauMs = 10;   // time constant of the filters on the target and belt velocities
+    };
+    static Control control;
+
     void     begin(int forwardPin, int backwardPin, int readbackPin, int encoderAddress, int channel1, int channel2);
     bool     zero();
     void     setTarget(double newTarget);
@@ -31,6 +43,8 @@ public:
     void     stop();
     bool     updateEncoderPosition();
     double   recomputePID();
+    // True once after each successful encoder read, for the $BLOG capture
+    bool     takeFreshRead();
     void     decompressBelt();
     void     driveOut(int speed);  // Drive motor outward at specified PWM speed (0-1023)
     bool     comply();
@@ -66,7 +80,6 @@ public:
 private:
     int     _encoderAddress;
     AS5600  encoder;
-    MiniPID positionPID;  //These are the P,I,D values for the servo motors
     DCMotor motor;
     double  setpoint                           = 0.0;
     double  _mmPerRevolution                   = 43.975;  //If the amount of belt extended is too long, this number needs to be bigger
@@ -80,6 +93,17 @@ private:
     double  encoderReadFailurePrintTime        = millis();
     uint32_t _encoderReads                     = 0;
     uint32_t _encoderReadFailures              = 0;
+    // Position control state (see recomputePID): target and belt velocities, filtered, from
+    // successive encoder reads; the I term's PWM; when the PID last ran
+    unsigned long _velMicros      = 0;
+    double        _velPosition    = 0;
+    double        _velTarget      = 0;
+    double        _beltVelocity   = 0;
+    double        _targetVelocity = 0;
+    double        _iTerm          = 0;
+    unsigned long _pidMicros      = 0;
+    bool          _freshRead      = false;
+    void          trackVelocity();
     //unsigned long lastCallGetPos = millis();
 
     //variables to keep track of the motor current and belt speed

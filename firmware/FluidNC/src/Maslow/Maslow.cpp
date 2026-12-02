@@ -13,6 +13,7 @@
 #include "../GCode.h"
 #include "../Spindles/SpindleBoard.h"
 #include "BoardId.h"
+#include "BeltLog.h"
 #include "../Job.h"        // Job::abort()
 #include "../FluidPath.h"  // SD volume
 #include <cmath>
@@ -528,10 +529,12 @@ double Maslow_::getTargetZ() {
 
 //updates motor powers for all axis, based on targets set by setTargets()
 void Maslow_::recomputePID() {
-    axis[_BL].recomputePID();
-    axis[_BR].recomputePID();
-    axis[_TR].recomputePID();
-    axis[_TL].recomputePID();
+    for (int arm : { _BL, _BR, _TR, _TL }) {
+        double pwm = axis[arm].recomputePID();
+        if (axis[arm].takeFreshRead() && BeltLog::recording()) {
+            BeltLog::record(arm, axis[arm].getTarget(), axis[arm].getPosition(), pwm);
+        }
+    }
 
     digitalWrite(coolingFanPin, HIGH);  //keep the cooling fan on
 

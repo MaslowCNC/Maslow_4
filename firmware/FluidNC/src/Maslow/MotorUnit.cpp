@@ -9,16 +9,18 @@
 #include "../Report.h"
 #include "Maslow.h"
 #include "BoardId.h"
+#include <algorithm>
 #include <cmath>
 
 // MASLOW_DISABLE_BOOT_SELFTEST is defined in Maslow.h. When 1, missing hardware is
 // logged as a warning instead of latching Maslow.error and blocking startup, so the
 // controller can run without motors and encoders attached for bench testing.
 
-// PID controller tuning
-#define P 300
-#define I 0
-#define D 0
+MotorUnit::Control MotorUnit::control;
+
+// A target velocity above this is a jump of the target, not motion (the belt axes' max_rate is
+// 2000 mm/min, 33 mm/s), so the feed-forward and D terms don't kick on one
+constexpr double MAX_TRACKED_VELOCITY = 60;  // mm/s
 
 //------------------------------------------------------
 //------------------------------------------------------ Core utility functions
@@ -51,9 +53,6 @@ void MotorUnit::begin(int forwardPin, int backwardPin, int readbackPin, int enco
     } else {
         motor.begin(forwardPin, backwardPin, readbackPin, channel1, channel2);
     }
-
-    positionPID.setPID(P, I, D);
-    positionPID.setOutputLimits(-1023, 1023);
 
 #if MASLOW_DISABLE_BOOT_SELFTEST
     log_warn("Motor self-test skipped on " << encAddrLabel.c_str() << " (boot self-test disabled)");
@@ -169,6 +168,7 @@ bool MotorUnit::updateEncoderPosition() {
             _encoderReadFailures++;
             return false;
         }
+        trackVelocity();
         return true;
     } else if (millis() - encoderReadFailurePrintTime > 5000) {
         encoderReadFailurePrintTime = millis();
@@ -188,11 +188,64 @@ double MotorUnit::getPositionError() {
     return getPosition() - setpoint;
 }
 
-// Recomputes the PID and drives the output
-double MotorUnit::recomputePID() {
-    _commandPWM = positionPID.getOutput(getPosition(), setpoint);
+// Updates the filtered target and belt velocities after a good encoder read.  Each belt is read
+// only every few update() calls (~2 ms), so this, not recomputePID(), is where velocities change.
+void MotorUnit::trackVelocity() {
+    unsigned long now      = micros();
+    double        position = getPosition();
+    double        dt       = (now - _velMicros) / 1e6;
+    if (_velMicros != 0 && dt > 0.0002 && dt < 0.1) {
+        double a          = dt / (control.tauMs / 1000.0 + dt);
+        double beltVel    = std::clamp((position - _velPosition) / dt, -MAX_TRACKED_VELOCITY, MAX_TRACKED_VELOCITY);
+        double targetVel  = std::clamp((setpoint - _velTarget) / dt, -MAX_TRACKED_VELOCITY, MAX_TRACKED_VELOCITY);
+        _beltVelocity    += a * (beltVel - _beltVelocity);
+        _targetVelocity  += a * (targetVel - _targetVelocity);
+    } else {
+        _beltVelocity   = 0;
+        _targetVelocity = 0;
+    }
+    _velMicros   = now;
+    _velPosition = position;
+    _velTarget   = setpoint;
+    _freshRead   = true;
+}
 
-    motor.runAtPWM(_commandPWM);
+bool MotorUnit::takeFreshRead() {
+    bool fresh = _freshRead;
+    _freshRead = false;
+    return fresh;
+}
+
+// Recomputes the PID and drives the output.  Runs on every update() while the belts are under
+// control, with the gains in MotorUnit::control.  With the defaults (P only) this is 300 * error.
+double MotorUnit::recomputePID() {
+    unsigned long now = micros();
+    double        dt  = (now - _pidMicros) / 1e6;
+    _pidMicros        = now;
+    if (dt > 0.05) {  // the belts were not under control until now: start the I term afresh
+        _iTerm = 0;
+        dt     = 0;
+    }
+
+    double error  = setpoint - getPosition();
+    double output = control.p * error;
+    if (control.d != 0) {
+        output += control.d * (_targetVelocity - _beltVelocity);
+    }
+    if (control.v != 0) {
+        output += control.v * _targetVelocity;
+    }
+    if (control.i != 0) {
+        double iTerm = std::clamp(_iTerm + control.i * error * dt, -control.iMax, control.iMax);
+        // Don't wind it up while the output is saturated
+        if (std::abs(output + iTerm) < 1023 || std::abs(iTerm) < std::abs(_iTerm)) {
+            _iTerm = iTerm;
+        }
+        output += _iTerm;
+    }
+    _commandPWM = std::clamp(output, -1023.0, 1023.0);
+
+    motor.runAtPWM(_commandPWM, control.floor);
 
     return _commandPWM;
 }
@@ -489,7 +542,7 @@ void MotorUnit::reset() {
 // Resets PID state to clear any accumulated integral term.
 // Call this after a hard stop to prevent residual I-term motion.
 void MotorUnit::resetPID() {
-    positionPID.reset();
+    _iTerm = 0;
 }
 
 //sets the encoder position to 0
