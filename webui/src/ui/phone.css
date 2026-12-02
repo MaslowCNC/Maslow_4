@@ -37,7 +37,7 @@
 .pt-draw { position: relative; flex: 1 1 auto; min-height: 160px; background: var(--panel); border-radius: 12px; overflow: hidden; }
 .pt-draw .framesvg { position: absolute; inset: 0; }
 
-.pt-jog, .pt-files, .pt-info { display: grid; gap: 10px; align-content: start; }
+.pt-jog, .pt-files, .pt-info, .pt-macros { display: grid; gap: 10px; align-content: start; }
 .pt-jog .note { margin: 0; }
 .pt-log { min-height: 0; }
 
