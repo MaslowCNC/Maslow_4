@@ -3,10 +3,11 @@
 //   - the work area: Settings › Frame and belts (0 = automatic, 80 % × 60 % of the frame), centred on the frame's
 //     centre plus the centre offset, as the current UI's getWorkAreaBounds() does;
 //   - the frame: the rectangle inside the four anchors, centred on machine 0, 0. Past it the sled can't go.
-// Plain JS, no UI code. Tests: fit.test.js.
+// Plain JS, no UI code. Tests: fit.test.js. Below: the depth check (jobDepth).
 
 import { effectiveWorkArea } from "../device/settings.js";
-import { fmt, fmtU } from "../units.js";
+import { fmt, fmtU, fmtProse } from "../units.js";
+import { helperZ } from "./screens.js";
 
 // Rounding slack, as the current UI's WORK_AREA_BOUNDS_EPSILON_MM
 const EPS = 0.5;
@@ -60,4 +61,40 @@ export function jobPlacement(extent, unit = "mm") {
   if (!extent) return "";
   const n = (v) => fmt(v, unit, "size").replace("-", "−");
   return `X ${n(extent.min.x)} to ${n(extent.max.x)}, Y ${n(extent.min.y)} to ${n(extent.max.y)}`;
+}
+
+// Can the loaded bit reach the file's deepest cut? The depth is how far the deepest cutting move goes below work Z 0
+// (the reader's extent.min.z, always mm whatever the file's G20 / G21; rapids are left out). It's checked against:
+//   - the bit: its stick-out (socket face to tip) less DEPTH_MARGIN, so the socket and collet nut stay clear of the
+//     work. Known only when Set Z (auto) set work Z 0 from it: the stick-out typed or taken from the tool library;
+//   - Z travel (Maslow Mini): machine Z 0 is the top of travel and Z goes Z_TRAVEL below it, so from work Z 0 the bit
+//     can go Z_TRAVEL + wco.z deeper. Seat to work is 31 mm, so that's at least 69 mm plus the stick-out: the bit is
+//     almost always the tighter limit, but a Z 0 set manually low down can make Z travel the one.
+// A warning, never a block: the bit may be longer than recorded. Unknown stick-out and no Z travel: nothing to say.
+// 3 mm: the stick-out is measured from the socket face, the lowest part of the spindle around the bit, and a cut
+// right at the full stick-out would rub that face on the work (or on chips left on it).
+export const DEPTH_MARGIN = 3;
+// The Mini's Z max_travel_mm (firmware/FluidNC/data/maslow-mini.yaml); soft limits are off, so nothing else stops it
+export const Z_TRAVEL = 100;
+
+// The stick-out work Z 0 was set from, or null: a.stickout counts only while the work offset is still the one the
+// Set Z helper made from it (Set Z manually or Reset Z since then changes it)
+export const stickoutInUse = (stickout, wco) =>
+  stickout > 0 && wco && Math.abs(wco.z - helperZ(stickout)) < 0.005 ? stickout : null;
+
+// extent: the reader's; stickout: stickoutInUse(), or null; zTravel: the room below machine Z 0 (Z_TRAVEL on a Mini),
+// or null; wco: the work offset. Returns null when there's nothing to check, else { level: "ok" | "deep", depth, reach,
+// by: "bit" | "z", text }
+export function jobDepth(extent, stickout, zTravel, wco, unit = "mm") {
+  if (!extent || !(extent.min.z < 0)) return null;
+  const depth = -extent.min.z, limits = [];
+  if (stickout > 0) limits.push({ by: "bit", reach: stickout - DEPTH_MARGIN });
+  if (zTravel > 0 && wco) limits.push({ by: "z", reach: zTravel + wco.z });
+  if (!limits.length) return null;
+  const { by, reach } = limits.reduce((m, l) => (l.reach < m.reach ? l : m));
+  if (depth <= reach + 0.05) return { level: "ok", depth, reach, by, text: "" };
+  const D = fmtU(depth, unit, "fine");
+  return { level: "deep", depth, reach, by, text: by === "bit"
+    ? `The file cuts ${D} deep, but the bit sticks out ${fmtU(stickout, unit, "fine")}: it can cut ${fmtU(Math.max(0, reach), unit, "fine")} deep, keeping ${fmtProse(DEPTH_MARGIN, unit)} clear of the spindle.`
+    : `The file cuts ${D} deep, but Z can only go ${fmtU(Math.max(0, reach), unit, "fine")} below work Z 0.` };
 }

@@ -2,6 +2,7 @@ import { createContext } from "preact";
 import { useState, useRef, useLayoutEffect, useEffect, useContext } from "preact/hooks";
 import { fmt, fmtU, prose, parseLength, numMode, JOG_STEPS, JOG_DEFAULT, unitName } from "../units.js";
 import { jobPlacement } from "../flow/fit.js";
+import { depthFor } from "../flow/asks.jsx";
 import { downloadLog } from "./logfile.js";
 import { adcToMilliamps } from "../device/jobrecord.js";
 import { STEPS, SCREENS, isSetup } from "../flow/screens.js";
@@ -365,8 +366,10 @@ function FileCard({ d, a }) {
     : f.w ? `${fmt(f.w, u, "size")} × ${fmtU(f.h, u, "size")}` : null;
   const depth = e ? `${fmtU(Math.max(0, -e.min.z), u, "fine")} deep` : f.depth != null ? `${fmtU(f.depth, u, "fine")} deep` : null;
   const extra = [size, depth, f.minutes ? `about ${f.minutes} min` : null, g?.lineCount ? `${g.lineCount.toLocaleString()} lines` : null].filter(Boolean);
+  const deep = depthFor(d, a, u)?.level === "deep";
   return <div class="mini"><span>File</span><b class="fname">{name}</b>
-    <small>{g?.status === "reading" ? "reading the file…" : g?.status === "failed" ? `couldn't read it: ${g.detail || ""}` : extra.join(" · ") || f.size}</small></div>;
+    <small>{g?.status === "reading" ? "reading the file…" : g?.status === "failed" ? `couldn't read it: ${g.detail || ""}` : extra.join(" · ") || f.size}</small>
+    {deep && <p class="alert">Deeper than the loaded bit can reach</p>}</div>;
 }
 
 // Belt lengths and motor currents, live from the status report. Desktop shows them as toggled overlays on the
