@@ -26,8 +26,8 @@ function StickoutInput({ onSave, value, unit, suggestions, label = "Set Z" }) {
 }
 
 // The Set Z step, with a bit loaded: pick it, or set Z manually (jog down, Set Z manually). The pick is this tool check's
-// answer (a.bitPick: a tool id, or OTHER for a bit not in the library), so every tool check asks again; the bit used
-// last in this browser (ctx.toolId) is marked in the list, not chosen for you, since it may not be the one loaded.
+// answer (a.bitPick: a tool id, or OTHER for a bit not in the library), reset at every tool check; until then the bit used
+// last in this browser (ctx.toolId) starts chosen and is marked in the list; nothing moves until Set Z, so it's checked there.
 // A pick shows the bit's saved stick-out (still changeable) and Set Z, which lowers the bit to the work and sets work
 // Z 0 there (lowerToWork). Nothing moves until Set Z. With an empty library the stick-out box shows at once.
 // "Edit the list…" opens Settings › Tool and Z.
@@ -35,8 +35,9 @@ const EDIT = "__edit", OTHER = "__other";
 function SetZFromBit({ ctx }) {
   const { d, a, setA, send } = ctx, u = ctx.units || "mm";
   const list = d.tools?.list || [];
-  const bit = list.find(t => t.id === a.bitPick) || null;
-  const pick = !list.length ? OTHER : bit ? bit.id : a.bitPick === OTHER ? OTHER : "";
+  const chosen = a.bitPick ?? (list.some(t => t.id === ctx.toolId) ? ctx.toolId : null);
+  const bit = list.find(t => t.id === chosen) || null;
+  const pick = !list.length ? OTHER : bit ? bit.id : chosen === OTHER ? OTHER : "";
   const lower = (n) => { const z = helperZ(n); ctx.addStickout?.(n); setA({ stickout: n, zTarget: z }); send("lowerToWork", { z }); };
   return <span class="binput binputs">
     {list.length > 0 && <span class="binput"><label class="field"><span>Bit</span>
