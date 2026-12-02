@@ -77,7 +77,8 @@ Format: **title** — what goes wrong, where, and how we found it.
   pressed by mistake with the belts on their anchors; the first STOP gave `ALARM: Homing Fail Reset`
   and the motors stopped (MC 0), but every later STOP only reset Grbl and the report stayed `MS:1`
   with Grbl Idle and the fan on, until a power cycle. STOP during Apply Tension went back to Unknown
-  as it should. Retract should end in Unknown too, like `stopTakingSlack`.
+  as it should. Retract should end in Unknown too, like `stopTakingSlack`. **Fixed in code
+  (2026-12-02, `Calibration::stopRetracting`, called by `$STOP`); not yet tried on a machine.**
 - [ ] **After a stop partway through a job, Apply Tension can't recover the belts.** Belt positions
   are saved only when the machine is idle (not during a job, where a flash write would stall it), so
   after a reset or power loss mid-job the encoders are far from the saved angles (BL 1,410 counts,

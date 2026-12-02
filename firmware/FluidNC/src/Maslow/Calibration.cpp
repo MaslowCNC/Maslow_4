@@ -344,6 +344,20 @@ void Calibration::stopTakingSlack() {
     }
 }
 
+// $STOP during Retract: the retract only runs while Grbl is in Homing, so $STOP's Idle stops the motors,
+// but nothing else leaves RETRACTING, Extend and Apply Tension are refused from there, and the UI keeps
+// showing the retract. The belts were reset when it started, so their lengths are unknown: go to UNKNOWN.
+void Calibration::stopRetracting() {
+    if (currentState != RETRACTING) {
+        return;
+    }
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        retracting[arm] = false;
+    }
+    log_info("Retract stopped: belt lengths unknown");
+    requestStateChange(UNKNOWN);
+}
+
 // Set extended state variables (used when restoring from NVS)
 void Calibration::setExtendedState(bool tl, bool tr, bool bl, bool br) {
     extended[_TL] = tl;

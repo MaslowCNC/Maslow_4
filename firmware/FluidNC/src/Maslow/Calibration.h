@@ -59,6 +59,7 @@ public:
     void printCurrentState();
     bool requestStateChange(int newState);
     void stopTakingSlack();  // $STOP during Apply Tension
+    void stopRetracting();   // $STOP during Retract
 
     // Set extended state variables (used when restoring from NVS)
     void setExtendedState(bool tl, bool tr, bool bl, bool br);
