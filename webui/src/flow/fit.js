@@ -98,3 +98,16 @@ export function jobDepth(extent, stickout, zTravel, wco, unit = "mm") {
     ? `The file cuts ${D} deep, but the bit sticks out ${fmtU(stickout, unit, "fine")}: it can cut ${fmtU(Math.max(0, reach), unit, "fine")} deep, keeping ${fmtProse(DEPTH_MARGIN, unit)} clear of the spindle.`
     : `The file cuts ${D} deep, but Z can only go ${fmtU(Math.max(0, reach), unit, "fine")} below work Z 0.` };
 }
+
+// Does the file lift Z higher than the Mini can go? Machine Z 0 is where Reset Z stopped at the top-of-travel beam,
+// and raising past it is how Remove tool pushes the bit out (spindle/src/main.cpp, UnloadingTool), so the room above
+// work Z 0 is −wco.z: 31 mm less the stick-out after Set Z (auto), and known after Set Z manually too. The file's
+// highest Z counts rapids (travelExtent), since a CAM "safe height" is usually a rapid. A warning, like the depth one.
+// Returns null when there's nothing to check, else { level: "ok" | "high", height, room, text }
+export function jobHeight(travelExtent, wco, unit = "mm") {
+  if (!travelExtent || !wco || !(travelExtent.max.z > 0)) return null;
+  const height = travelExtent.max.z, room = Math.max(0, -wco.z);
+  if (height <= room + 0.05) return { level: "ok", height, room, text: "" };
+  return { level: "high", height, room,
+    text: `The file lifts Z ${fmtU(height, unit, "fine")} above work Z 0, but the top of travel is ${fmtU(room, unit, "fine")} above it: higher would push the bit out.` };
+}

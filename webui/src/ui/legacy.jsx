@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { SCREENS, isSetup } from "../flow/screens.js";
-import { ask, mainActions, fitFor, depthFor } from "../flow/asks.jsx";
+import { ask, mainActions, fitFor, zWarnings } from "../flow/asks.jsx";
 import { Frame, LogView, CommandBox, SaveLogBtn, jogLock, Activity, workPos, mainButtons, adcToMilliamps, useJogStep, JogSteps } from "./parts.jsx";
 import { fmt, fmtU, prose, numMode, unitName } from "../units.js";
 import { available } from "./modals.jsx";
@@ -171,14 +171,14 @@ function Bounds({ k, ctx, main }) {
   const { d, a } = ctx;
   if (!a.file) return null;
   const g = d.gcode?.file === a.file ? d.gcode : null, e = g?.status === "ready" && g.extent;
-  const u = ctx.units, fit = fitFor(d, a, u), deep = depthFor(d, a, u), c = (v) => fmt(v, u, "fine");
+  const u = ctx.units, fit = fitFor(d, a, u), zw = zWarnings(d, a, u), c = (v) => fmt(v, u, "fine");
   const trace = main.find(b => b.label === "Trace boundary") || { disabled: true, title: "Only when ready to cut" };
   return <div class="cl-bounds">
     <Tile b={trace} class="cream">Trace Boundary</Tile>
     <div class="cl-boundsinfo"><b>Job Bounds:</b><br />{g?.status === "reading" ? "Reading the file…" : g?.status === "failed" ? `Couldn't read the file: ${g.detail || ""}`
       : e ? `X ${c(e.min.x)} to ${c(e.max.x)}, Y ${c(e.min.y)} to ${c(e.max.y)} ${u}, ${fmtU(Math.max(0, -e.min.z), u, "fine")} deep` : "No file loaded"}
       {fit?.text && <span class={fit.level === "outside" || fit.level === "pastFrame" ? "cl-warn" : ""}><br />{fit.text}</span>}
-      {deep?.text && <span class="cl-warn"><br />{deep.text}</span>}</div>
+      {zw && <span class="cl-warn"><br />{zw}</span>}</div>
   </div>;
 }
 

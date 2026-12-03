@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { jobFit, jobDepth, stickoutInUse, Z_TRAVEL } from "./fit.js";
+import { jobFit, jobDepth, jobHeight, stickoutInUse, Z_TRAVEL } from "./fit.js";
 import { SEAT_TO_WORK, helperZ } from "./screens.js";
 import { editText, editedMm, fmtU, fmtProse, numMode, unitName } from "../units.js";
 import { matchSuggestion, stickoutSuggestions } from "../device/tools.js";
@@ -108,11 +108,14 @@ export function fitFor(d, a, unit = "mm") {
   const g = readFile(d, a);
   return g ? jobFit(g.extent, d.wco, d.settings, d.frame, unit) : null;
 }
-// The chosen job's depth against the loaded bit and Z travel (fit.js). Mini only (it reports the tool state): the
+// The chosen job's depth against the loaded bit and Z travel (fit.js), and its height against the top of travel. Mini only (it reports the tool state): the
 // stick-out comes from its Set Z step, and its machine Z 0 is the top of travel. A warning only: Run stays on.
-export function depthFor(d, a, unit = "mm") {
+// With it, the file's highest Z against the top of travel. Returns the warnings' text, "" when there are none.
+export function zWarnings(d, a, unit = "mm") {
   const g = readFile(d, a);
-  return g && d.toolSteps !== false ? jobDepth(g.extent, stickoutInUse(a.stickout, d.wco), Z_TRAVEL, d.wco, unit) : null;
+  if (!g || d.toolSteps === false) return "";
+  return [jobDepth(g.extent, stickoutInUse(a.stickout, d.wco), Z_TRAVEL, d.wco, unit)?.text,
+    jobHeight(g.travelExtent, d.wco, unit)?.text].filter(Boolean).join(" ");
 }
 
 function askFor(k, ctx) {
@@ -206,15 +209,15 @@ function askFor(k, ctx) {
     case "toomany": return { text: "Close tabs or devices you aren't using.", buttons: [B("Reconnect", () => send("reconnect"))] };
     case "lost": return { text: "Reconnecting automatically. If it doesn't come back, reboot the device or turn it off and on.", buttons: [B("Reboot device", () => send("reboot"), "ghost")] };
     // Ready to cut says when the job doesn't fit: outside the work area is a warning, past the frame blocks Run, and
-    // deeper than the bit reaches is a warning
+    // deeper than the bit reaches or higher than Z goes is a warning
     case "ready": {
       const fit = fitFor(d, a, u);
       // Back to setup: the last setup step (the job file) asks again, and its Back goes further
       const toSetup = { ...back({ file: null }), label: "Back to setup" };
       // A job queue from Abundance: which sheet this is, done and left (ui/queue.jsx)
       const input = <QueueLine ctx={ctx} />;
-      // The depth warning goes beside it (not a block)
-      const text = [fit && (fit.level === "outside" || fit.level === "pastFrame") && fit.text, depthFor(d, a, u)?.text].filter(Boolean).join(" ");
+      // The depth and height warnings go beside it (not a block)
+      const text = [fit && (fit.level === "outside" || fit.level === "pastFrame") && fit.text, zWarnings(d, a, u)].filter(Boolean).join(" ");
       return { text, alert: !!text, input, buttons: [toSetup] };
     }
     // Continue from the stopped line, or one the user types; Discard forgets the stopped job ($SD/Discard)
