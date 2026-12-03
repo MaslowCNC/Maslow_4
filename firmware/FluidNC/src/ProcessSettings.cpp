@@ -1284,12 +1284,12 @@ static Error maslow_telemetry_set(const char* value, AuthenticationLevel auth_le
 }
 
 // Belt position control gains, for tuning without a reflash.  Not saved: a reboot restores the
-// defaults.  $BPID logs them; $BPID=P300 I0 D0 V0 M300 F75 T10 sets any of them (see
-// MotorUnit::Control): P, I, D gains, V velocity feed-forward, M limit on the I term, F PWM floor,
-// T velocity filter in ms.  Changes are refused while the belts are moving.
+// defaults.  $BPID logs them; $BPID=P300 I0 D0 V0 B0 M300 F75 T10 sets any of them (see
+// MotorUnit::Control): P, I, D gains, V velocity feed-forward, B bias toward reeling in, M limit on
+// the I term, F PWM floor, T velocity filter in ms.  Changes are refused while the belts are moving.
 static void log_belt_pid() {
     const auto& c = MotorUnit::control;
-    log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " M" << c.iMax << " F" << c.floor << " T" << c.tauMs);
+    log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " B" << c.bias << " M" << c.iMax << " F" << c.floor << " T" << c.tauMs);
 }
 
 static bool beltsMoving() {
@@ -1327,6 +1327,12 @@ static Error maslow_belt_pid(const char* value, AuthenticationLevel auth_level, 
                     break;
                 case 'V':
                     c.v = v;
+                    break;
+                case 'B':
+                    if (v > 300) {
+                        return Error::InvalidValue;
+                    }
+                    c.bias = v;
                     break;
                 case 'M':
                     c.iMax = std::min(v, 1023.0);

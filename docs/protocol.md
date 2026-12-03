@@ -341,7 +341,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | [`$CALRESET`][CALRESET] | `Maslow/resetCalibration` | forget calibration, go to state 4 (refused from READY_TO_CUT, see the backlog) | no |
 | [`$SFON`][SFON] / [`$SFOFF`][SFOFF] | `Maslow/safetyON` / `safetyOFF` | turn Maslow's `safety_control()` checks (run on every update) on / off | no |
 | [`$TELEM[=0\|1]`][TELEM], [`$TELEMDUMP[=file]`][TELEMDUMP] | `Maslow/setTelemetry`, `Maslow/telemetryDump` | record / dump arm telemetry | no |
-| `$BPID[=P300 I0 D0 V0 M300 F75 T10]` | `Maslow/beltPID` | log the belt position loop's gains (`Belt PID: …`), or set any of them: P/I/D gains, V velocity feed-forward, M limit on the I term, F PWM floor, T velocity filter (ms). RAM only: a reboot restores the defaults. `error:8` while a job or jog runs | no |
+| `$BPID[=P300 I0 D0 V0 B0 M300 F75 T10]` | `Maslow/beltPID` | log the belt position loop's gains (`Belt PID: …`), or set any of them: P/I/D gains, V velocity feed-forward, B constant output toward reeling in (0–300), M limit on the I term, F PWM floor, T velocity filter (ms). RAM only: a reboot restores the defaults. `error:8` while a job or jog runs | no |
 | `$BLOG[=<seconds>\|save\|off]` | `Maslow/beltLog` | debug capture of the belt loop at every encoder read, kept in PSRAM: `=<seconds>` makes room and records from the next belt motion until full; `=save` writes `/sd/beltlog.csv` (`us,arm,target,position,pwm,line`); `=off` frees it; no value logs the sample count | no |
 
 [reg]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1622-L1656

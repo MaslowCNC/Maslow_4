@@ -21,6 +21,7 @@ public:
         double i     = 0;    // PWM per mm*s of error, built up only while the belts are under control
         double d     = 0;    // PWM per mm/s of velocity error (target velocity minus belt velocity)
         double v     = 0;    // feed-forward, PWM per mm/s of target velocity
+        double bias  = 0;    // constant output toward reeling in: belt tension helps paying out and resists reeling in
         double iMax  = 300;  // limit on the I term's PWM
         int    floor = 75;   // PWM that an output of 0 maps to (runAtPWM scales 0..1023 onto floor..1023)
         double tauMs = 10;   // time constant of the filters on the target and belt velocities

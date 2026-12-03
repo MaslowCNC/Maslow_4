@@ -235,6 +235,7 @@ double MotorUnit::recomputePID() {
     if (control.v != 0) {
         output += control.v * _targetVelocity;
     }
+    output -= control.bias;  // negative output reels in
     if (control.i != 0) {
         double iTerm = std::clamp(_iTerm + control.i * error * dt, -control.iMax, control.iMax);
         // Don't wind it up while the output is saturated
