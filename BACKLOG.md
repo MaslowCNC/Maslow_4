@@ -38,6 +38,11 @@ Format: **title** — what goes wrong, where, and how we found it.
 - [ ] **Belts pay out when position control stops at the end of a job.** At job end
   `beltsHeld()` goes false and the motors switch off. On m4 with the sled at machine (846, −170)
   TR then read 7.8 mm and BR 4.5 mm longer than their last targets. Seen 2026-12-02.
+- [ ] **G1 moves run at ~0.6–0.8 × the programmed feed.** The planner applies F to the norm of the
+  four belt-length deltas (`Planner.cpp:352`), and `MaslowKinematics::cartesian_to_motors` no
+  longer rescales the feed, so the tool moves at F / ‖c‖ (c_i = cosine between the move and belt i).
+  Measured on m4 2026-12-02: F960 cut at 590–610 mm/min XY while the belt-space norm was 968.
+  Found on paper by the job-time-estimate work (`job-time-estimate-findings.md`).
 - [ ] **`BE` is stale while the belts aren't held.** `MotorUnit::setpoint` only follows the
   step counters while held, so after Apply Tension (which resyncs the counters) an Idle report
   showed BE +5.6 mm on TL with nothing wrong. Seen 2026-12-02.
