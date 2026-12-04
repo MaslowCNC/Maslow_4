@@ -63,7 +63,7 @@ kinematics:
     beltEndExtension: 30.000000
     armLength: 123.400002
     beltStretchCompensation: true
-    anchorStretchPreload: 0.000000
+    anchorStretchPpm: 0.000000
     beltToothSpacing: 1.998800
     encoderTeeth: 22.000000
     maxSegmentLength: 5.000000

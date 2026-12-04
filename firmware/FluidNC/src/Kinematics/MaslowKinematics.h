@@ -85,19 +85,25 @@ namespace Kinematics {
 
         // Belt stretch compensation. A belt under tension F is longer than the length the encoder counts out by
         // F * L / AE. On or off (beltStretchCompensation); the belt's numbers are fixed.
-        static constexpr float BELT_AXIAL_STIFFNESS = 178900.0f;  // AE (N), the belt manufacturer's spec
-        static constexpr float BELT_PRELOAD         = 156.96f;    // N (16 kgf): Find Anchors' pull, and the cutting preload
+        // AE (N), measured: a 73.25" (1860.6 mm) length of belt stretched 6.06 mm between 6.8 and 30.0 kg, linear in force
+        static constexpr float BELT_AXIAL_STIFFNESS = 69850.0f;
+        // N (6.2 kgf): the tension the belts carry while Find Anchors measures them, and the cutting preload. From the
+        // tape check of three Find Anchors runs, which pins only the stretch it causes, F/AE = 0.088 % (±0.04 %); the
+        // bench put the motors' pull while reeling in at 8-11 kg
+        static constexpr float BELT_PRELOAD         = 61.3f;
         static constexpr float SLED_WEIGHT          = 86.33f;     // N (8.8 kg), vertical frames only
 
         // The pull Find Anchors and Apply Tension correct their measurements for now: BELT_PRELOAD, or 0 when off
         float measurementPreload() const { return _beltStretchCompensation ? BELT_PRELOAD : 0.0f; }
+        // Stretch (F/AE) in parts per million for that pull, as stored with the anchors
+        float measurementStretchPpm() const { return measurementPreload() / BELT_AXIAL_STIFFNESS * 1e6f; }
         // A belt paid out to paidOut spans paidOut * (1 + F/AE) at that pull; and back
         float spanAtPull(float paidOut) const { return paidOut * (1.0f + measurementPreload() / BELT_AXIAL_STIFFNESS); }
         float paidOutAtPull(float span) const { return span / (1.0f + measurementPreload() / BELT_AXIAL_STIFFNESS); }
 
-        // Cutting follows the anchors (anchorStretchPreload), not the setting, so turning the setting on or off
+        // Cutting follows the anchors (anchorStretchPpm), not the setting, so turning the setting on or off
         // changes nothing until syncAnchorsToBeltStretch() moves the anchors to match.
-        bool stretchActive() const { return _anchorStretchPreload > 0.0f; }
+        bool stretchActive() const { return _anchorStretchPpm > 0.0f; }
         // Moves the anchors to what Find Anchors would have found with the current setting, if they were found (or
         // last moved) with the other one. Each belt's paid-out length with the sled at the frame centre is the span at
         // the old factor; at the new one it spans more or less, so its anchor moves along the belt by the difference.
@@ -139,7 +145,7 @@ namespace Kinematics {
 
         // Belt stretch compensation (off when a maslow.yaml written before it has neither key)
         bool  _beltStretchCompensation = false;  // the setting
-        float _anchorStretchPreload    = 0.0f;   // pull (N) the anchors were corrected for: 0 if found without compensation
+        float _anchorStretchPpm        = 0.0f;   // stretch (F/AE, ppm) the anchors were corrected for: 0 if found without compensation
 
         // Material thickness offsets (in mm) - accounts for spoil board and work piece thickness
         float _spoilboardThickness = 0.0f;  // Spoil board thickness added to all anchor heights

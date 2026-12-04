@@ -164,7 +164,7 @@ function FrameSection({ ctx, busy }) {
       hint="How hard the motors pull before a belt counts as tight, when retracting and measuring. Default 1300." />
     <SettingGroup ctx={ctx} busy={busy} label="Scale" name="Scale" keys={[["scaleX", "X"], ["scaleY", "Y"]]}
       hint="Corrects cuts that come out a little too big or small. 1 is no change; 1.01 cuts 1 % larger. 0.8 to 1.2." />
-    <Row label="Belt stretch compensation" hint="The belts stretch about 0.9 mm per metre at the 16 kg Find anchors pulls with, so without this parts come out about 0.09 % large. Takes effect at the next Apply tension, which moves the saved anchors to match: no need to run Find anchors again.">
+    <Row label="Belt stretch compensation" hint="Under the tension Find anchors measures them at, the belts stretch about 0.09 %, so without this parts come out about 0.09 % large. Takes effect at the next Apply tension, which moves the saved anchors to match: no need to run Find anchors again.">
       <label class="check"><input type="checkbox" checked={!!d.beltStretch} disabled={busy || d.beltStretch == null}
         title={d.beltStretch == null ? "This firmware doesn't have it" : ""}
         onChange={e => send("setBeltStretch", { on: e.currentTarget.checked })} /> On</label></Row>

@@ -511,7 +511,7 @@ namespace Kinematics {
         handler.item("beltEndExtension", _beltEndExtension);
         handler.item("armLength", _armLength);
         handler.item("beltStretchCompensation", _beltStretchCompensation);
-        handler.item("anchorStretchPreload", _anchorStretchPreload, 0.0f, 1000.0f);
+        handler.item("anchorStretchPpm", _anchorStretchPpm, 0.0f, 100000.0f);
         handler.item("beltToothSpacing", _beltToothSpacing);
         handler.item("encoderTeeth", _encoderTeeth);
         handler.item("maxSegmentLength", _maxSegmentLength);
@@ -558,7 +558,7 @@ namespace Kinematics {
         anchor_location[_BL][Coord_Y] = 0.0f;
         anchor_location[_BR][Coord_X] = brX;
         anchor_location[_BR][Coord_Y] = 0.0f;
-        _anchorStretchPreload         = measurementPreload();  // found (or moved) with the current setting
+        _anchorStretchPpm             = measurementStretchPpm();  // found (or moved) with the current setting
         calculateCenter();
     }
 
@@ -577,11 +577,11 @@ namespace Kinematics {
     }
 
     bool MaslowKinematics::syncAnchorsToBeltStretch() {
-        if (fabsf(measurementPreload() - _anchorStretchPreload) < 0.01f) {  // the yaml keeps 6 decimals
+        if (fabsf(measurementStretchPpm() - _anchorStretchPpm) < 0.1f) {
             return false;
         }
-        const float from = _anchorStretchPreload / BELT_AXIAL_STIFFNESS;
-        const float to   = measurementPreload() / BELT_AXIAL_STIFFNESS;
+        const float from = _anchorStretchPpm * 1e-6f;
+        const float to   = measurementStretchPpm() * 1e-6f;
 
         // Move each anchor along its belt, as seen from the frame centre
         float moved[ARM_COUNT][2];
@@ -608,7 +608,7 @@ namespace Kinematics {
             p[i][0] = c * x - s * y;
             p[i][1] = s * x + c * y;
         }
-        setCalibrationAnchors(p[_TL][0], p[_TL][1], p[_TR][0], p[_TR][1], p[_BR][0]);  // stamps _anchorStretchPreload
+        setCalibrationAnchors(p[_TL][0], p[_TL][1], p[_TR][0], p[_TR][1], p[_BR][0]);  // stamps _anchorStretchPpm
         log_info("Belt stretch compensation " << (to > 0.0f ? "on" : "off") << ": anchors moved to tl=(" << p[_TL][0] << "," << p[_TL][1]
                                               << ") tr=(" << p[_TR][0] << "," << p[_TR][1] << ") brX=" << p[_BR][0]);
         return true;

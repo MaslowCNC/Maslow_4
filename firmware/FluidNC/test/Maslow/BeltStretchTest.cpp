@@ -16,7 +16,8 @@ Test(MaslowBeltStretchConversions, BeltStretchTest) {
 
     kinematics.setBeltStretchCompensation(true);
     float span = kinematics.spanAtPull(1700.0f);
-    Assert(fabs(span - 1700.0f * (1.0f + 156.96f / 178900.0f)) < 0.001f, "A pulled belt spans F*L/AE more than paid out");
+    Assert(fabs(span - 1700.0f * (1.0f + MaslowKinematics::BELT_PRELOAD / MaslowKinematics::BELT_AXIAL_STIFFNESS)) < 0.001f,
+           "A pulled belt spans F*L/AE more than paid out");
     Assert(fabs(kinematics.paidOutAtPull(span) - 1700.0f) < 0.001f, "paidOutAtPull undoes spanAtPull");
 
     kinematics.setBeltStretchCompensation(false);
