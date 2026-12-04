@@ -1,4 +1,5 @@
 import { COMMANDS } from "./commands.js";
+import { stateAfterStop, stoppedResult } from "../flow/stop.js";
 import { restarted, spindleFault, wrongEncoderTeeth, encoderTeethSaved } from "../flow/incidents.js";
 import { encoderTeethCheck, encoderTeethCommands } from "./encoderteeth.js";
 import { readGcode } from "../gcode/reader.js";
@@ -109,6 +110,8 @@ function initialState() {
 
 export function createSimulator() {
   let s = initialState();
+  // Where $STOP sends Apply Tension and Release Tension depends on how they started (flow/stop.js, stateAfterStop)
+  let tensionRecovering = false, releaseFrom = 7;
   const listeners = new Set();
   const emit = () => listeners.forEach(fn => fn(s));
   const set = (patch) => { s = { ...s, ...patch, ...(patch.files ? { sd: simSd(patch.files) } : {}) }; emit(); };
@@ -343,6 +346,7 @@ export function createSimulator() {
       set({ maslow: state(4), fluid: "Idle", belts: [790, 790, 790, 790], result: null });
     },
     tension() {
+      tensionRecovering = s.maslow === 0;
       set({ maslow: state(5), fluid: "Home", result: null, restored: false, lastJob: null });
       ask("Applying tension", "Takes up the slack, then checks the position against the saved anchors. About 30 s on the machine.", [
         ["Position confirmed", () => { log("[MSG:INFO: Center point deviation within 12.000mm, your coordinate system is accurate]");
@@ -358,6 +362,7 @@ export function createSimulator() {
       ]);
     },
     release() {
+      releaseFrom = s.maslow;
       set({ maslow: state(8), fluid: "Home" });
       ask("Releasing tension", "Lets about 10 mm of each belt out. About 1.3 s on the machine.",
         [["Tension released", () => set({ maslow: state(4), fluid: "Idle", result: { step: "release", outcome: "ok" }, pending: null })]]);
@@ -470,11 +475,18 @@ export function createSimulator() {
       const m = s.maslow;
       if (s.job) { set({ fluid: "Idle", spindle: "off", lastJob: { file: s.job.file, result: "stopped", line: 1240 }, job: null, pending: null }); return; }
       if (s.motion) { set({ motion: null, fluid: "Idle", pending: null }); return; }
-      if (s.tool === "checking" || s.tool === "removing") { set({ tool: "unknown", pending: null }); return; }
+      // A spindle fault recovery carries on to its Z re-home: Stop doesn't end it (flow/stop.js, STOP_CANT.spindle)
+      if (s.spindle === "recovering") { emit(); return; }
+      // The spindle board's own Z moves (tool check, remove tool, loading a bit) carry on: the XY board has no
+      // command to halt them, so their question stays for the tester to finish. $STOP still turns the spindle off.
+      if (["checking", "removing", "loading"].includes(s.tool)) { set({ spindle: "off" }); return; }
       if (s.settingZ) { set({ settingZ: false, pending: null }); return; }
-      if (m === 1) { set({ maslow: state(0), fluid: "Idle", belts: [0, 0, 0, 0], pending: null }); return; }        // a stopped retract loses the lengths
-      if (m === 3) { set({ maslow: state(4), fluid: "Idle", result: { step: "extend", outcome: "stopped" }, pending: null }); return; }
-      if (m === 5 || m === 6 || m === 8) { set({ maslow: state(4), fluid: "Idle", result: { step: m === 6 ? "anchors" : "tension", outcome: "stopped" }, pending: null }); return; }
+      // The calibration steps end where the firmware's $STOP sends them (a stopped retract loses the lengths)
+      if ([1, 3, 5, 6, 8].includes(m)) {
+        const to = stateAfterStop(m, { recovering: tensionRecovering, previous: releaseFrom });
+        set({ maslow: state(to), fluid: "Idle", result: stoppedResult(m), pending: null, ...(to === 0 ? { belts: [0, 0, 0, 0] } : {}) });
+        return;
+      }
       set({ spindle: "off", pending: null });   // $STOP turns the spindle off
     },
     clearError() {

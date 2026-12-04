@@ -324,6 +324,41 @@ void Calibration::printCurrentState() {
     log_info("Current state: " << currentState);
 }
 
+// $STOP during Find Anchors: the measuring only runs while Grbl is in Homing, so $STOP's Idle stops it, but
+// nothing else leaves CALIBRATION_IN_PROGRESS, and Find Anchors, Apply Tension and Release Tension are all
+// refused from there. Go where a failed run goes: the belts are still attached at known lengths, so
+// EXTENDEDOUT, from where the user can run Find Anchors again, apply tension or retract.
+void Calibration::stopFindingAnchors() {
+    if (currentState != CALIBRATION_IN_PROGRESS) {
+        return;
+    }
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        Maslow.axis[arm].setTarget(Maslow.axis[arm].getPosition());
+        Maslow.axis[arm].stop();
+    }
+    log_info("Find Anchors stopped: belt lengths kept, anchors not changed");
+    resetCalibrationState();
+    requestStateChange(EXTENDEDOUT);
+}
+
+// $STOP during Release Tension: the release only runs while Grbl is in Homing, so $STOP's Idle stops it
+// partway, and nothing else leaves RELEASE_TENSION (Apply Tension is refused from there). End it as a
+// finished release does: EXTENDEDOUT from a tensioned or extended machine, otherwise UNKNOWN.
+void Calibration::stopReleasingTension() {
+    if (currentState != RELEASE_TENSION) {
+        return;
+    }
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        Maslow.axis[arm].stop();
+    }
+    log_info("Release Tension stopped");
+    if (previousState == READY_TO_CUT || previousState == EXTENDEDOUT || previousState == TENSIONED) {
+        requestStateChange(EXTENDEDOUT);
+    } else {
+        requestStateChange(UNKNOWN);
+    }
+}
+
 // $STOP during Apply Tension: nothing else leaves TAKING_SLACK once the update loop stops
 // running it, and $TKSLK is refused from there. Go where a failed run would go, so the user
 // can apply tension again: EXTENDEDOUT for a normal run, UNKNOWN when recovering belts.
