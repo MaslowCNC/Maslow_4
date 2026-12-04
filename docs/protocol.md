@@ -385,6 +385,10 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | output of a running job's own lines, and the job's failure line (`[MSG:ERR: N (…) in SD at line L]`) | during an SD job or macro | **all channels** (Maslow; it used to go only to the channel that started the job) |
 | bare `PING` | every 10 s on WebSockets | each WebSocket |
 
+When a runtime alarm or Maslow emergency stop interrupts motion, the firmware saves the
+stopped machine Z position to non-volatile storage for the next power-up. Startup and
+unhomed locks and I/O expander reset alarms do not trigger a save.
+
 ### 5.1 Status report
 
 ```

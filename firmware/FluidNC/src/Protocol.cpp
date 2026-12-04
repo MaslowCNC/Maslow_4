@@ -673,6 +673,10 @@ static void protocol_do_alarm(void* alarmVoid) {
         report_error_message(Message::MustReboot);
         return;
     }
+    // Startup and homing locks do not have a new Z position to save.
+    if (lastAlarm != ExecAlarm::Init && lastAlarm != ExecAlarm::Unhomed) {
+        Maslow.requestAlarmZSave();
+    }
     if (lastAlarm == ExecAlarm::HardLimit || lastAlarm == ExecAlarm::HardStop) {
         protocol_disable_steppers();
         Homing::set_all_axes_unhomed();
