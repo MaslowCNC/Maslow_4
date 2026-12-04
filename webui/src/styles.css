@@ -158,7 +158,6 @@
   .kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
   .stale { opacity: .45; }
   .note { font-size: 13px; color: var(--muted); margin: 0; }
-  .note.alert { color: var(--danger); }
   .callout { border: 1px solid var(--tone, var(--sep)); background: color-mix(in srgb, var(--tone, var(--sep)) 12%, transparent);
     border-radius: var(--r); padding: 10px 12px; font-size: 13px; display: grid; gap: 6px; }
   .callout b { color: var(--tone, var(--text)); }
@@ -291,7 +290,7 @@
   .compass { grid-template-columns: 3fr 1fr; gap: 14px; }
   .compass .xy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .compass .zcol { display: grid; grid-template-rows: repeat(3, 1fr) auto; gap: 6px; }
-  .compass .z:disabled { opacity: .4; cursor: not-allowed; }
+  .compass .z:disabled, .compass .z[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
   /* The Z step: its own value, under Z+, Z 0 and Z− */
   .zstep { display: flex; align-items: center; gap: 2px; padding: 0 6px; min-height: 44px; border-radius: 6px; background: var(--input);
     border: 1.5px solid var(--lilac); cursor: text; }

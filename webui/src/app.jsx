@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createSimulator } from "./device/simulator.js";
 import { createMachine } from "./device/machine.js";
-import { derive, freshAnswers, isSetup } from "./flow/screens.js";
+import { derive, freshAnswers, isSetup, SCREENS } from "./flow/screens.js";
 import { Desktop } from "./ui/desktop.jsx";
 import { load as loadLayout, save as saveLayout, DEFAULT as DEFAULT_LAYOUT } from "./ui/layout.js";
 import { Phone } from "./ui/phone.jsx";
@@ -17,6 +17,7 @@ import { handleMessage } from "./device/jobreceiver.js";
 import { addRecent, readRecent } from "./device/tools.js";
 import { addFile, markDone, keepOnCard, summary, readQueue } from "./flow/jobqueue.js";
 import { zJog } from "./flow/fit.js";
+const JOG_END_MS = 5000;   // how long the end-of-travel warning stays without Got it
 import { UnitsCtx } from "./ui/parts.jsx";
 
 // The device behind the UI: the real machine (machine.js) or the simulator, both with the same interface
@@ -138,7 +139,9 @@ export function App() {
   const narrow = useNarrow();
   const [layout, setLayout] = useLayout();
   const [notice, setNotice] = useState(null);         // { text, bad }: a file received from Abundance, in the header
-  const [jogEnd, setJogEnd] = useState(null);         // "top" / "bottom": the last Z jog stopped at an end of travel (top bar)
+  const [jogEnd, setJogEnd] = useState(null);         // "top" / "bottom": the last Z jog stopped at an end of travel
+  // That shows as a warning of its own (the ztravel screen) until Got it, the next action, or a few seconds pass
+  useEffect(() => { if (!jogEnd) return; const t = setTimeout(() => setJogEnd(null), JOG_END_MS); return () => clearTimeout(t); }, [jogEnd]);
   const [queue, setQueue, queueRef] = useJobQueue();
 
   const setA = (patch) => setAnswers(prev => ({ ...prev, ...patch }));
@@ -154,7 +157,7 @@ export function App() {
     let end = null;
     if (action === "jog" && payload?.dz && d.toolSteps !== false) {
       const r = zJog(payload.dz, d.pos.z);
-      end = r.end; payload = { ...payload, dz: r.dz };
+      end = r.end && { end: r.end, at: Date.now() }; payload = { ...payload, dz: r.dz };   // a new object each time restarts the timer
     }
     setJogEnd(end);
     if (action === "jog" && end && !payload.dz && !payload.dx && !payload.dy) return;
@@ -173,9 +176,10 @@ export function App() {
   // The legacy UI works like the old page: it never asks the page-only questions (retract checked, tool and Z, work piece
   // secure), so derive() goes from tension straight to Ready to cut once a file is chosen
   const ans = look === "legacy" ? legacyAnswers(a, d) : a;
-  const k = derive(d, ans);
+  // A Z jog stopped at an end of travel shows as its own warning, unless something more urgent is showing
+  const k0 = derive(d, ans), k = jogEnd && !SCREENS[k0].alert && k0 !== "cutting" ? "ztravel" : k0;
   const openSettings = (section) => setModal({ name: "settings", section });
-  const ctx = { d, a: ans, notice, setNotice, jogEnd, setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
+  const ctx = { d, a: ans, notice, setNotice, jogEnd: jogEnd?.end, clearJogEnd: () => setJogEnd(null), setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
     toolId, setToolId, recentStickouts, addStickout, queue, setQueue, layout, setLayout, resetLayout: () => setLayout(DEFAULT_LAYOUT) };
 
   useEffect(() => { send("connect"); }, []);

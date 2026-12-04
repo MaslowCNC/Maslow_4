@@ -281,7 +281,8 @@ export function JogPad({ k, d, send }) {
   const j = (dx, dy) => send("jog", { dx: dx * size, dy: dy * size, dz: 0 });
   // Z on the Mini stops at the ends of travel: app.jsx cuts the step short and the top bar says why
   const jz = dir => send("jog", { dx: 0, dy: 0, dz: dir * zMm });
-  // At an end of travel the button that way is grayed out (Mini only), so it's clear Z can't go further
+  // At an end of travel the button that way is grayed out (Mini only), so it's clear Z can't go further. aria-disabled, not
+  // disabled: a disabled button gets no hover, so its tooltip (why it's gray) would never show
   const mini = d.toolSteps !== false, atTop = mini && !zJog(1, d.pos.z).dz, atBottom = mini && !zJog(-1, d.pos.z).dz;
   return <div class="jogwrap"><JogSteps u={u} />
     <div class="jogtop">
@@ -299,13 +300,13 @@ export function JogPad({ k, d, send }) {
             onClick={() => send("jog", { dx: d.wco.x - d.pos.x, dy: d.wco.y - d.pos.y })}><House /></button>)}
       </div>
       <div class="zcol">
-        <button type="button" class="z" aria-label={`Z up ${zStep} ${u}`} disabled={!zMm || atTop}
-          title={atTop ? "Top of travel: Z is at the light beam. Higher would push the bit out" : undefined} onClick={() => jz(1)}><Arrow deg={0} /><span class="jlabel">+Z</span></button>
+        <button type="button" class="z" aria-label={`Z up ${zStep} ${u}`} disabled={!zMm} aria-disabled={atTop}
+          title={atTop ? "Top of travel: Z is at the light beam. Higher would push the bit out" : undefined} onClick={() => !atTop && jz(1)}><Arrow deg={0} /><span class="jlabel">+Z</span></button>
         {/* Z's home: work Z 0, the Z that Set Z set (G0). Reset Z, above, is the spindle board's homing to the beam */}
         <button type="button" class="z home" aria-label="Move Z to your home (work Z 0)" title="Move Z to your home (work Z 0)"
           disabled={!!lock} onClick={() => send("zToWork")}><House /><span class="jlabel">Z 0</span></button>
-        <button type="button" class="z" aria-label={`Z down ${zStep} ${u}`} disabled={!zMm || atBottom}
-          title={atBottom ? "Bottom of travel: Z can't go lower" : undefined} onClick={() => jz(-1)}><Arrow deg={180} /><span class="jlabel">−Z</span></button>
+        <button type="button" class="z" aria-label={`Z down ${zStep} ${u}`} disabled={!zMm} aria-disabled={atBottom}
+          title={atBottom ? "Bottom of travel: Z can't go lower" : undefined} onClick={() => !atBottom && jz(-1)}><Arrow deg={180} /><span class="jlabel">−Z</span></button>
         <label class="zstep"><input type="text" inputmode={numMode(u)} list="jogsteps" value={zStep} aria-label={`Z step size in ${unitName(u)}`}
           onInput={e => setZStep(e.currentTarget.value)} /><span>{u}</span></label>
       </div>

@@ -87,9 +87,7 @@ const LOST_NAMES = { TL: "top left", TR: "top right", BL: "bottom left", BR: "bo
 export const JOG_ENDS = { top: "Top of travel: Z stops at the light beam. Higher would push the bit out; to take it out, use Remove tool.",
   bottom: "Bottom of travel: Z can't go lower." };
 export function ask(k, ctx) {
-  const q0 = askFor(k, ctx);
-  // A Z jog that stopped at an end of travel (app.jsx) leads the text, like a failed action
-  const q = ctx.jogEnd ? { ...q0, alert: true, text: `${JOG_ENDS[ctx.jogEnd]} ${q0.text || ""}`.trim() } : q0;
+  const q = askFor(k, ctx);
   const op = ctx.d.op;
   if (!op) return q;
   if (op.phase === "starting") {
@@ -197,6 +195,7 @@ function askFor(k, ctx) {
     case "error": return { text: d.error?.reason || "", buttons: [B("Clear error ($X)", () => send("clearError"))] };
     case "recovery": return { text: "Z lost its position (the spindle board needs homing). Reset Z, then the tool check runs again.",
       buttons: [B("Reset Z", () => { setA({ zDone: false, zTarget: null, bitPick: null }); send("rehomeZ"); })] };
+    case "ztravel": return { text: JOG_ENDS[ctx.jogEnd] || "", buttons: [B("Got it", () => ctx.clearJogEnd())] };
     case "incident": {
       const i = d.incident;
       return { text: `${i.title}. ${i.detail} ${i.next}`,

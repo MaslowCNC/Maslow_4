@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { SCREENS, isSetup, stepName } from "../flow/screens.js";
-import { ask, mainActions, JOG_ENDS } from "../flow/asks.jsx";
+import { ask, mainActions } from "../flow/asks.jsx";
 import { Btn, AppHeader, Activity, ModePill, progress, Segs, StepArt, Frame, VisReadouts, LogView, CommandBox, SaveLogBtn, JogPad, DetailCards, DetailsBody, FilesBody, jogLock, BackArrow, mainButtons } from "./parts.jsx";
 import { GcodeView, LogSwitch, useLogTab } from "./gcodeview.jsx";
 import "./phone.css";
@@ -98,9 +98,7 @@ export function Phone({ k, ctx, onSettings, overlay }) {
   ];
   let body;
   if (tab === "frame") body = <FrameTab k={k} ctx={ctx} />;
-  else if (tab === "jog") body = <div class="pt-jog">{lock && <p class="note">{lock[0]}</p>}
-    {/* The top bar's text is on the Setup / Next tab here, so a Z jog stopped at an end of travel says so above the pad too */}
-    {ctx.jogEnd && <p class="note alert">{JOG_ENDS[ctx.jogEnd]}</p>}<div class="jogbox"><JogPad k={k} d={ctx.d} send={ctx.send} /></div></div>;
+  else if (tab === "jog") body = <div class="pt-jog">{lock && <p class="note">{lock[0]}</p>}<div class="jogbox"><JogPad k={k} d={ctx.d} send={ctx.send} /></div></div>;
   else if (tab === "macros" && hasMacros) body = <div class="pt-macros"><MacroPanel d={ctx.d} send={ctx.send} lock={lock} /></div>;
   else if (tab === "files") body = <div class="pt-files"><FilesBody k={k} {...ctx} upload /></div>;
   else if (tab === "info") body = <div class="pt-info"><DetailsBody k={k} d={ctx.d} a={ctx.a} /></div>;
