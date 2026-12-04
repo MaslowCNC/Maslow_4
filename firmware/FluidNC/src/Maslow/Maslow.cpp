@@ -19,6 +19,8 @@
 #include "esp_task_wdt.h"
 #include "../Machine/MachineConfig.h"  // config
 
+static constexpr axis_t Z_MOTOR = static_cast<axis_t>(4);  // ABCDZX motor order
+
 // Replacement for the pre-merge set_motor_steps_from_mpos(): convert a
 // cartesian machine position into motor space via kinematics and set the
 // stepping engine positions accordingly.
@@ -203,6 +205,15 @@ void Maslow_::update() {
         return;
     }
 
+    // Let any buffered steps finish before capturing Z, and save even if an error is latched.
+    if (alarmZSavePending && !Stepper::isAwake()) {
+        alarmZSavePending = false;
+        if (Z_MOTOR < config->_axes->_numberAxis) {
+            targetZ = steps_to_motor_pos(get_axis_steps(Z_MOTOR), Z_MOTOR);
+            saveZPos();
+        }
+    }
+
     // Error / emergency-stop state: slow 300 ms single-blink on the RED LED only.
     // Triggered by eStop() (position error > 15 mm while running, $ESTOP command) or by
     // a hardware fault detected at startup (encoder or motor not found).
@@ -342,7 +353,7 @@ void Maslow_::update() {
             beltLength[_TR] = steps_to_motor_pos(get_axis_steps(static_cast<axis_t>(1)), 1);  // TR from B axis (axis 1)
             beltLength[_BL] = steps_to_motor_pos(get_axis_steps(static_cast<axis_t>(2)), 2);  // BL from C axis (axis 2)
             beltLength[_BR] = steps_to_motor_pos(get_axis_steps(static_cast<axis_t>(3)), 3);  // BR from D axis (axis 3)
-            float zPosition = steps_to_motor_pos(get_axis_steps(static_cast<axis_t>(4)), 4);  // Z from Z axis (axis 4)
+            float zPosition = steps_to_motor_pos(get_axis_steps(Z_MOTOR), Z_MOTOR);
 
             // Set individual belt targets using the computed positions
             for (int arm = _TL; arm < ARM_COUNT; arm++) {
@@ -1260,9 +1271,16 @@ void Maslow_::syncBeltsToEncoders() {
     plan_sync_position();
 }
 
-static void stopEverything() {
+void Maslow_::requestAlarmZSave() {
+    if (initialized) {
+        alarmZSavePending = true;
+    }
+}
+
+void Maslow_::stopEverything() {
     sys.set_state(State::Alarm);
     protocol_disable_steppers();
+    requestAlarmZSave();
 }
 
 // Panic function, stops all motors and sets state to alarm

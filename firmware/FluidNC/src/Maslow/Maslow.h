@@ -108,6 +108,7 @@ public:
 
     //Save and load z-axis position, set z-stop
     void saveZPos();
+    void requestAlarmZSave();
     void loadZPos();
     void logLoadZPosDebug();
     /** Sets the 'bottom' Z position, this is a 'stop' beyond which travel cannot continue */
@@ -249,6 +250,9 @@ public:
     bool debugEnabled = false;
 
 private:
+    void stopEverything();
+    bool alarmZSavePending = false;
+
     //Used to keep track of how often the PID controller is updated
     unsigned long lastCallToPID    = millis();
     unsigned long lastMiss         = millis();
