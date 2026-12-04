@@ -111,3 +111,13 @@ export function jobHeight(travelExtent, wco, unit = "mm") {
   return { level: "high", height, room,
     text: `The file lifts Z ${fmtU(height, unit, "fine")} above work Z 0, but the top of travel is ${fmtU(room, unit, "fine")} above it: higher would push the bit out.` };
 }
+
+// The jog pad's Z limit (Mini): machine Z 0 is the top of travel, where Reset Z stopped at the light beam. Raising
+// past it is the move Remove tool uses to push the bit out, and nothing below the page stops it (soft limits are off).
+// So a Z jog is cut short at machine Z 0, and at Z_TRAVEL below it. The XY board then never records a Z the spindle
+// board can't reach. Returns the step to send (mm) and which end it stopped at (null when it's whole).
+export function zJog(dz, posZ) {
+  const z = Math.min(0, Math.max(-Z_TRAVEL, posZ + dz));
+  const step = +(z - posZ).toFixed(3);
+  return { dz: Math.abs(step) < 0.001 ? 0 : step, end: z === posZ + dz ? null : dz > 0 ? "top" : "bottom" };
+}

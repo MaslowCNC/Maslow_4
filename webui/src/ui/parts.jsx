@@ -1,7 +1,7 @@
 import { createContext } from "preact";
 import { useState, useRef, useLayoutEffect, useEffect, useContext } from "preact/hooks";
 import { fmt, fmtU, prose, parseLength, numMode, JOG_STEPS, JOG_DEFAULT, unitName } from "../units.js";
-import { jobPlacement } from "../flow/fit.js";
+import { jobPlacement, zJog } from "../flow/fit.js";
 import { zWarnings } from "../flow/asks.jsx";
 import { downloadLog } from "./logfile.js";
 import { adcToMilliamps } from "../device/jobrecord.js";
@@ -279,7 +279,13 @@ export function JogPad({ k, d, send }) {
   const [zStep, setZStep, zMm] = useJogStep(u, "z");
   const lock = jogLock(k, d);
   const j = (dx, dy) => send("jog", { dx: dx * size, dy: dy * size, dz: 0 });
-  const jz = dir => send("jog", { dx: 0, dy: 0, dz: dir * zMm });
+  // Z on the Mini stops at the top and bottom of travel (fit.js zJog); the 4.1's Z has no beam, so it jogs as typed
+  const [zEnd, setZEnd] = useState(null);
+  const jz = dir => {
+    const r = d.toolSteps === false ? { dz: dir * zMm, end: null } : zJog(dir * zMm, d.pos.z);
+    setZEnd(r.end);
+    if (r.dz) send("jog", { dx: 0, dy: 0, dz: r.dz });
+  };
   return <div class="jogwrap"><JogSteps u={u} />
     <div class="jogtop">
       <label class="chipin on"><span>Step</span><input type="text" inputmode={numMode(u)} list="jogsteps" value={step} aria-label={`XY step size in ${unitName(u)}`}
@@ -305,6 +311,9 @@ export function JogPad({ k, d, send }) {
           onInput={e => setZStep(e.currentTarget.value)} /><span>{u}</span></label>
       </div>
     </div>
+    {zEnd && <p class="zend">{zEnd === "top"
+      ? "Top of travel: Z stops at the light beam. Higher would push the bit out; to take it out, use Remove tool."
+      : "Bottom of travel: Z can't go lower."}</p>}
     <PosReadout d={d} nopos={!!lock && SCREENS[k].nopos} />
     {/* Reset Z finds the top of travel (the spindle's light beam); Set Z makes where the bit is now work Z 0 */}
     {/* One click: home is where the machine is now. Typing a home, and Reset home, are in Settings › Home */}

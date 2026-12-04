@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameBounds, workAreaBounds, jobFit, jobPlacement, jobDepth, jobHeight, stickoutInUse, DEPTH_MARGIN, Z_TRAVEL } from "./fit.js";
+import { frameBounds, workAreaBounds, jobFit, jobPlacement, jobDepth, jobHeight, zJog, stickoutInUse, DEPTH_MARGIN, Z_TRAVEL } from "./fit.js";
 import { helperZ } from "./screens.js";
 import { readGcode } from "../gcode/reader.js";
 
@@ -108,4 +108,13 @@ test("a file that lifts Z past the top of travel is a warning; rapids count", ()
   assert.equal(jobHeight(g.travelExtent, { x: 0, y: 0, z: -40 }).level, "ok");
   assert.equal(jobHeight(null, wco19), null);
   assert.equal(jobHeight(g.travelExtent, null), null);
+});
+
+test("zJog: Z jogs stop at the top of travel (machine Z 0) and Z_TRAVEL below it", () => {
+  assert.deepEqual(zJog(5, -20), { dz: 5, end: null });           // room: whole step
+  assert.deepEqual(zJog(1270, -12), { dz: 12, end: "top" });      // 50 in up: only to the beam
+  assert.deepEqual(zJog(10, 0), { dz: 0, end: "top" });           // already at the top: nothing to send
+  assert.deepEqual(zJog(-10, 0), { dz: -10, end: null });         // down from the top is fine
+  assert.deepEqual(zJog(-20, -90), { dz: -10, end: "bottom" });   // bottom of travel
+  assert.deepEqual(zJog(-5, -Z_TRAVEL), { dz: 0, end: "bottom" });
 });
