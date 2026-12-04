@@ -245,6 +245,12 @@ public:
     // while the spindle is on.  Streamed live to the spindle board, so changes apply at once.
     int32_t dustFanSpeed = 100;
 
+    // Belt position control gains applied at start-up (MotorUnit::Control; $BPID changes them until
+    // the next start).  The defaults are the legacy P-only loop.
+    float beltPidP = 300;
+    float beltPidI = 0;
+    float beltPidV = 0;
+
     bool test         = false;
     bool debugEnabled = false;
 

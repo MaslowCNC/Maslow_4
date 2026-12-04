@@ -2328,6 +2328,7 @@ function tabletInit() {
     id("configuration-popup").addEventListener("click", tabletConfigPopupHide);
     id("configuration_popup_content").addEventListener("click", tabletPopupStopProp);
     id("tablettab_config_save").addEventListener("click", saveConfigValues);
+    id("beltPidPreset").addEventListener("change", beltPidPresetChanged);
 
   }, 1000);
 }

@@ -14,8 +14,8 @@
 
 class MotorUnit {
 public:
-    // Belt position control, shared by all four arms.  $BPID changes it at runtime; it is not saved,
-    // so a reboot restores these defaults: P only, with the 75 PWM floor.
+    // Belt position control, shared by all four arms.  At start-up P, I and V come from the config file
+    // (Maslow_Belt_PID_*, defaults P only).  $BPID changes any of them until the next start.
     struct Control {
         double p     = 300;  // PWM per mm of error
         double i     = 0;    // PWM per mm*s of error, built up only while the belts are under control
@@ -25,7 +25,7 @@ public:
         double iMax  = 300;  // limit on the I term's PWM
         int    floor = 75;   // PWM that an output of 0 maps to (runAtPWM scales 0..1023 onto floor..1023)
         double tauMs = 10;   // time constant of the filters on the target and belt velocities
-        double split = 0;    // > 0: a separate I term for each belt direction, fully on above this target speed (mm/s)
+        double split = 2;    // > 0: a separate I term for each belt direction, fully on above this target speed (mm/s); 0: one I term
     };
     static Control control;
 

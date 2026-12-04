@@ -130,6 +130,11 @@ void Maslow_::begin(void (*sys_rt)()) {
 
     lastCallToUpdate = millis();
 
+    // Belt gains from the config file.  The rest of MotorUnit::control keeps its defaults.
+    MotorUnit::control.p = beltPidP;
+    MotorUnit::control.i = beltPidI;
+    MotorUnit::control.v = beltPidV;
+
     // Only load positions from NVS on the first call to begin() (initial power-on)
     // Subsequent calls (e.g., after soft reset) should not reload stale NVS data
     static bool positionsLoaded = false;

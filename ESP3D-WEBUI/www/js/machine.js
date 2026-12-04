@@ -684,6 +684,22 @@ const machine = (() => {
 	/** Write the running config to the config file. */
 	const saveConfig = () => settingOperation("save config", "$CO");
 
+	/**
+	 * Apply belt position control gains now ($BPID), e.g. setBeltPID({ p: 300, i: 300, v: 20 }).
+	 * Not saved: the config keys Maslow_Belt_PID_P/I/V hold the gains used at start-up. The
+	 * firmware refuses while a job or jog runs.
+	 */
+	const setBeltPID = ({ p, i, v }) => {
+		const gains = { P: p, I: i, V: v };
+		for (const [name, value] of Object.entries(gains)) {
+			if (!Number.isFinite(value) || value < 0) {
+				return notReady("set belt PID", `${name} must be a number of 0 or more`);
+			}
+		}
+		const line = Object.entries(gains).map(([name, value]) => `${name}${value}`).join(" ");
+		return settingOperation("set belt PID", `$BPID=${line}`);
+	};
+
 	/** Ask for a fresh status report (which carries the Maslow state), MINFO and G-code modes. */
 	const refreshStatus = () =>
 		operation("refresh status", async ({ resolve }) => {
@@ -949,6 +965,7 @@ const machine = (() => {
 		setSetting,
 		setFlashSetting,
 		saveConfig,
+		setBeltPID,
 		refreshStatus,
 		// for building more actions and for tests
 		waitFor,

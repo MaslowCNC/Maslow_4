@@ -220,6 +220,15 @@ namespace Machine {
         if (BoardId::reversedBeltMotors()) {
             handler.item(M + "_Dust_Fan_Speed", Maslow.dustFanSpeed, 0, 100);
         }
+
+        // Belt position control gains, applied at start-up.  Left out of the saved file while they are
+        // the legacy defaults, so that file stays readable by older firmware.
+        bool legacyBeltPid = Maslow.beltPidP == 300 && Maslow.beltPidI == 0 && Maslow.beltPidV == 0;
+        if (handler.handlerType() != Configuration::HandlerType::Generator || !legacyBeltPid) {
+            handler.item(M + "_Belt_PID_P", Maslow.beltPidP, 0.0, 2000.0);
+            handler.item(M + "_Belt_PID_I", Maslow.beltPidI, 0.0, 5000.0);
+            handler.item(M + "_Belt_PID_V", Maslow.beltPidV, 0.0, 100.0);
+        }
     }
 
     void MachineConfig::afterParse() {
