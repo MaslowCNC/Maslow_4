@@ -8,6 +8,7 @@
 #include "MaslowEnums.h"
 #include "MotorUnit.h"
 #include "Calibration.h"
+#include "DragTest.h"
 #include "../System.h"  // sys.*
 #include "../Planner.h"
 #include <nvs.h>
@@ -179,6 +180,7 @@ public:
     bool safetyOn = true;
 
     Calibration calibration;
+    DragTest    dragTest;  // $TDRAG
 
     void getInfo();
     bool telemetry_enabled = false;

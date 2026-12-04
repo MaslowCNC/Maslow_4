@@ -315,6 +315,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | [`$CAL`][CAL] | `Maslow/calibrate` | run calibration (6); resets Z the way `$SETZSTOP` does at the start, except on a Mini | yes |
 | [`$TLI`][TLI] [`$TRI`][TRI] [`$BLI`][BLI] [`$BRI`][BRI] | `Maslow/calibrateXXI` | pull that arm's belt in at full power for 200 ms (clears a jam) | no |
 | [`$TLO`][TLO] [`$TRO`][TRO] [`$BLO`][BLO] [`$BRO`][BRO] | `Maslow/calibrateXXO` | push that arm's belt out for 200 ms | no |
+| [`$TDRAG=<dist>,<tension>[,key=value…]`][TDRAG] | `Maslow/dragTest` | test: drag the sled `dist` mm left (`dir=R\|U\|D` for others) with two belts on position control while the other two pay out from a PI loop on the pullers' effort (PWM, or current with `fb=adc`); then motors off and the planner set from the encoders. Ready To Cut and Idle only. Logs `TDRAG …` lines, samples printed after the run (`scripts/tdrag_to_csv.py`) | no |
 | [`$SETZSTOP`][SETZSTOP] | `Maslow/setZStop` | make the current Z the Z stop; on a Mini it changes nothing and answers `error:5` with a log line, since the spindle board sets the Z zero at its homing beam | yes |
 
 **Stopping:**
@@ -365,6 +366,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 [SFOFF]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1472
 [SFON]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1480
 [TEST]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1488
+[TDRAG]: ../firmware/FluidNC/src/Maslow/DragTest.h
 [TKSLK]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1495
 [CALRESET]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1507
 [ESTOP]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1516
