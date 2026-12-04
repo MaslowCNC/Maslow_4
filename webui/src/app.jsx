@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createSimulator } from "./device/simulator.js";
 import { createMachine } from "./device/machine.js";
-import { derive, freshAnswers, isSetup } from "./flow/screens.js";
+import { derive, freshAnswers, isSetup, SCREENS } from "./flow/screens.js";
 import { Desktop } from "./ui/desktop.jsx";
 import { load as loadLayout, save as saveLayout, DEFAULT as DEFAULT_LAYOUT } from "./ui/layout.js";
 import { Phone } from "./ui/phone.jsx";
@@ -16,6 +16,8 @@ import { exampleJobs } from "./device/jobrecord.sample.js";
 import { handleMessage } from "./device/jobreceiver.js";
 import { addRecent, readRecent } from "./device/tools.js";
 import { addFile, markDone, keepOnCard, summary, readQueue } from "./flow/jobqueue.js";
+import { zJog } from "./flow/fit.js";
+const JOG_END_MS = 5000;   // how long the end-of-travel warning stays without Got it
 import { UnitsCtx } from "./ui/parts.jsx";
 
 // The device behind the UI: the real machine (machine.js) or the simulator, both with the same interface
@@ -137,6 +139,10 @@ export function App() {
   const narrow = useNarrow();
   const [layout, setLayout] = useLayout();
   const [notice, setNotice] = useState(null);         // { text, bad }: a file received from Abundance, in the header
+  const zAim = useRef(null);                          // { z, at }: where the last Z jog sent machine Z
+  const [jogEnd, setJogEnd] = useState(null);         // "top" / "bottom": the last Z jog stopped at an end of travel
+  // That shows as a warning of its own (the ztravel screen) until Got it, the next action, or a few seconds pass
+  useEffect(() => { if (!jogEnd) return; const t = setTimeout(() => setJogEnd(null), JOG_END_MS); return () => clearTimeout(t); }, [jogEnd]);
   const [queue, setQueue, queueRef] = useJobQueue();
 
   const setA = (patch) => setAnswers(prev => ({ ...prev, ...patch }));
@@ -147,6 +153,21 @@ export function App() {
   const zLost = { zDone: false, zTarget: null, bitPick: null };
   // On the Set Z step, Set Z from the jog pad counts too (on a phone the jog pad is on its own tab), once the report shows it
   const send = (action, payload) => {
+    // A Z jog on the Mini stops at the top of travel (the beam: higher pushes the bit out) and Z_TRAVEL below it
+    // (fit.js zJog). The top bar says so until the next action. The 4.1's Z has no beam: it jogs as typed.
+    // Quick presses go out before the report shows the last jog's end, so the step counts from where the last jog sent Z
+    // while one is still moving (or was just sent), not from the reported Z.
+    let end = null;
+    if (action === "jog" && payload?.dz && d.toolSteps !== false) {
+      const now = Date.now(), aim = zAim.current;
+      const z = aim && (d.fluid === "Jog" || now - aim.at < 1500) ? aim.z : d.pos.z;
+      const r = zJog(payload.dz, z);
+      end = r.end && { end: r.end, at: now }; payload = { ...payload, dz: r.dz };   // a new object each time restarts the timer
+      if (r.dz) zAim.current = { z: z + r.dz, at: now };
+    }
+    setJogEnd(end);
+    if (action !== "jog") zAim.current = null;   // anything else may move Z (Z 0, Reset Z, a job): count from the report again
+    if (action === "jog" && end && !payload.dz && !payload.dx && !payload.dy) return;
     if (action === "rehomeZ" && !d.notYet?.rehomeZ) setA(zLost);
     // Check the tool (Settings › State) goes back to the tool steps. The Mini reports the bit itself (TS), so when
     // the board already knows (a bit, or none) the page only forgets its Z answer: no bit leads to Load the tool.
@@ -162,9 +183,10 @@ export function App() {
   // The legacy UI works like the old page: it never asks the page-only questions (retract checked, tool and Z, work piece
   // secure), so derive() goes from tension straight to Ready to cut once a file is chosen
   const ans = look === "legacy" ? legacyAnswers(a, d) : a;
-  const k = derive(d, ans);
+  // A Z jog stopped at an end of travel shows as its own warning, unless something more urgent is showing
+  const k0 = derive(d, ans), k = jogEnd && !SCREENS[k0].alert && k0 !== "cutting" ? "ztravel" : k0;
   const openSettings = (section) => setModal({ name: "settings", section });
-  const ctx = { d, a: ans, notice, setNotice, setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
+  const ctx = { d, a: ans, notice, setNotice, jogEnd: jogEnd?.end, clearJogEnd: () => setJogEnd(null), setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
     toolId, setToolId, recentStickouts, addStickout, queue, setQueue, layout, setLayout, resetLayout: () => setLayout(DEFAULT_LAYOUT) };
 
   useEffect(() => { send("connect"); }, []);

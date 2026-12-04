@@ -290,7 +290,7 @@
   .compass { grid-template-columns: 3fr 1fr; gap: 14px; }
   .compass .xy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .compass .zcol { display: grid; grid-template-rows: repeat(3, 1fr) auto; gap: 6px; }
-  .compass .z:disabled { opacity: .4; cursor: not-allowed; }
+  .compass .z:disabled, .compass .z[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
   /* The Z step: its own value, under Z+, Z 0 and Z− */
   .zstep { display: flex; align-items: center; gap: 2px; padding: 0 6px; min-height: 44px; border-radius: 6px; background: var(--input);
     border: 1.5px solid var(--lilac); cursor: text; }

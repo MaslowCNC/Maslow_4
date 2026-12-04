@@ -1,7 +1,8 @@
 import { createContext } from "preact";
 import { useState, useRef, useLayoutEffect, useEffect, useContext } from "preact/hooks";
 import { fmt, fmtU, prose, parseLength, numMode, JOG_STEPS, JOG_DEFAULT, unitName } from "../units.js";
-import { jobPlacement } from "../flow/fit.js";
+import { jobPlacement, zJog } from "../flow/fit.js";
+import { zWarnings } from "../flow/asks.jsx";
 import { downloadLog } from "./logfile.js";
 import { adcToMilliamps } from "../device/jobrecord.js";
 import { STEPS, SCREENS, isSetup } from "../flow/screens.js";
@@ -278,7 +279,12 @@ export function JogPad({ k, d, send }) {
   const [zStep, setZStep, zMm] = useJogStep(u, "z");
   const lock = jogLock(k, d);
   const j = (dx, dy) => send("jog", { dx: dx * size, dy: dy * size, dz: 0 });
+  // Z on the Mini stops at the ends of travel: app.jsx cuts the step short and the top bar says why
   const jz = dir => send("jog", { dx: 0, dy: 0, dz: dir * zMm });
+  // At an end of travel the button that way is grayed out (Mini only), so it's clear Z can't go further. aria-disabled, not
+  // disabled: a disabled button gets no hover, so its tooltip (why it's gray) would never show. A press still goes to send,
+  // which sends nothing and shows the end-of-travel warning: every try to go past the end says why it didn't move
+  const mini = d.toolSteps !== false, atTop = mini && !zJog(1, d.pos.z).dz, atBottom = mini && !zJog(-1, d.pos.z).dz;
   return <div class="jogwrap"><JogSteps u={u} />
     <div class="jogtop">
       <label class="chipin on"><span>Step</span><input type="text" inputmode={numMode(u)} list="jogsteps" value={step} aria-label={`XY step size in ${unitName(u)}`}
@@ -295,11 +301,13 @@ export function JogPad({ k, d, send }) {
             onClick={() => send("jog", { dx: d.wco.x - d.pos.x, dy: d.wco.y - d.pos.y })}><House /></button>)}
       </div>
       <div class="zcol">
-        <button type="button" class="z" aria-label={`Z up ${zStep} ${u}`} disabled={!zMm} onClick={() => jz(1)}><Arrow deg={0} /><span class="jlabel">+Z</span></button>
+        <button type="button" class="z" aria-label={`Z up ${zStep} ${u}`} disabled={!zMm} aria-disabled={atTop}
+          title={atTop ? "Top of travel: Z is at the light beam. Higher would push the bit out" : undefined} onClick={() => jz(1)}><Arrow deg={0} /><span class="jlabel">+Z</span></button>
         {/* Z's home: work Z 0, the Z that Set Z set (G0). Reset Z, above, is the spindle board's homing to the beam */}
         <button type="button" class="z home" aria-label="Move Z to your home (work Z 0)" title="Move Z to your home (work Z 0)"
           disabled={!!lock} onClick={() => send("zToWork")}><House /><span class="jlabel">Z 0</span></button>
-        <button type="button" class="z" aria-label={`Z down ${zStep} ${u}`} disabled={!zMm} onClick={() => jz(-1)}><Arrow deg={180} /><span class="jlabel">−Z</span></button>
+        <button type="button" class="z" aria-label={`Z down ${zStep} ${u}`} disabled={!zMm} aria-disabled={atBottom}
+          title={atBottom ? "Bottom of travel: Z can't go lower" : undefined} onClick={() => jz(-1)}><Arrow deg={180} /><span class="jlabel">−Z</span></button>
         <label class="zstep"><input type="text" inputmode={numMode(u)} list="jogsteps" value={zStep} aria-label={`Z step size in ${unitName(u)}`}
           onInput={e => setZStep(e.currentTarget.value)} /><span>{u}</span></label>
       </div>
@@ -365,8 +373,10 @@ function FileCard({ d, a }) {
     : f.w ? `${fmt(f.w, u, "size")} × ${fmtU(f.h, u, "size")}` : null;
   const depth = e ? `${fmtU(Math.max(0, -e.min.z), u, "fine")} deep` : f.depth != null ? `${fmtU(f.depth, u, "fine")} deep` : null;
   const extra = [size, depth, f.minutes ? `about ${f.minutes} min` : null, g?.lineCount ? `${g.lineCount.toLocaleString()} lines` : null].filter(Boolean);
+  const zWarn = !!zWarnings(d, a, u);
   return <div class="mini"><span>File</span><b class="fname">{name}</b>
-    <small>{g?.status === "reading" ? "reading the file…" : g?.status === "failed" ? `couldn't read it: ${g.detail || ""}` : extra.join(" · ") || f.size}</small></div>;
+    <small>{g?.status === "reading" ? "reading the file…" : g?.status === "failed" ? `couldn't read it: ${g.detail || ""}` : extra.join(" · ") || f.size}</small>
+    {zWarn && <p class="alert">Check Z: the file goes too deep or too high for this bit</p>}</div>;
 }
 
 // Belt lengths and motor currents, live from the status report. Desktop shows them as toggled overlays on the

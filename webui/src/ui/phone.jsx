@@ -82,8 +82,13 @@ export function Phone({ k, ctx, onSettings, overlay }) {
   const main = mainActions(k, ctx).map(b => ({ ...b, label: b.label.replace(/^Run .*/, "Run").replace(/^Continue from .*/, "Continue") }));
   // An incident or an error brings the Next tab forward, so it's never missed behind another tab
   const alerting = s.mode === "Error" || !!s.alert;
-  const was = useRef(alerting);
-  useEffect(() => { if (alerting && !was.current) setTab("next"); was.current = alerting; }, [alerting]);
+  // The end-of-Z-travel warning (ztravel) comes from a jog, so once it clears the page goes back to the tab it came from
+  const was = useRef(alerting), back = useRef(null);
+  useEffect(() => {
+    if (alerting && !was.current) { back.current = k === "ztravel" && tab !== "next" ? tab : null; setTab("next"); }
+    else if (!alerting && was.current && back.current) { if (tab === "next") setTab(back.current); back.current = null; }
+    was.current = alerting;
+  }, [alerting]);
   // A dot on Setup / Next when it asks something and another tab is open
   const asking = mainButtons(q.buttons).length > 0 || !!q.input || alerting;
   const hasMacros = !!ctx.d.macros?.list?.length;
