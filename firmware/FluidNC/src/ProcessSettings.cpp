@@ -1232,6 +1232,15 @@ static Error maslow_extend_ALL(const char* value, AuthenticationLevel auth_level
     Maslow.calibration.requestStateChange(EXTENDING);
     return Error::Ok;
 }
+// $EXTDONE: the user has attached all four belts. Ends Extend where the belts are (EXTENDEDOUT), which is
+// how Extend ends when Maslow_Extend_Dist is 0, and finishes it early otherwise. Ok if it already ended.
+static Error maslow_extend_done(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (Maslow.using_default_config) {
+        return Error::ConfigurationInvalid;
+    }
+    Maslow.resetUpdateWatchdog();
+    return Maslow.calibration.finishExtending() ? Error::Ok : Error::InvalidStatement;
+}
 static Error maslow_stop(const char* value, AuthenticationLevel auth_level, Channel& out) {
     if (Maslow.using_default_config) {
         return Error::ConfigurationInvalid;
@@ -1261,6 +1270,7 @@ static Error maslow_stop(const char* value, AuthenticationLevel auth_level, Chan
     Maslow.saveBeltPositions();
     Maslow.calibration.stopTakingSlack();  // leave TAKING_SLACK (EXTENDEDOUT saves the belts itself)
     Maslow.calibration.stopRetracting();   // leave RETRACTING (the belt lengths are unknown)
+    Maslow.calibration.stopExtending();    // leave EXTENDING for EXTENDEDOUT (the belt lengths are known)
     Maslow.stop();  // Complete cleanup (calibration state, arm reset, etc.)
     return Error::Ok;
 }
@@ -1643,6 +1653,7 @@ void make_user_commands() {
     new UserCommand("MADC", "Maslow/adc", maslow_adc_diag, anyState);
     new UserCommand("ALL", "Maslow/retract", maslow_retract_ALL, anyState);
     new UserCommand("EXT", "Maslow/extend", maslow_extend_ALL, anyState);
+    new UserCommand("EXTDONE", "Maslow/extendDone", maslow_extend_done, anyState);
     new UserCommand("TELEMDUMP", "Maslow/telemetryDump", maslow_telemetry_dump, anyState);
     new UserCommand("TELEM", "Maslow/setTelemetry", maslow_telemetry_set, anyState);
     new UserCommand("CMP", "Maslow/comply", maslow_set_comply, anyState);

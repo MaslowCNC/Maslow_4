@@ -2,6 +2,7 @@
 #include "Maslow.h"
 #include "BoardId.h"
 #include "../Kinematics/MaslowKinematics.h"
+#include "../Machine/MachineConfig.h"  // config->_axes, for each belt's max_travel_mm
 #include "../Serial.h"
 #include "../Settings.h"
 #include "../System.h"
@@ -356,6 +357,54 @@ void Calibration::stopRetracting() {
     }
     log_info("Retract stopped: belt lengths unknown");
     requestStateChange(UNKNOWN);
+}
+
+static const char* const beltNames[ARM_COUNT] = { "TL", "TR", "BL", "BR" };
+
+// The longest a belt may pay out while extending until $EXTDONE: its axis's max_travel_mm
+// (A = TL, B = TR, C = BL, D = BR), or Maslow_Extend_Dist's own limit without one.
+static float beltMaxLength(int arm) {
+    if (config && config->_axes && arm < config->_axes->_numberAxis && config->_axes->_axis[arm]) {
+        return config->_axes->_axis[arm]->_maxTravel;
+    }
+    return 4250.0f;
+}
+
+// $STOP during Extend: $STOP's Idle stops the motors, but nothing else leaves EXTENDING, and Extend and
+// Apply Tension are refused from there. The belts were measured from the retract, so their lengths are
+// still known: go to EXTENDEDOUT, from where the user can extend again, retract or apply tension.
+void Calibration::stopExtending() {
+    if (currentState != EXTENDING) {
+        return;
+    }
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        Maslow.axis[arm].setTarget(Maslow.axis[arm].getPosition());
+        Maslow.axis[arm].stop();
+    }
+    log_info("Extend stopped: belt lengths kept");
+    requestStateChange(EXTENDEDOUT);
+}
+
+// $EXTDONE: the user says all four belts are attached. End Extend where the belts are, as reaching
+// extendDist does: EXTENDEDOUT saves the belt positions and goes Idle. With extendDist 0 this is the
+// only way Extend ends (or $STOP); with a set distance it finishes early.
+bool Calibration::finishExtending() {
+    if (currentState == EXTENDEDOUT) {
+        return true;  // Extend already reached extendDist: nothing left to do
+    }
+    if (currentState != EXTENDING) {
+        log_info("Done extending ignored: the belts aren't extending");
+        return false;
+    }
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        Maslow.axis[arm].setTarget(Maslow.axis[arm].getPosition());
+        Maslow.axis[arm].stop();
+        extended[arm] = true;
+    }
+    log_info("Done extending: belts at TL:" << Maslow.axis[_TL].getPosition() << " TR:" << Maslow.axis[_TR].getPosition()
+                                           << " BL:" << Maslow.axis[_BL].getPosition() << " BR:" << Maslow.axis[_BR].getPosition());
+    requestStateChange(EXTENDEDOUT);
+    return true;
 }
 
 // Set extended state variables (used when restoring from NVS)
@@ -736,6 +785,18 @@ void Calibration::home() {
                     Maslow.axis[_TR].decompressBelt();
                 if (millis() - extendCallTimer > 350)
                     Maslow.axis[_TL].decompressBelt();
+            }
+            //Extend distance 0: pay each belt out as it's pulled, for as long as it takes, until the user
+            //says the belts are attached ($EXTDONE) or stops ($STOP). A belt stops paying out at its axis's
+            //max_travel_mm; the others carry on.
+            else if (extendDist <= 0) {
+                for (int arm = _TL; arm < ARM_COUNT; arm++) {
+                    if (!extended[arm] && Maslow.axis[arm].extend(beltMaxLength(arm))) {
+                        extended[arm] = true;
+                        log_warn("The " << beltNames[arm] << " belt reached its longest (" << beltMaxLength(arm)
+                                        << "mm) and pays out no further");
+                    }
+                }
             }
             //then make all the belts comply until they are extended fully, or user terminates it
             else {
@@ -1229,6 +1290,13 @@ bool Calibration::updateExtendDistanceFromAnchors() {
         return false;
     }
 
+    // 0 means "extend until Done extending", which the user chose: a computed length would quietly switch
+    // Extend back to stopping by itself, so keep 0.
+    if (extendDist <= 0) {
+        log_info("Find Anchors kept " << M << "_Extend_Dist=0 (extend until Done extending); computed " << computedExtendDistance
+                                      << "mm");
+        return true;
+    }
     extendDist = std::max(0.0f, computedExtendDistance);
     log_info("Find Anchors set " << M << "_Extend_Dist=" << extendDist << " (TR-BL avg=" << trBlDiagonalAverage
                                  << ", TL-BR avg=" << tlBrDiagonalAverage << ", extension=" << extension << ")");

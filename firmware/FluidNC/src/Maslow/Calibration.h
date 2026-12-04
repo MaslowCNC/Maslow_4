@@ -60,6 +60,8 @@ public:
     bool requestStateChange(int newState);
     void stopTakingSlack();  // $STOP during Apply Tension
     void stopRetracting();   // $STOP during Retract
+    void stopExtending();    // $STOP during Extend
+    bool finishExtending();  // $EXTDONE: the belts are attached, end Extend where they are
 
     // Set extended state variables (used when restoring from NVS)
     void setExtendedState(bool tl, bool tr, bool bl, bool br);
@@ -77,8 +79,8 @@ public:
     int32_t retractCurrentThreshold = 1300;
     bool axisHomed[ARM_COUNT]    = { false, false, false, false };
 
-    //Variables used by extension
-    float extendDist = 1700;
+    //Variables used by extension. 0: pay the belts out until $EXTDONE (the user says they're attached)
+    float extendDist = 0;
 
     //Variables used by calibration
     bool  orientation;

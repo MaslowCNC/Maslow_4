@@ -432,6 +432,24 @@ const machine = (() => {
 			success: MASLOW.EXTENDEDOUT,
 			failure: [MASLOW.UNKNOWN],
 		});
+	/**
+	 * Done extending: the user has attached all four belts. $EXTDONE ends Extend where the belts are,
+	 * as reaching Maslow_Extend_Dist does (with Extend distance 0 it's the only way Extend ends but
+	 * Stop). Done once the machine is EXTENDEDOUT and Idle, which also ends a running extendBelts().
+	 */
+	const doneExtending = () =>
+		operation("done extending", async ({ accept, resolve, ended }) => {
+			await sendLine("$EXTDONE");
+			accept();
+			// A report from just before the ok can still say EXTENDING
+			await waitFor((s) => s.maslow === MASLOW.EXTENDEDOUT && s.grbl === "Idle", {
+				failIf: (s) => s.grbl === "Alarm" || (s.maslow !== MASLOW.EXTENDING && s.maslow !== MASLOW.EXTENDEDOUT),
+				what: "done extending",
+				failDetail: (s) => `done extending failed: ${s.grbl === "Alarm" ? "machine alarmed" : `now ${stateName(s.maslow)}`}`,
+				ended,
+			});
+			resolve();
+		});
 	const applyTension = () =>
 		maslowOperation("apply tension", "$TKSLK", {
 			start: MASLOW.TAKING_SLACK,
@@ -1022,6 +1040,7 @@ const machine = (() => {
 		// belts and calibration
 		retractBelts,
 		extendBelts,
+		doneExtending,
 		applyTension,
 		calibrate,
 		releaseTension,
