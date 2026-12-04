@@ -642,6 +642,13 @@ uint8_t toolStateCode() {
     }
 }
 
+// Homed with a tool loaded and nothing else moving the Z.  Homing, loading and removing set
+// phase_offset.target directly here, never through setPhaseTarget, so the ceiling it enforces
+// does not apply to them.
+bool zCeilingActive() {
+    return g_tool_state == MachineState::IdleToolLoaded;
+}
+
 // Change the reported state, printing "state: <old> -> <new>" to the ESP3D console (and USB)
 // on every transition.  A no-op when the state is unchanged, so it is safe to call each loop.
 static void setMachineState(MachineState s) {
