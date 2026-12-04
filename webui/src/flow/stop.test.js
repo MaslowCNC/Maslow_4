@@ -2,22 +2,37 @@
 // firmware's $STOP. Run with `npm test`. The audit behind it: "Stop audit" in BACKLOG.md.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canStop, stoppedResult, stateAfterStop, STOP_CANT } from "./stop.js";
+import { stopActs, stoppedResult, stateAfterStop } from "./stop.js";
 import { derive, freshAnswers, SCREENS } from "./screens.js";
 import { createSimulator } from "../device/simulator.js";
 
-test("Stop shows while the socket is open, even when the reports have gone quiet", () => {
-  assert.equal(canStop({ connected: true }), true);
-  assert.equal(canStop({ connected: false, linkOpen: true }), true);    // quiet link: the 0x18 still gets there
-  assert.equal(canStop({ connected: false, linkOpen: false }), false);  // closed: nothing can carry it
-  assert.equal(canStop({ connected: true, hotspot: true }), true);      // the hotspot screen too
-  assert.equal(canStop(null), false);
+const idle = { connected: true, linkOpen: true, maslow: 7, fluid: "Idle", spindle: "off", tool: "loaded", job: null, motion: null, op: null };
+
+test("Stop shows only when a press does something", () => {
+  assert.equal(stopActs(idle), false);                                      // Ready to cut, nothing moving
+  for (const m of [0, 2, 4, 10]) assert.equal(stopActs({ ...idle, maslow: m }), false);
+  for (const m of [1, 3, 5, 6, 8]) assert.equal(stopActs({ ...idle, maslow: m }), true, `belt step ${m}`);
+  for (const g of ["Run", "Jog", "Home", "Hold", "Check"]) assert.equal(stopActs({ ...idle, fluid: g }), true, g);
+  assert.equal(stopActs({ ...idle, fluid: "Alarm" }), false);              // the error screen's way out is Clear error
+  assert.equal(stopActs({ ...idle, job: { file: "a.nc" } }), true);
+  assert.equal(stopActs({ ...idle, motion: "parking" }), true);
+  assert.equal(stopActs({ ...idle, spindle: "on" }), true);                // $STOP turns it off
+  assert.equal(stopActs({ ...idle, spindle: "recovering" }), true);        // ends the job sooner
+  assert.equal(stopActs({ ...idle, macros: { running: { id: 1 } } }), true);
+  assert.equal(stopActs({ ...idle, op: { action: "retract", phase: "starting" } }), true);   // sent, not reported yet
+  assert.equal(stopActs({ ...idle, op: { action: "retract", phase: "failed" } }), false);
 });
 
-test("the quiet-link screen is still 'lost', and Stop stays on it", () => {
-  const d = { connected: false, linkOpen: true, everConnected: true };
-  assert.equal(derive(d, freshAnswers()), "lost");
-  assert.equal(canStop(d), true);
+test("Stop doesn't show for the spindle board's own Z moves: nothing the XY board sends halts them", () => {
+  for (const tool of ["checking", "removing", "loading"]) assert.equal(stopActs({ ...idle, tool }), false, tool);
+});
+
+test("quiet reports with the socket open keep Stop; a closed socket hides it", () => {
+  const quiet = { connected: false, linkOpen: true, everConnected: true };
+  assert.equal(derive(quiet, freshAnswers()), "lost");
+  assert.equal(stopActs(quiet), true);
+  assert.equal(stopActs({ ...quiet, linkOpen: false }), false);
+  assert.equal(stopActs(null), false);
 });
 
 test("$STOP leaves no calibration state in progress", () => {
@@ -48,13 +63,6 @@ test("a stopped Extend or Find Anchors says so, instead of 'finished'", () => {
   for (const m of [0, 1, 2, 4, 5, 7, 8, 10]) assert.equal(stoppedResult(m), null);
   assert.equal(SCREENS.anchstopped.step, 3);
   assert.equal(SCREENS.anchstopped.moving, undefined);   // nothing moving: the step's own buttons show, not only Stop
-});
-
-test("the spindle board's Z moves say Stop can't halt them", () => {
-  for (const k of ["tcheck", "toolfreeing", "toolseating", "spindle"]) {
-    assert.ok(SCREENS[k], k);
-    assert.match(STOP_CANT[k], /Stop/);
-  }
 });
 
 // The simulator: connect it, then run each belt step and press Stop partway

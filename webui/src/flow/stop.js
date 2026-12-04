@@ -1,11 +1,21 @@
 // What Stop can do, shared by every look, the device adapter and the simulator. The audit behind these rules
 // ("Stop audit" in BACKLOG.md) lists each state, what Stop sends there, and where the machine ends up.
 
-// Stop shows whenever it can reach the machine: the page has a status report (connected), or the socket is open
-// even though reports have gone quiet (linkOpen). A quiet link is exactly when someone reaches for Stop, and the
-// 0x18 it sends still acts as soon as the board reads it. With the socket closed nothing can carry it, so Stop
-// hides and the screen says so (the "lost" screen).
-export const canStop = (d) => !!(d && (d.connected || d.linkOpen));
+// Stop shows only when pressing it does something: there must be no moment where Stop is on screen and a click
+// changes nothing (BACKLOG.md, Stop audit). It acts when something is moving or about to: a job (running or held),
+// a jog or move, a belt step, the spindle running, a macro sending lines, or an action this page has just sent
+// that the report doesn't show yet. It also shows while the reports have gone quiet but the socket is still
+// open, since the machine may be moving and the 0x18 still reaches it. With the socket closed nothing can carry it.
+// Not counted: the Mini spindle board's own Z moves (tool check, remove tool, loading a bit). The board runs them
+// by itself and nothing from the XY board halts them, so Stop would do nothing there.
+const MOVING_GRBL = ["Run", "Jog", "Home", "Hold", "Check", "Door"];
+const BELT_STEPS = [1, 3, 5, 6, 8];   // Retracting, Extending, Taking slack, Find Anchors, Releasing tension
+export function stopActs(d) {
+  if (!d) return false;
+  if (!d.connected) return !!d.linkOpen;   // quiet reports: the machine may be moving, and Stop still gets there
+  return !!(d.job || d.motion || d.settingZ || MOVING_GRBL.includes(d.fluid) || BELT_STEPS.includes(d.maslow)
+    || d.spindle === "on" || d.spindle === "recovering" || d.macros?.running || d.op?.phase === "starting");
+}
 
 // What a Stop in this Maslow state leaves the step's result as, so the screen can say "stopped" rather than
 // "finished" once the firmware's $STOP has moved on (BACKLOG.md, Stop audit). null: Stop leaves no result.
@@ -32,14 +42,3 @@ export function stateAfterStop(maslow, { recovering = false, previous = 7 } = {}
     default: return maslow;                    // nothing in progress: Stop leaves the state as it is
   }
 }
-
-// Steps whose motion Stop can't end: the Mini's spindle board runs these Z moves by itself and the XY board has
-// no command to halt them, so they finish at the light beam or the end of travel. Stop still stops the belts and
-// the spindle. Keyed by the screen; the text goes on the step so the user isn't left pressing a Stop that
-// changes nothing.
-export const STOP_CANT = {
-  tcheck: "Stop can't halt this Z move: the spindle board finishes it at the light beam.",
-  toolfreeing: "Stop can't halt this Z move: the spindle board finishes it once the bit clears the light beam.",
-  toolseating: "Stop can't halt this Z move: the spindle board finishes it once the bit is seated.",
-  spindle: "Stop ends the job, but not the Z re-home that follows: the spindle board finishes that by itself."
-};

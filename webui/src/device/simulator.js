@@ -475,7 +475,7 @@ export function createSimulator() {
       const m = s.maslow;
       if (s.job) { set({ fluid: "Idle", spindle: "off", lastJob: { file: s.job.file, result: "stopped", line: 1240 }, job: null, pending: null }); return; }
       if (s.motion) { set({ motion: null, fluid: "Idle", pending: null }); return; }
-      // A spindle fault recovery carries on to its Z re-home: Stop doesn't end it (flow/stop.js, STOP_CANT.spindle)
+      // A spindle fault recovery carries on to its Z re-home: the firmware's $STOP doesn't end it
       if (s.spindle === "recovering") { emit(); return; }
       // The spindle board's own Z moves (tool check, remove tool, loading a bit) carry on: the XY board has no
       // command to halt them, so their question stays for the tester to finish. $STOP still turns the spindle off.

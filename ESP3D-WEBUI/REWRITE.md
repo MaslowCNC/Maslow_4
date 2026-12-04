@@ -153,7 +153,9 @@ up in a new session, read "Where we are", "How to work on it" and "What we still
 
 ### Safety
 
-- **Stop is always on screen,** never blocked by a dialog, a loading state or scrolling.
+- **Stop is on screen whenever pressing it does something,** never blocked by a dialog, a loading
+  state or scrolling, and never shown when a click would change nothing (idle, an alarm, the Mini
+  spindle board's own Z moves). `webui/src/flow/stop.js` `stopActs` decides it (BACKLOG.md, Stop audit).
 - **No Pause.** Stop ends the job and keeps the line it stopped at, so the job can continue.
 - **Motion needs intent.** Belt operations, calibration, large jogs, deleting files and flashing
   firmware have clear labels, and a confirmation where a mistake is costly.

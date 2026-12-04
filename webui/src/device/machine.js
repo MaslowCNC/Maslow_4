@@ -281,7 +281,7 @@ export function createMachine({ host = location.host } = {}) {
   }
 
   // Connected = the socket is open and the machine has been heard recently. linkOpen = the socket is open, heard
-  // or not: Stop shows while it is (flow/stop.js, canStop), since its 0x18 still reaches the board.
+  // or not: Stop stays while it is (flow/stop.js, stopActs), since the machine may be moving and the 0x18 still reaches it.
   function health() {
     const h = globalThis.wsCommands ? globalThis.wsCommands.health() : "down";
     const connected = h === "ok" && s.statusSeen;

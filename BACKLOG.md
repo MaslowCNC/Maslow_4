@@ -51,10 +51,15 @@ state (every belt step) the 0x18 alarms with `Homing Fail Reset` for a moment, a
 follows sets Idle (see "0x18 during a Maslow belt operation alarms" above). Status: **OK**, **fixed**
 (in this audit's change), **broken** (still), **unclear** (not provable from the code).
 
-Where Stop shows (`webui/src/flow/stop.js`, `canStop`): desktop top bar (`ui/desktop.jsx`, setup and
-mode bars), phone bottom bar (`ui/phone.jsx`), legacy Play/Stop row and Setup pop-up
-(`ui/legacy.jsx`), each step's own Stop button (`flow/asks.jsx`, `stop()`), and Settings › State
-(`ui/modals.jsx`, enabled only while the screen is a moving one; the top bar's Stop is always there).
+The rule (decided 2026-12-04): **Stop shows only when pressing it does something.** No moment on the
+page has a Stop that a click leaves unanswered. `webui/src/flow/stop.js` `stopActs` decides it for
+every place Stop appears: the desktop top bar (`ui/desktop.jsx`), the phone bottom bar
+(`ui/phone.jsx`), each step's own Stop button (`flow/asks.jsx`), Settings › State
+(`ui/modals.jsx`), and the legacy look (`ui/legacy.jsx`, whose Play/Stop row stays in place with
+Stop disabled and titled "Nothing to stop"). Stop acts when there is a job (running or held), a jog
+or move, a belt step (MS 1, 3, 5, 6, 8), Grbl Run/Jog/Home/Hold/Check, the spindle on, a fault
+recovery, a macro sending lines, or an action this page has sent that the report doesn't show
+yet. It also shows when reports go quiet but the socket is open, since the machine may be moving.
 
 | Situation | Firmware after Stop (Maslow / Grbl) | Page shows next | Status |
 |---|---|---|---|
@@ -64,7 +69,7 @@ mode bars), phone bottom bar (`ui/phone.jsx`), legacy Play/Stop row and Setup po
 | Apply Tension (5), recovering belts | `stopTakingSlack`: UNKNOWN (0) | Some belt lengths known / unknown | OK |
 | Find Anchors (6) | was stuck in 6 (Find Anchors, Apply Tension, Release refused there; the page kept "Measuring the frame" with only Stop). Now `stopFindingAnchors`: EXTENDEDOUT (4), anchors unchanged, `Find Anchors stopped: belt lengths kept, anchors not changed` | Find anchors stopped (`anchstopped`, new): Find anchors again, Retract | fixed |
 | Release Tension (8) | was stuck in 8 (Apply Tension refused there, but the page offered it). Now `stopReleasingTension`: EXTENDEDOUT (4) from 7/4/10, else UNKNOWN (0), `Release Tension stopped` | Belts extended / Tension released | fixed |
-| Idle states 0, 2, 4, 7, 10 | state unchanged; motors already still; spindle off | same screen | OK (nothing to stop) |
+| Idle states 0, 2, 4, 7, 10 | nothing would change | Stop was shown; now hidden | fixed |
 | Job running | 0x18 stops stepping and syncs belts (Idle, no alarm); `$STOP` records `STOPPED` | Job stopped: Continue from line, Discard | OK |
 | Job held (Hold) | 0x18 ends the hold (Idle); `haltMotion` clears the suspend bits | Job stopped | OK |
 | Resumed job reading ahead (`$SD/RunFrom`, Check) | `skipTo` services realtime every `SKIP_SERVICE_MS`, sees the abort and returns `Reset`; the reset sets Idle | Job stopped | OK by code; not tried on the Mini |
@@ -72,22 +77,21 @@ mode bars), phone bottom bar (`ui/phone.jsx`), legacy Play/Stop row and Setup po
 | Park / Trace boundary | 0x18 stops the move; `tracePath`/`park` stop sending lines once their operation is ended; Trace reading the file sends nothing once Stop replaced it | Ready | OK |
 | Move Z to work 0 | 0x18 stops the move | same screen | OK |
 | Set Z's lower-to-work | Stop rejects the offset or the move, whichever is in flight; the move is never sent after a Stop | Set Z | OK |
-| Tool check / Remove tool / loading a bit / Re-home Z (Mini, TS 2, 6, 5) | the spindle board runs these Z moves by itself; the XY board has no command to halt them ('G', 'R' only start them), so they finish at the beam or end of travel. `$STOP` still stops belts and spindle | the step now says Stop can't halt the Z move (`STOP_CANT`) | broken in firmware (needs a halt command on the spindle board); the page now says so |
-| Spindle fault recovery (TS 7) | Stop ends the job (as the recovery does); the recovery still re-homes Z | Spindle fault: recovering, now saying the re-home carries on | OK (by design), said on the screen |
+| Tool check / Remove tool / loading a bit / Re-home Z (Mini, TS 2, 6, 5) | the spindle board runs these Z moves by itself; the XY board can only start them ('G', 'R'), so they finish at the beam or the end of travel whatever Stop does | Stop was shown and did nothing; now hidden (step buttons, top bar and Settings › State) | fixed (hidden) |
+| Spindle fault recovery (TS 7) | Stop ends the held job at once (the recovery would too); the recovery still re-homes Z | Spindle fault: recovering, with Stop | OK |
 | Spindle on (M3 outside a job) | `$STOP` turns it off (`stopSpindle`) | spindle off | OK |
 | Macro running | `abortMacro` first: no further line is sent; 0x18 drops the one in flight | same screen | OK |
 | Belt motor test (`$TEST`) | runs inside the command (under 1 s); the 0x18 acts when it returns | same screen | OK |
-| Alarm | 0x18 keeps the alarm; `$STOP` sets Idle (anyState), Maslow's latched errors stay until `$X` | Error, then the state's screen | unclear (Stop clearing an alarm is upstream's `$STOP` behaviour; out of scope) |
-| Reports quiet, socket open ("Not responding") | 0x18 reaches the board when it next reads input | Stop was hidden (`connected` false); now shows while the socket is open (`linkOpen`) | fixed |
-| Socket closed / reconnecting | nothing can carry it | Stop hidden; the lost screen says Stop can't reach the machine until it reconnects | fixed (says why) |
-| WiFi setup screen (board on its fallback hotspot) | Stop works as anywhere | Stop was hidden on desktop and phone; another connection could be moving the machine. Now shown | fixed |
+| Alarm | motors already off | Error screen with Clear error; Stop was shown, now hidden | fixed |
+| Reports quiet, socket open ("Not responding") | 0x18 reaches the board when it next reads input; the machine may be moving | Stop was hidden (`connected` false); now shows while the socket is open (`linkOpen`) | fixed |
+| Socket closed / reconnecting | nothing can carry it | Stop hidden; the lost screen says nothing reaches the machine until it reconnects | OK |
+| WiFi setup screen (board on its fallback hotspot) | Stop works as anywhere | Stop was always hidden, even if another connection was moving the machine; now shows when it acts | fixed |
 | Another tab took the connection / too many connections | this tab's socket is closed | Stop hidden; the screen says to use the connected tab or reconnect | OK |
 | Read-only | `readOnly` is never set (every connection is equal) | n/a | OK |
 | Page busy: upload, file read, queued command | the page's upload and reads are HTTP, so they don't hold the socket; 0x18 is realtime and drops queued lines | Stop acts | OK on the page; unclear on the board (whether a large HTTP upload delays reading the socket is untested) |
 | Adapter | `send("stop")` is matched before any module action (none is named `stop`); it needs `m`, which exists once any socket opened | | OK |
 
-Follow-ups: a halt command for the spindle board's Z moves (spindle firmware plus `$STOP`); try the
-Find Anchors and Release Tension exits on the Mini (test script in the PR).
+Follow-up: try the Find Anchors and Release Tension exits on the Mini (test script in PR #1201).
 
 ## Medium: connection protocol (plan: all commands over the WebSocket)
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { SCREENS } from "../flow/screens.js";
+import { stopActs } from "../flow/stop.js";
 import { ModePill, Conn, SpindleBtn, spindleLock } from "./parts.jsx";
 import { MACHINE_SETTINGS, settingError, effectiveWorkArea } from "../device/settings.js";
 import { AdvancedSection } from "./advanced.jsx";
@@ -46,8 +47,9 @@ const ACT = [
 ];
 // What the State section offers now. Remove tool only while a bit may be loaded: TS 4 says the board saw none
 export function available(k, d) {
-  const on = baseAvailable(k, d);
-  return d.tool === "none" ? on.filter(a => a !== "removeTool") : on;
+  const on = baseAvailable(k, d).filter(a => a !== "stop" && !(a === "removeTool" && d.tool === "none"));
+  // Stop only while a press does something (flow/stop.js): not during the spindle board's own Z moves, nor when idle
+  return stopActs(d) ? ["stop", ...on] : on;
 }
 function baseAvailable(k, d) {
   const s = SCREENS[k];
@@ -67,7 +69,7 @@ function baseAvailable(k, d) {
 }
 const NEED = { retract: "Not while the belts are tight: release tension first.", extend: "Only once the belts are retracted.", tension: "Only once the belts are extended or tension was released.",
   release: "Only while the belts are tensioned.", findAnchors: "Only once the belts are extended or tensioned.", toolCheck: "Only once the position is confirmed.", removeTool: "Only while the belts are slack, or once the position is confirmed.", rehomeZ: "Only once the position is confirmed.",
-  clearError: "Only after an error.", reboot: "", stop: "Nothing is moving." };
+  clearError: "Only after an error.", reboot: "", stop: "Nothing to stop: nothing is moving, and the spindle board's own Z moves can't be stopped." };
 
 function StateSection({ k, ctx, close }) {
   const { d } = ctx, s = SCREENS[k], on = available(k, d);
