@@ -14,6 +14,31 @@ const settingRules = (() => {
 	/** Plain label for a setting, or null to show the firmware name alone. */
 	const label = (name) => LABELS[name] ?? null;
 
+	// Belt position control: a preset (enum: 0 Legacy, 1 Best, 2 Custom) and its three gains. The
+	// firmware links them (Maslow_::beltPidChanged); the page shows the same before anything is sent.
+	const BELT_PID = "/Maslow_Belt_PID";
+	const BELT_PID_GAINS = ["/Maslow_Belt_PID_P", "/Maslow_Belt_PID_I", "/Maslow_Belt_PID_V"];
+	const BELT_PID_PRESETS = { 0: [300, 0, 0], 1: [300, 300, 20] };
+	const BELT_PID_CUSTOM = "2";
+
+	/**
+	 * Settings that change along with `name` when it is set to `value`, as {name: value}: a belt
+	 * PID preset fills in its gains, and a gain typed in makes the preset Custom.
+	 */
+	const linked = (name, value) => {
+		if (name === BELT_PID) {
+			const gains = BELT_PID_PRESETS[value];
+			return gains ? Object.fromEntries(BELT_PID_GAINS.map((n, k) => [n, gains[k].toFixed(3)])) : {};
+		}
+		return BELT_PID_GAINS.includes(name) ? { [BELT_PID]: BELT_PID_CUSTOM } : {};
+	};
+
+	/** Other settings the firmware may change when `name` is set, to read back afterwards. */
+	const related = (name) => {
+		const group = [BELT_PID, ...BELT_PID_GAINS];
+		return group.includes(name) ? group.filter((n) => n !== name) : [];
+	};
+
 	// The network the Maslow hosts and the network it joins must have different names.
 	const OTHER_SSID = { "AP/SSID": "Sta/SSID", "Sta/SSID": "AP/SSID" };
 
@@ -62,7 +87,7 @@ const settingRules = (() => {
 		return [...groups.values()].flatMap((members) => members.sort((a, b) => rank(a) - rank(b) || a - b));
 	};
 
-	return { label, refusal, displayOrder };
+	return { label, refusal, displayOrder, linked, related };
 })();
 
 globalThis.settingRules = settingRules;

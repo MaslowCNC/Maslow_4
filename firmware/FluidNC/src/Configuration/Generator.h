@@ -45,6 +45,8 @@ namespace Configuration {
         HandlerType handlerType() override { return HandlerType::Generator; }
 
     public:
+        bool writesConfigFile() override { return true; }
+
         Generator(Channel& dst, int_fast8_t indent = 0);
 
         // direct: write each line to dst straight from the calling task instead of queueing it for

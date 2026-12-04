@@ -6,9 +6,7 @@ import {
   MaslowErrMsgKeyValueCantUse,
   MaslowErrMsgKeyValueSuffix,
   maslowMsgHandling,
-  processMaslowConfigResponse,
-  syncBeltPidPreset,
-  beltPidPresetChanged
+  processMaslowConfigResponse
 } from "../maslow";
 
 describe('maslowMsgHandling', () => {
@@ -170,63 +168,5 @@ describe('maslowMsgHandling', () => {
     } finally {
       global.updateJobBoundsDisplay = previousUpdate;
     }
-  });
-});
-
-describe("PID Config", () => {
-  beforeEach(() => {
-    document.body.innerHTML = `
-      <select id="beltPidPreset">
-        <option value="legacy">Legacy</option>
-        <option value="best">Best</option>
-        <option value="custom">Custom</option>
-      </select>
-      <input id="beltPidP" value="" />
-      <input id="beltPidI" value="" />
-      <input id="beltPidV" value="" />
-    `;
-    global.loadedValues = {};
-  });
-
-  const field = (id: string) => document.getElementById(id) as HTMLInputElement;
-  const preset = () => (document.getElementById("beltPidPreset") as HTMLSelectElement).value;
-  const load = (p: string, i: string, v: string) => {
-    maslowMsgHandling(`Belt_PID_P=${p}`);
-    maslowMsgHandling(`Belt_PID_I=${i}`);
-    maslowMsgHandling(`Belt_PID_V=${v}`);
-  };
-
-  test("loaded gains show as numbers and pick the matching preset", () => {
-    load("300.000", "0.000", "0.000");
-    expect(field("beltPidP").value).toBe("300");
-    expect(global.loadedValues.beltPidI).toBe("0");
-    expect(preset()).toBe("legacy");
-    expect(field("beltPidP").disabled).toBe(true);
-
-    load("300.000", "300.000", "20.000");
-    expect(preset()).toBe("best");
-  });
-
-  test("gains that match no preset are custom, and editable", () => {
-    load("300.000", "300.000", "10.000");
-    expect(preset()).toBe("custom");
-    expect(field("beltPidV").disabled).toBe(false);
-  });
-
-  test("choosing a preset fills in its gains; custom unlocks them", () => {
-    load("300.000", "0.000", "0.000");
-    (document.getElementById("beltPidPreset") as HTMLSelectElement).value = "best";
-    beltPidPresetChanged();
-    expect([field("beltPidP").value, field("beltPidI").value, field("beltPidV").value]).toEqual(["300", "300", "20"]);
-    expect(field("beltPidI").disabled).toBe(true);
-
-    (document.getElementById("beltPidPreset") as HTMLSelectElement).value = "custom";
-    beltPidPresetChanged();
-    expect(field("beltPidI").disabled).toBe(false);
-    expect(field("beltPidI").value).toBe("300");
-
-    field("beltPidI").value = "150";
-    syncBeltPidPreset();
-    expect(preset()).toBe("custom");
   });
 });

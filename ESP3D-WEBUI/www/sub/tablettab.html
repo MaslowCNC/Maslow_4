@@ -589,37 +589,6 @@
           </div>
         </div>
         <hr style="border-top: 1px dashed;">
-        <div class="grid-container" title="How hard the belt motors work to follow their targets. Legacy is the original P-only control; Best adds a learned per-direction drive (I) and feed-forward on belt speed (V). Applied when you click Save, and at every start.">
-          <div class="input-row">
-            <label for="beltPidPreset" class="input-label">PID Config</label>
-          </div>
-          <div class="input-row">
-            <select id="beltPidPreset" class="calibration-modal-input">
-              <option value="legacy">Legacy (P only)</option>
-              <option value="best">Best (P300 I300 V20)</option>
-              <option value="custom">Custom</option>
-            </select>
-          </div>
-          <div class="input-row" title="PWM per mm of belt error">
-            <label for="beltPidP" class="input-label">P</label>
-          </div>
-          <div class="input-row" title="PWM per mm of belt error">
-            <input id="beltPidP" type="number" min="0" max="2000" step="1" class="calibration-modal-input" disabled>
-          </div>
-          <div class="input-row" title="PWM per mm*s of belt error, learned separately for paying out and reeling in">
-            <label for="beltPidI" class="input-label">I</label>
-          </div>
-          <div class="input-row" title="PWM per mm*s of belt error, learned separately for paying out and reeling in">
-            <input id="beltPidI" type="number" min="0" max="5000" step="1" class="calibration-modal-input" disabled>
-          </div>
-          <div class="input-row" title="PWM per mm/s of belt speed">
-            <label for="beltPidV" class="input-label">V</label>
-          </div>
-          <div class="input-row" title="PWM per mm/s of belt speed">
-            <input id="beltPidV" type="number" min="0" max="100" step="1" class="calibration-modal-input" disabled>
-          </div>
-        </div>
-        <hr style="border-top: 1px dashed;">
         <div class="input-row">
           <button id="tablettab_config_save" type="button" class="calibration-modal-button">Save</button>
         </div>

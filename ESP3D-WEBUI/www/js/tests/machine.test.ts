@@ -393,19 +393,6 @@ describe("settings and failures", () => {
     await op;
   });
 
-  test("setBeltPID sends $BPID with P, I and V", async () => {
-    const op = g.machine.setBeltPID({ p: 300, i: 300, v: 20 });
-    expect(lastSent()).toBe("$BPID=P300 I300 V20\n");
-    reply("[MSG:INFO: Belt PID: P300.000 I300.000 D0.000 V20.000 B0.000 M300.000 F75 T10.000 S2.000]", "ok");
-    await op;
-  });
-
-  test("setBeltPID refuses a missing or negative gain without sending", async () => {
-    await expect(g.machine.setBeltPID({ p: 300, i: Number.NaN, v: 0 })).rejects.toMatchObject({ reason: "not-ready" });
-    await expect(g.machine.setBeltPID({ p: -1, i: 0, v: 0 })).rejects.toMatchObject({ reason: "not-ready" });
-    expect(g.ws_source.sent.length).toBe(0);
-  });
-
   test("setFlashSetting keeps spaces and backslashes, and escapes % for the firmware's decode", async () => {
     const op = g.machine.setFlashSetting("Sta/SSID", "My Home\\Net 5G");
     expect(lastSent()).toBe("$Sta/SSID=My Home\\Net 5G\n");

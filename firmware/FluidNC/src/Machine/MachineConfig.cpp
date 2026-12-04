@@ -221,13 +221,22 @@ namespace Machine {
             handler.item(M + "_Dust_Fan_Speed", Maslow.dustFanSpeed, 0, 100);
         }
 
-        // Belt position control gains, applied at start-up.  Left out of the saved file while they are
-        // the legacy defaults, so that file stays readable by older firmware.
-        bool legacyBeltPid = Maslow.beltPidP == 300 && Maslow.beltPidI == 0 && Maslow.beltPidV == 0;
-        if (handler.handlerType() != Configuration::HandlerType::Generator || !legacyBeltPid) {
+        // Belt position control: a preset, or Custom with the gains below (Maslow_::applyBeltPid).  Left
+        // out of the saved file while it is Legacy, so that file stays readable by older firmware.
+        static const EnumItem beltPidPresets[] = { { Maslow_::BeltPidLegacy, "Legacy" },
+                                                   { Maslow_::BeltPidBest, "Best" },
+                                                   { Maslow_::BeltPidCustom, "Custom" },
+                                                   EnumItem(Maslow_::BeltPidLegacy) };
+        uint32_t              preset           = Maslow.beltPidPreset;
+        float                 p = Maslow.beltPidP, i = Maslow.beltPidI, v = Maslow.beltPidV;
+        if (!handler.writesConfigFile() || Maslow.beltPidPreset != Maslow_::BeltPidLegacy) {
+            handler.item((M + "_Belt_PID").c_str(), Maslow.beltPidPreset, beltPidPresets);
             handler.item(M + "_Belt_PID_P", Maslow.beltPidP, 0.0, 2000.0);
             handler.item(M + "_Belt_PID_I", Maslow.beltPidI, 0.0, 5000.0);
             handler.item(M + "_Belt_PID_V", Maslow.beltPidV, 0.0, 100.0);
+        }
+        if (handler.handlerType() == Configuration::HandlerType::Runtime) {
+            Maslow.beltPidChanged(preset, p, i, v);
         }
     }
 

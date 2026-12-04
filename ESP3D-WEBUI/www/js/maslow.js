@@ -742,61 +742,6 @@ const cfgDef = {
 	Park_Z: { name: "parkZ", type: "A", cmd: "Maslow_Park_Z" },
 	Park_X: { name: "parkX", type: "A", cmd: "Maslow_Park_X" },
 	Park_Y: { name: "parkY", type: "A", cmd: "Maslow_Park_Y" },
-	Belt_PID_P: { name: "beltPidP", type: "A", cmd: "Maslow_Belt_PID_P", fnDisp: (v) => String(Number.parseFloat(v)), onLoad: () => syncBeltPidPreset() },
-	Belt_PID_I: { name: "beltPidI", type: "A", cmd: "Maslow_Belt_PID_I", fnDisp: (v) => String(Number.parseFloat(v)), onLoad: () => syncBeltPidPreset() },
-	Belt_PID_V: { name: "beltPidV", type: "A", cmd: "Maslow_Belt_PID_V", fnDisp: (v) => String(Number.parseFloat(v)), onLoad: () => syncBeltPidPreset() },
-};
-
-/** Belt position control presets for the PID Config drop-down. Anything else is "custom". */
-const BELT_PID_PRESETS = {
-	legacy: { p: 300, i: 0, v: 0 },
-	best: { p: 300, i: 300, v: 20 },
-};
-const BELT_PID_FIELDS = { p: "beltPidP", i: "beltPidI", v: "beltPidV" };
-
-/** The P, I and V currently in the PID Config fields, as numbers */
-const beltPidFieldValues = () => {
-	const values = {};
-	for (const [gain, fieldId] of Object.entries(BELT_PID_FIELDS)) {
-		const el = document.getElementById(fieldId);
-		values[gain] = el ? Number.parseFloat(el.value) : Number.NaN;
-	}
-	return values;
-};
-
-/** Show the preset (or "custom") that the P, I and V fields match; only custom lets them be edited */
-const syncBeltPidPreset = () => {
-	const select = document.getElementById("beltPidPreset");
-	if (!select) {
-		return;
-	}
-	const values = beltPidFieldValues();
-	const match = Object.keys(BELT_PID_PRESETS).find((name) =>
-		Object.keys(BELT_PID_FIELDS).every((gain) => values[gain] === BELT_PID_PRESETS[name][gain]),
-	);
-	select.value = match || "custom";
-	setBeltPidFieldsEditable(select.value === "custom");
-};
-
-const setBeltPidFieldsEditable = (editable) => {
-	for (const fieldId of Object.values(BELT_PID_FIELDS)) {
-		const el = document.getElementById(fieldId);
-		if (el) {
-			el.disabled = !editable;
-		}
-	}
-};
-
-/** The PID Config drop-down changed: a preset fills in its values; custom unlocks the fields */
-const beltPidPresetChanged = () => {
-	const select = document.getElementById("beltPidPreset");
-	const preset = BELT_PID_PRESETS[select?.value];
-	if (preset) {
-		for (const [gain, fieldId] of Object.entries(BELT_PID_FIELDS)) {
-			setValue(fieldId, String(preset[gain]));
-		}
-	}
-	setBeltPidFieldsEditable(!preset);
 };
 
 /** Handle Maslow specific configuration messages
@@ -843,9 +788,6 @@ const maslowMsgHandling = (msg) => {
 	switch (cfgVal.type) {
 		case "A":
 			stdAction(cfgVal.name, value);
-			if (typeof cfgVal.onLoad === "function") {
-				cfgVal.onLoad();
-			}
 			break;
 		case "D": {
 			let dimEnt = globalThis.initialGuess || {};
@@ -983,7 +925,6 @@ const saveConfigValues = () => {
 	// Save the individual values
 	const failures = [];
 	const sent = [];
-	let beltPidChanged = false;
 	for (const key of allConfigKeys()) {
 		const cfgVal = cfgDef[key];
 		const value = typeof cfgVal.val === "undefined"
@@ -991,22 +932,12 @@ const saveConfigValues = () => {
 			: ("fnVal" in cfgVal && typeof cfgVal.fnVal === "function") ? cfgVal.fnVal(cfgVal.val) : cfgVal.val;
 		if (value !== cfgVal.loadedVal) {
 			sent.push(machine.setSetting(cfgVal.cmd || `${M}_${key}`, value).catch((err) => failures.push(err.message)));
-			beltPidChanged ||= key.startsWith("Belt_PID_");
 			// Immediately update loadedValues so the new value is available without
 			// waiting for the async WebSocket round-trip from loadParkSettings()
 			if (!globalThis.loadedValues) globalThis.loadedValues = {};
 			globalThis.loadedValues[cfgVal.name] = value;
 		}
 	};
-
-	// The config keys only take effect at the next start, so apply new belt gains now as well
-	if (beltPidChanged) {
-		sent.push(
-			machine.setBeltPID(beltPidFieldValues()).catch((err) =>
-				failures.push(`${err.message}. The new PID config is saved and takes effect at the next restart`),
-			),
-		);
-	}
 
 	// Save WiFi settings separately
 	saveWiFiSettings();
@@ -1094,5 +1025,5 @@ const saveWiFiSettings = () => {
 
 //removeIf(production)
 // ESM exports for unit testing - stripped from production builds by the gulp pipeline
-export { BELT_PID_PRESETS, syncBeltPidPreset, beltPidPresetChanged, MaslowErrMsgKeyValueCantUse, MaslowErrMsgNoKey, MaslowErrMsgNoValue, MaslowErrMsgNoMatchingKey, MaslowErrMsgKeyValueSuffix, maslowMsgHandling, processMaslowConfigResponse };
+export { MaslowErrMsgKeyValueCantUse, MaslowErrMsgNoKey, MaslowErrMsgNoValue, MaslowErrMsgNoMatchingKey, MaslowErrMsgKeyValueSuffix, maslowMsgHandling, processMaslowConfigResponse };
 //endRemoveIf(production)
