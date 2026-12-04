@@ -1291,7 +1291,7 @@ static void log_belt_pid() {
     const auto& c = MotorUnit::control;
     log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " B" << c.bias << " M" << c.iMax << " F" << c.floor << " T" << c.tauMs
                             << " S" << c.split);
-    if (c.split > 0) {
+    if (c.split > 0 && c.i > 0) {
         auto& a = Maslow.axis;
         log_info("Belt PID learned (PWM paying out / reeling in): TL " << a[_TL].learnedI(0) << " / " << a[_TL].learnedI(1) << ", TR "
                                                                         << a[_TR].learnedI(0) << " / " << a[_TR].learnedI(1) << ", BL "

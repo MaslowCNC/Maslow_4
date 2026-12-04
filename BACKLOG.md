@@ -47,6 +47,12 @@ Format: **title** — what goes wrong, where, and how we found it.
   step counters while held, so after Apply Tension (which resyncs the counters) an Idle report
   showed BE +5.6 mm on TL with nothing wrong. Seen 2026-12-02.
 
+- [ ] **`Slow … took 4294967295 ms` warnings.** `report_slow_step` (`Protocol.cpp`) reads
+  `millis()` first and `Maslow.lastUpdateMs()` second; when `update()` runs in between on the
+  other core, `now - lastFed` goes negative and wraps. Seen on maslow.local 2026-12-04 at a job
+  start (`Slow inline command took 4294967295 ms: ` with an empty detail). Log only, no motion
+  effect; clamp the difference at 0 or read `lastFed` first.
+
 ## Medium: stopping
 
 
