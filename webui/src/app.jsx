@@ -139,6 +139,7 @@ export function App() {
   const narrow = useNarrow();
   const [layout, setLayout] = useLayout();
   const [notice, setNotice] = useState(null);         // { text, bad }: a file received from Abundance, in the header
+  const zAim = useRef(null);                          // { z, at }: where the last Z jog sent machine Z
   const [jogEnd, setJogEnd] = useState(null);         // "top" / "bottom": the last Z jog stopped at an end of travel
   // That shows as a warning of its own (the ztravel screen) until Got it, the next action, or a few seconds pass
   useEffect(() => { if (!jogEnd) return; const t = setTimeout(() => setJogEnd(null), JOG_END_MS); return () => clearTimeout(t); }, [jogEnd]);
@@ -154,12 +155,18 @@ export function App() {
   const send = (action, payload) => {
     // A Z jog on the Mini stops at the top of travel (the beam: higher pushes the bit out) and Z_TRAVEL below it
     // (fit.js zJog). The top bar says so until the next action. The 4.1's Z has no beam: it jogs as typed.
+    // Quick presses go out before the report shows the last jog's end, so the step counts from where the last jog sent Z
+    // while one is still moving (or was just sent), not from the reported Z.
     let end = null;
     if (action === "jog" && payload?.dz && d.toolSteps !== false) {
-      const r = zJog(payload.dz, d.pos.z);
-      end = r.end && { end: r.end, at: Date.now() }; payload = { ...payload, dz: r.dz };   // a new object each time restarts the timer
+      const now = Date.now(), aim = zAim.current;
+      const z = aim && (d.fluid === "Jog" || now - aim.at < 1500) ? aim.z : d.pos.z;
+      const r = zJog(payload.dz, z);
+      end = r.end && { end: r.end, at: now }; payload = { ...payload, dz: r.dz };   // a new object each time restarts the timer
+      if (r.dz) zAim.current = { z: z + r.dz, at: now };
     }
     setJogEnd(end);
+    if (action !== "jog") zAim.current = null;   // anything else may move Z (Z 0, Reset Z, a job): count from the report again
     if (action === "jog" && end && !payload.dz && !payload.dx && !payload.dy) return;
     if (action === "rehomeZ" && !d.notYet?.rehomeZ) setA(zLost);
     // Check the tool (Settings › State) goes back to the tool steps. The Mini reports the bit itself (TS), so when
