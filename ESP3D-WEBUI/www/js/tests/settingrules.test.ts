@@ -39,3 +39,29 @@ describe("settingRules", () => {
     ]);
   });
 });
+
+describe("belt PID settings", () => {
+  const P = "/Maslow_Belt_PID_P";
+  const I = "/Maslow_Belt_PID_I";
+  const V = "/Maslow_Belt_PID_V";
+  const PRESET = "/Maslow_Belt_PID";
+
+  test("a preset fills in its gains as the firmware reports them", () => {
+    expect(g.settingRules.linked(PRESET, "1")).toEqual({ [P]: "300.000", [I]: "300.000", [V]: "20.000" });
+    expect(g.settingRules.linked(PRESET, "0")).toEqual({ [P]: "300.000", [I]: "0.000", [V]: "0.000" });
+  });
+
+  test("Custom leaves the gains as they are", () => {
+    expect(g.settingRules.linked(PRESET, "2")).toEqual({});
+  });
+
+  test("typing a gain makes the preset Custom", () => {
+    expect(g.settingRules.linked(I, "150")).toEqual({ [PRESET]: "2" });
+  });
+
+  test("setting one reads back the other three; other settings have none", () => {
+    expect(g.settingRules.related(V)).toEqual([PRESET, P, I]);
+    expect(g.settingRules.related("/Maslow_Scale_X")).toEqual([]);
+    expect(g.settingRules.linked("/Maslow_Scale_X", "1")).toEqual({});
+  });
+});

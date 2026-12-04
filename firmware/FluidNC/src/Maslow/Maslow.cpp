@@ -13,6 +13,7 @@
 #include "../GCode.h"
 #include "../Spindles/SpindleBoard.h"
 #include "BoardId.h"
+#include "BeltLog.h"
 #include "../Job.h"        // Job::abort()
 #include "../FluidPath.h"  // SD volume
 #include <cmath>
@@ -131,6 +132,9 @@ void Maslow_::begin(void (*sys_rt)()) {
 
     lastCallToUpdate = millis();
 
+    // Belt gains from the config file.  The rest of MotorUnit::control keeps its defaults.
+    applyBeltPid();
+
     // Only load positions from NVS on the first call to begin() (initial power-on)
     // Subsequent calls (e.g., after soft reset) should not reload stale NVS data
     static bool positionsLoaded = false;
@@ -152,6 +156,53 @@ void Maslow_::begin(void (*sys_rt)()) {
     }
 
     initialized = true;
+}
+
+// P, I and V of the Legacy and Best belt PID presets
+static const float BELT_PID_PRESETS[2][3] = { { 300, 0, 0 }, { 300, 300, 20 } };
+
+// Makes the belt gain config consistent and applies it to the belt loop.  A preset sets P, I and V.
+// An unset preset (a config file written before it existed) becomes the preset its gains match, or
+// Custom.
+void Maslow_::applyBeltPid() {
+    if (beltPidPreset == BeltPidUnset) {
+        beltPidPreset = BeltPidCustom;
+        for (uint32_t k = BeltPidLegacy; k <= BeltPidBest; k++) {
+            const float* g = BELT_PID_PRESETS[k];
+            if (beltPidP == g[0] && beltPidI == g[1] && beltPidV == g[2]) {
+                beltPidPreset = k;
+            }
+        }
+    }
+    if (beltPidPreset != BeltPidCustom) {
+        const float* g = BELT_PID_PRESETS[beltPidPreset];
+        beltPidP       = g[0];
+        beltPidI       = g[1];
+        beltPidV       = g[2];
+    }
+    bool newI            = MotorUnit::control.i != beltPidI;
+    MotorUnit::control.p = beltPidP;
+    MotorUnit::control.i = beltPidI;
+    MotorUnit::control.v = beltPidV;
+    if (newI) {
+        for (int arm = _TL; arm < ARM_COUNT; arm++) {
+            axis[arm].resetPID();
+        }
+    }
+}
+
+// One of the belt PID config items was set at runtime ($/Maslow_Belt_PID…).  Choosing a preset fills
+// in its gains; setting a gain directly makes the preset Custom.  Applied at once.
+void Maslow_::beltPidChanged(uint32_t oldPreset, float oldP, float oldI, float oldV) {
+    if (beltPidPreset == oldPreset) {
+        if (beltPidP == oldP && beltPidI == oldI && beltPidV == oldV) {
+            return;
+        }
+        beltPidPreset = BeltPidCustom;
+    }
+    applyBeltPid();
+    static const char* names[] = { "Legacy", "Best", "Custom" };
+    log_info("Belt PID config: " << names[beltPidPreset] << " (P" << beltPidP << " I" << beltPidI << " V" << beltPidV << ")");
 }
 
 // Whether the belts are under position control. FluidNC reports Idle whenever a job's motion pauses
@@ -539,10 +590,12 @@ double Maslow_::getTargetZ() {
 
 //updates motor powers for all axis, based on targets set by setTargets()
 void Maslow_::recomputePID() {
-    axis[_BL].recomputePID();
-    axis[_BR].recomputePID();
-    axis[_TR].recomputePID();
-    axis[_TL].recomputePID();
+    for (int arm : { _BL, _BR, _TR, _TL }) {
+        double pwm = axis[arm].recomputePID();
+        if (axis[arm].takeFreshRead() && BeltLog::recording()) {
+            BeltLog::record(arm, axis[arm].getTarget(), axis[arm].getPosition(), pwm);
+        }
+    }
 
     digitalWrite(coolingFanPin, HIGH);  //keep the cooling fan on
 
