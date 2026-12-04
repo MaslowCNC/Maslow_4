@@ -60,7 +60,11 @@ up in a new session, read "Where we are", "How to work on it" and "What we still
   Apply tension that can't recover the belt lengths ("… full retract required") now shows a screen that offers
   Retract instead of Apply tension again. **Not yet:** a whole job finishing and the queue offering the next sheet,
   the 3D tab marking the cut part during a job, the spoil board box at Find anchors,
-  the `encoderTeeth` warning with a wrong value, the phone layout on a real phone.
+  the `encoderTeeth` warning with a wrong value, the phone layout on a real phone, and the Z warnings and Z jog
+  limit (#1193): a file deeper than the bit reaches and one with a safe height above the top of travel (Ready bar
+  and File card), Z+ to the top after Set Z (Z stops at machine Z 0, End of Z travel warning, Z+ grayed with its
+  tooltip, pressing it again warns again), several quick Z+ presses near the top (they must not add up past it), and
+  Z− to the bottom (100 mm below Z 0).
 - **The Mini's tool check is connected (2026-11-20; on the Mini 2026-11-25):** the
   firmware reports the tool state in the status report's `TS` field, and the tool steps and the spindle-fault
   screens follow it. **On the Mini (2026-11-25):** both boards flashed (spindle by USB, boost kept at 0 V; WiFi
