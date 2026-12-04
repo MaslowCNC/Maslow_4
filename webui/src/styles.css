@@ -158,6 +158,7 @@
   .kv dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
   .stale { opacity: .45; }
   .note { font-size: 13px; color: var(--muted); margin: 0; }
+  .note.alert { color: var(--danger); }
   .callout { border: 1px solid var(--tone, var(--sep)); background: color-mix(in srgb, var(--tone, var(--sep)) 12%, transparent);
     border-radius: var(--r); padding: 10px 12px; font-size: 13px; display: grid; gap: 6px; }
   .callout b { color: var(--tone, var(--text)); }
@@ -490,7 +491,6 @@ html, body { margin: 0; }
 .chips button.on { background: var(--lilac); color: var(--on-accent); }
 .jogwrap { position: relative; display: grid; gap: 10px; }
 .jogwrap .locked { inset: 0; }
-.jogwrap .zend { margin: 0; font-size: 13px; color: var(--danger); }
 .files .fbtn { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; gap: 8px; width: 100%; cursor: pointer; }
 .files .fbtn span:last-child { font-family: var(--font-mono); color: var(--muted); }
 .files .fbtn:disabled { cursor: not-allowed; opacity: .6; }

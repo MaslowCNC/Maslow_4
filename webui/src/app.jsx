@@ -16,6 +16,7 @@ import { exampleJobs } from "./device/jobrecord.sample.js";
 import { handleMessage } from "./device/jobreceiver.js";
 import { addRecent, readRecent } from "./device/tools.js";
 import { addFile, markDone, keepOnCard, summary, readQueue } from "./flow/jobqueue.js";
+import { zJog } from "./flow/fit.js";
 import { UnitsCtx } from "./ui/parts.jsx";
 
 // The device behind the UI: the real machine (machine.js) or the simulator, both with the same interface
@@ -137,6 +138,7 @@ export function App() {
   const narrow = useNarrow();
   const [layout, setLayout] = useLayout();
   const [notice, setNotice] = useState(null);         // { text, bad }: a file received from Abundance, in the header
+  const [jogEnd, setJogEnd] = useState(null);         // "top" / "bottom": the last Z jog stopped at an end of travel (top bar)
   const [queue, setQueue, queueRef] = useJobQueue();
 
   const setA = (patch) => setAnswers(prev => ({ ...prev, ...patch }));
@@ -147,6 +149,15 @@ export function App() {
   const zLost = { zDone: false, zTarget: null, bitPick: null };
   // On the Set Z step, Set Z from the jog pad counts too (on a phone the jog pad is on its own tab), once the report shows it
   const send = (action, payload) => {
+    // A Z jog on the Mini stops at the top of travel (the beam: higher pushes the bit out) and Z_TRAVEL below it
+    // (fit.js zJog). The top bar says so until the next action. The 4.1's Z has no beam: it jogs as typed.
+    let end = null;
+    if (action === "jog" && payload?.dz && d.toolSteps !== false) {
+      const r = zJog(payload.dz, d.pos.z);
+      end = r.end; payload = { ...payload, dz: r.dz };
+    }
+    setJogEnd(end);
+    if (action === "jog" && end && !payload.dz && !payload.dx && !payload.dy) return;
     if (action === "rehomeZ" && !d.notYet?.rehomeZ) setA(zLost);
     // Check the tool (Settings › State) goes back to the tool steps. The Mini reports the bit itself (TS), so when
     // the board already knows (a bit, or none) the page only forgets its Z answer: no bit leads to Load the tool.
@@ -164,7 +175,7 @@ export function App() {
   const ans = look === "legacy" ? legacyAnswers(a, d) : a;
   const k = derive(d, ans);
   const openSettings = (section) => setModal({ name: "settings", section });
-  const ctx = { d, a: ans, notice, setNotice, setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
+  const ctx = { d, a: ans, notice, setNotice, jogEnd, setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
     toolId, setToolId, recentStickouts, addStickout, queue, setQueue, layout, setLayout, resetLayout: () => setLayout(DEFAULT_LAYOUT) };
 
   useEffect(() => { send("connect"); }, []);
