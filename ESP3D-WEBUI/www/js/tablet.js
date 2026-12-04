@@ -2055,6 +2055,27 @@ const getScaleThicknessValues = () => {
 
 const tabletScaleThicknessPopupHide = () => hideModal("scale-thickness-popup");
 
+// Belt stretch compensation lives under kinematics, so it is read and written here rather than through
+// loadedValues (which only carries $/Maslow_ settings). null until read, or on firmware without it.
+const BELT_STRETCH_SETTING = "kinematics/MaslowKinematics/beltStretchCompensation";
+let beltStretchLoaded = null;
+
+const loadBeltStretchCheckbox = () => {
+  const el = id("beltStretchCompensation");
+  if (!el) return;
+  el.disabled = true;
+  machine.getSetting(BELT_STRETCH_SETTING).then((value) => {
+    beltStretchLoaded = ["true", "1"].includes(value.trim().toLowerCase());
+    el.checked = beltStretchLoaded;
+    el.disabled = false;
+    el.title = "";
+  }).catch(() => {
+    beltStretchLoaded = null;
+    el.checked = false;
+    el.title = "This firmware doesn't have belt stretch compensation";
+  });
+};
+
 const tabletOpenScaleThicknessPopup = () => {
   const { scaleX, scaleY, workThickness, spoilboardThickness } = getScaleThicknessValues();
 
@@ -2069,6 +2090,7 @@ const tabletOpenScaleThicknessPopup = () => {
   if (elWorkThickness) elWorkThickness.value = workThickness;
   if (elSpoilboardThickness) elSpoilboardThickness.value = spoilboardThickness;
   if (elCurrent) elCurrent.textContent = `Current: Scale X=${scaleX}, Scale Y=${scaleY}, Work=${workThickness}mm, Spoilboard=${spoilboardThickness}mm`;
+  loadBeltStretchCheckbox();
 
   openModal("scale-thickness-popup");
 };
@@ -2100,7 +2122,16 @@ const tabletSaveScaleThickness = () => {
     }
   }
 
-  saveMaslowYaml();
+  // Write the stretch setting before the config is saved, so $CO includes it
+  const elBeltStretch = id("beltStretchCompensation");
+  const beltStretchOn = !!(elBeltStretch && elBeltStretch.checked);
+  const beltStretchWrite = beltStretchLoaded !== null && beltStretchOn !== beltStretchLoaded
+    ? machine.setSetting(BELT_STRETCH_SETTING, beltStretchOn).then(() => {
+      beltStretchLoaded = beltStretchOn;
+      addMessage(`Belt stretch compensation ${beltStretchOn ? "on" : "off"}: takes effect at the next Apply Tension`);
+    }).catch((err) => addMessage(`Belt stretch compensation not changed: ${err.detail ?? err.reason}`))
+    : Promise.resolve();
+  beltStretchWrite.then(saveMaslowYaml);
   scheduleCallback(() => {
     hideModal("scale-thickness-popup");
     hideModal("optional-settings-popup");
