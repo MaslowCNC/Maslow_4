@@ -378,7 +378,8 @@ static void setPhaseTarget(float deg, MotorController& mc1, MotorController& mc2
 
     // After an over-current the rotor slipped, so the phase offset no longer corresponds to a
     // real Z position: moving to a commanded Z would drive the axis somewhere arbitrary.  Refuse
-    // until a homing cycle re-establishes the zero.  The XY board keeps streaming Z targets, so
+    // until a homing cycle re-establishes the zero (the Z ceiling below drops the reference the
+    // same way).  The XY board keeps streaming Z targets, so
     // warn at most once every few seconds rather than on every one.
     if (!g_z_reference_valid) {
         static uint32_t last_refusal_ms = 0;
@@ -387,7 +388,7 @@ static void setPhaseTarget(float deg, MotorController& mc1, MotorController& mc2
             last_refusal_ms = now;
             char line[128];
             int  n = snprintf(line, sizeof(line),
-                              "WARN:Z move to %.1f deg refused - Z not homed since the over-current stop\n", deg);
+                              "WARN:Z move to %.1f deg refused - Z not homed (run Reset Z)\n", deg);
             // Write only when the whole line already fits, exactly as reportEvent() does: a
             // blocked write would stall this task's command handling.
             if (n > 0 && Serial1.availableForWrite() >= n) {
@@ -396,6 +397,29 @@ static void setPhaseTarget(float deg, MotorController& mc1, MotorController& mc2
             if (n > 0) usbWriteIfRoom(line, n);
         }
         return;  // note: does NOT clear g_fault_code - the alarm must stand until the operator acts
+    }
+
+    // Ceiling: with a tool loaded, home (phase 0) is the top-of-travel beam, and raising past it
+    // is the motion Remove tool uses to push the bit out.  Hold a target above home (plus a small
+    // margin for the beam edge) at home.  The XY board records the target it sent as its Z, so
+    // the two boards now disagree: drop the reference (Needs Homing, TS 1) so later Z targets are
+    // refused until Reset Z brings them back into line.
+    if (zCeilingActive() && new_target * Z_HOMING_PHASE_DIR > Z_CEILING_MARGIN_RAD) {
+        static uint32_t last_ceiling_ms = 0;
+        uint32_t        now             = millis();
+        if (last_ceiling_ms == 0 || now - last_ceiling_ms > 5000) {
+            last_ceiling_ms = now;
+            char line[128];
+            int  n = snprintf(line, sizeof(line),
+                              "WARN:Z target above top of travel; held at Z 0 (use Remove tool)\n");
+            // Write only when the whole line fits (see the refusal above).
+            if (n > 0 && Serial1.availableForWrite() >= n) {
+                Serial1.write(reinterpret_cast<const uint8_t*>(line), n);
+            }
+            if (n > 0) usbWriteIfRoom(line, n);
+        }
+        new_target = 0.0f;
+        requireRehome();
     }
 
     // Ignore a redundant target equal to where the Z already is (e.g. the XY board

@@ -162,6 +162,15 @@ const float Z_HOMING_PHASE_DIR = +1.0f;   // +1 raises the Z; flip to -1 if homi
 const float Z_HOMING_MAX_RAD =
     Z_HOMING_MAX_MM * PHASE_DEG_PER_MM * PI / 180.0f;  // travel limit as a phase offset (rad)
 
+// --- Z ceiling with a tool loaded ---
+// Home (phase 0) is where homing stopped at the top-of-travel beam.  With a tool loaded,
+// raising past it is the motion Remove tool uses to push the bit out, so a streamed Z target
+// more than this far above home is held at home instead (see setPhaseTarget).  The margin
+// keeps a target right at the beam edge from tripping it.
+const float Z_CEILING_MARGIN_MM = 1.5f;
+const float Z_CEILING_MARGIN_RAD =
+    Z_CEILING_MARGIN_MM * PHASE_DEG_PER_MM * PI / 180.0f;  // margin as a phase offset (rad)
+
 // Delay the power-up Z-homing raise so the shared 24V rail and the other boards have time to
 // come up first.  The homing raise energizes both BLDC motors (a heavy current surge); doing
 // it the instant the app starts can sag a marginal supply.  Only the initial boot homing is
