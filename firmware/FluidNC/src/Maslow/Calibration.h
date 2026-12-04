@@ -58,6 +58,8 @@ public:
     bool isRecoveringBelts() const { return recoveringBelts; }  // Apply Tension recovering belts from UNKNOWN
     void printCurrentState();
     bool requestStateChange(int newState);
+    void stopFindingAnchors();    // $STOP during Find Anchors
+    void stopReleasingTension();  // $STOP during Release Tension
     void stopTakingSlack();  // $STOP during Apply Tension
     void stopRetracting();   // $STOP during Retract
 

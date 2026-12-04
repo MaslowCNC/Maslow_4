@@ -26,7 +26,7 @@ export const T = { setup: "var(--setup)", ready: "var(--ready)", job: "var(--job
 // nopos: no trustworthy position yet. moving: the device is moving, so jogging is locked.
 export const SCREENS = {
   connecting: { mode: "Connecting", tone: T.wait, sub: "", msg: "Waiting for the device to report its state", stale: true },
-  lost: { mode: "Error", tone: T.error, sub: "Not responding", alert: true, stale: true, msg: "No reply from the device. Values shown are out of date" },
+  lost: { mode: "Error", tone: T.error, sub: "Not responding", alert: true, stale: true, msg: "No reply from the device. Values shown are out of date. Stop shows while the connection is still open; once it closes, Stop can't reach the machine until it reconnects" },
   incident: { mode: "Error", tone: T.error, sub: "Needs your attention", alert: true, nopos: true, msg: "Something happened that you need to know about" },
   othertab: { mode: "Error", tone: T.error, sub: "Connected in another tab", alert: true, stale: true, msg: "This machine is now connected in another tab of this browser. Only one tab per browser can be connected" },
   toomany: { mode: "Error", tone: T.error, sub: "Too many connections", alert: true, stale: true, msg: "The machine has 4 connections, and a newer one took this tab's place. Close tabs or devices you aren't using, then reconnect" },
@@ -45,6 +45,7 @@ export const SCREENS = {
   notattached: { mode: "Setup", tone: T.setup, sub: "A belt may not be attached", step: 2, nopos: true, alert: true, msg: "A belt wound in more than 300 mm while applying tension. Check every belt is hooked to its anchor" },
   tensionfail: { mode: "Setup", tone: T.setup, sub: "Couldn't confirm the position", step: 3, nopos: true, alert: true, msg: "The belt lengths don't match the saved anchors, so the anchors may have moved. Find anchors next" },
   anchors: { mode: "Setup", tone: T.setup, sub: "Finding anchor points", step: 3, nopos: true, moving: true, msg: "Measuring the frame. This takes about 11 minutes" },
+  anchstopped: { mode: "Setup", tone: T.setup, sub: "Find anchors stopped", step: 3, nopos: true, msg: "Find anchors was stopped. The belt lengths are kept and the anchors weren't changed, so you can run it again" },
   noanchors: { mode: "Error", tone: T.error, sub: "Can't find anchors", step: 3, nopos: true, alert: true, msg: "Find anchors didn't finish. Check each belt is hooked to its anchor, then try again" },
   tcheck: { mode: "Setup", tone: T.setup, sub: "Checking for a tool", step: 4, moving: true, msg: "Position confirmed. Raising the spindle through the light beam to see if a bit is loaded" },
   setz: { mode: "Setup", tone: T.setup, sub: "Set Z", step: 5, msg: "A bit is loaded. Pick it to set Z from its stick-out, set Z manually, or remove the tool" },
@@ -90,6 +91,7 @@ export function derive(d, a) {
       if (r.step === "tension" && r.outcome === "nofit") return "tensionfail";
       if (r.step === "tension" && r.outcome === "notattached") return "notattached";
       if (r.step === "anchors" && r.outcome === "failed") return "noanchors";
+      if (r.step === "anchors" && r.outcome === "stopped") return "anchstopped";
       if (r.step === "extend" && r.outcome === "stopped") return "extstopped";
       if (r.step === "release" && a.securing) return "releasing";
       if (d.restored) return "restored";
