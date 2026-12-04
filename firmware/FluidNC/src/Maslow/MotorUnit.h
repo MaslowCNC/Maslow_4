@@ -25,6 +25,7 @@ public:
         double iMax  = 300;  // limit on the I term's PWM
         int    floor = 75;   // PWM that an output of 0 maps to (runAtPWM scales 0..1023 onto floor..1023)
         double tauMs = 10;   // time constant of the filters on the target and belt velocities
+        double split = 0;    // > 0: a separate I term for each belt direction, fully on above this target speed (mm/s)
     };
     static Control control;
 
@@ -66,6 +67,7 @@ public:
     bool     test();
     void     reset();     //resetting variables here, because of non-blocking, maybe there's a better way to do this
     void     resetPID();  // Reset PID state (clears integral accumulator) to prevent I-term residual motion after stop
+    double   learnedI(int direction) const { return _iDirection[direction]; }  // split I term: 0 paying out, 1 reeling in
 
     double getMotorCurrent();  //averaged value of the last 10 measurements
     double getBeltSpeed();
@@ -102,6 +104,7 @@ private:
     double        _beltVelocity   = 0;
     double        _targetVelocity = 0;
     double        _iTerm          = 0;
+    double        _iDirection[2]  = { 0, 0 };  // split I terms (control.split): paying out, reeling in
     unsigned long _pidMicros      = 0;
     bool          _freshRead      = false;
     void          trackVelocity();

@@ -1289,7 +1289,15 @@ static Error maslow_telemetry_set(const char* value, AuthenticationLevel auth_le
 // the I term, F PWM floor, T velocity filter in ms.  Changes are refused while the belts are moving.
 static void log_belt_pid() {
     const auto& c = MotorUnit::control;
-    log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " B" << c.bias << " M" << c.iMax << " F" << c.floor << " T" << c.tauMs);
+    log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " B" << c.bias << " M" << c.iMax << " F" << c.floor << " T" << c.tauMs
+                            << " S" << c.split);
+    if (c.split > 0) {
+        auto& a = Maslow.axis;
+        log_info("Belt PID learned (PWM paying out / reeling in): TL " << a[_TL].learnedI(0) << " / " << a[_TL].learnedI(1) << ", TR "
+                                                                        << a[_TR].learnedI(0) << " / " << a[_TR].learnedI(1) << ", BL "
+                                                                        << a[_BL].learnedI(0) << " / " << a[_BL].learnedI(1) << ", BR "
+                                                                        << a[_BR].learnedI(0) << " / " << a[_BR].learnedI(1));
+    }
 }
 
 static bool beltsMoving() {
@@ -1348,6 +1356,12 @@ static Error maslow_belt_pid(const char* value, AuthenticationLevel auth_level, 
                         return Error::InvalidValue;
                     }
                     c.tauMs = v;
+                    break;
+                case 'S':
+                    if (v > 50) {
+                        return Error::InvalidValue;
+                    }
+                    c.split = v;
                     break;
                 default:
                     return Error::InvalidValue;

@@ -236,7 +236,19 @@ double MotorUnit::recomputePID() {
         output += control.v * _targetVelocity;
     }
     output -= control.bias;  // negative output reels in
-    if (control.i != 0) {
+    if (control.i != 0 && control.split > 0) {
+        // One I term per belt direction, picked by the target velocity.  At a reversal the belt
+        // takes up what it learned the last time it moved that way instead of unwinding the other
+        // direction's.  Faded out toward standstill, where neither applies.  Kept between moves:
+        // it is the drive this belt needs against its load and friction, not a leftover error.
+        double& learned = _iDirection[_targetVelocity > 0 ? 0 : 1];
+        double  weight  = std::min(std::abs(_targetVelocity) / control.split, 1.0);
+        double  iTerm   = std::clamp(learned + control.i * error * dt * weight, -control.iMax, control.iMax);
+        if (std::abs(output + weight * iTerm) < 1023 || std::abs(iTerm) < std::abs(learned)) {
+            learned = iTerm;
+        }
+        output += weight * learned;
+    } else if (control.i != 0) {
         double iTerm = std::clamp(_iTerm + control.i * error * dt, -control.iMax, control.iMax);
         // Don't wind it up while the output is saturated
         if (std::abs(output + iTerm) < 1023 || std::abs(iTerm) < std::abs(_iTerm)) {
@@ -543,7 +555,9 @@ void MotorUnit::reset() {
 // Resets PID state to clear any accumulated integral term.
 // Call this after a hard stop to prevent residual I-term motion.
 void MotorUnit::resetPID() {
-    _iTerm = 0;
+    _iTerm         = 0;
+    _iDirection[0] = 0;
+    _iDirection[1] = 0;
 }
 
 //sets the encoder position to 0
