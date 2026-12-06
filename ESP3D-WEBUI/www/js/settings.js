@@ -34,7 +34,7 @@ const CONFIG_TOOLTIPS = {
   Maslow_Scale_Y: "Sets the scale factor for the y axis",
   Maslow_Extend_Dist: "Sets the distance to extend the belts during the calibration process. Max 4,250mm.",
   Maslow_Dust_Fan_Speed: "Speed (0-100) of the dust collection fan when it runs during moves or while the spindle is on. 0 turns it off. Takes effect immediately.",
-  Maslow_Belt_PID: "How the belt motors follow their targets. Legacy is the original P-only control; Best adds a learned per-direction drive (I) and feed-forward on belt speed (V). Choosing one fills in P, I and V; changing any of those makes it Custom. Takes effect immediately.",
+  Maslow_Belt_PID: "How the belt motors follow their targets. Legacy is the original P-only control; M4 Recommended adds a learned per-direction drive (I) and feed-forward on belt speed (V). Choosing one fills in P, I and V; changing any of those makes it Custom. Takes effect immediately.",
   Maslow_Belt_PID_P: "Belt motor PWM per mm of belt error. Setting it makes the belt PID Custom.",
   Maslow_Belt_PID_I: "Belt motor PWM per mm*s of belt error, learned separately for paying out and reeling in. Setting it makes the belt PID Custom.",
   Maslow_Belt_PID_V: "Belt motor PWM per mm/s of belt speed (feed-forward). Setting it makes the belt PID Custom.",

@@ -14,7 +14,7 @@ const settingRules = (() => {
 	/** Plain label for a setting, or null to show the firmware name alone. */
 	const label = (name) => LABELS[name] ?? null;
 
-	// Belt position control: a preset (enum: 0 Legacy, 1 Best, 2 Custom) and its three gains. The
+	// Belt position control: a preset (enum: 0 Legacy, 1 M4 Recommended, 2 Custom) and its three gains. The
 	// firmware links them (Maslow_::beltPidChanged); the page shows the same before anything is sent.
 	const BELT_PID = "/Maslow_Belt_PID";
 	const BELT_PID_GAINS = ["/Maslow_Belt_PID_P", "/Maslow_Belt_PID_I", "/Maslow_Belt_PID_V"];

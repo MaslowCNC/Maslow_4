@@ -156,7 +156,7 @@ void Maslow_::begin(void (*sys_rt)()) {
     initialized = true;
 }
 
-// P, I and V of the Legacy and Best belt PID presets
+// P, I and V of the Legacy and M4 Recommended belt PID presets
 static const float BELT_PID_PRESETS[2][3] = { { 300, 0, 0 }, { 300, 300, 20 } };
 
 // Makes the belt gain config consistent and applies it to the belt loop.  A preset sets P, I and V.
@@ -165,7 +165,7 @@ static const float BELT_PID_PRESETS[2][3] = { { 300, 0, 0 }, { 300, 300, 20 } };
 void Maslow_::applyBeltPid() {
     if (beltPidPreset == BeltPidUnset) {
         beltPidPreset = BeltPidCustom;
-        for (uint32_t k = BeltPidLegacy; k <= BeltPidBest; k++) {
+        for (uint32_t k = BeltPidLegacy; k <= BeltPidM4Recommended; k++) {
             const float* g = BELT_PID_PRESETS[k];
             if (beltPidP == g[0] && beltPidI == g[1] && beltPidV == g[2]) {
                 beltPidPreset = k;
@@ -199,7 +199,7 @@ void Maslow_::beltPidChanged(uint32_t oldPreset, float oldP, float oldI, float o
         beltPidPreset = BeltPidCustom;
     }
     applyBeltPid();
-    static const char* names[] = { "Legacy", "Best", "Custom" };
+    static const char* names[] = { "Legacy", "M4 Recommended", "Custom" };
     log_info("Belt PID config: " << names[beltPidPreset] << " (P" << beltPidP << " I" << beltPidI << " V" << beltPidV << ")");
 }
 

@@ -46,7 +46,7 @@ belts, so any error shows up as lag along a stroke and, when belts differ, as an
 - **I with S (split I term):** one I term per belt for paying out and one for reeling in, chosen by
   the target's direction, so a reversal switches to what that direction needs instead of
   unwinding the other. Learns the constant part. A single I term (S0) made corners 3× worse.
-- **Best (P300 I300 V20, S2):** on m4 (vertical) and maslow.local (horizontal) it removed the
+- **M4 Recommended (P300 I300 V20, S2):** on m4 (vertical) and maslow.local (horizontal) it removed the
   direction offset (edges within ±0.005 mm) and the lag; corners better on m4, about equal on the
   horizontal frame. Both machines' motors needed 18–21 PWM per mm/s.
 - B (bias toward reeling in), D, M (I limit), F (floor) and T (velocity filter) exist for
@@ -112,9 +112,9 @@ vary with position (0.08 vs 0.15 mm median at two spots on one frame).
 
 ## Procedure
 
-1. Air runs at the same spot: Legacy, then Best. Check `fit_drive.py` on the Legacy run: if the
+1. Air runs at the same spot: Legacy, then M4 Recommended. Check `fit_drive.py` on the Legacy run: if the
    slope isn't ~20, try V at the fitted slope.
-2. If corners are worse with Best, sweep V (e.g. 15, 20, 25) with I300 S2 at that spot. Lower V than
+2. If corners are worse with M4 Recommended, sweep V (e.g. 15, 20, 25) with I300 S2 at that spot. Lower V than
    the slope: corners overshoot a lot and learned values carry the speed part (large, mostly one
    sign); higher: learned paying-out values go well below −75 and corner p90 rises.
 3. Check the learned values after each run: none should sit at ±M (300). If they do, the I limit is
@@ -128,8 +128,8 @@ vary with position (0.08 vs 0.15 mm median at two spots on one frame).
 
 ## Saving the result
 
-On the web UI's FluidNC settings page (Config Items): `/Maslow_Belt_PID` is Legacy, Best or Custom,
+On the web UI's FluidNC settings page (Config Items): `/Maslow_Belt_PID` is Legacy, M4 Recommended or Custom,
 with `/Maslow_Belt_PID_P`, `_I`, `_V`. A preset fills in its gains; setting a gain makes it Custom;
 either takes effect at once and is saved to the config file. From a terminal:
-`$/Maslow_Belt_PID=Best` or `$/Maslow_Belt_PID_V=18`, then `$CO` to write the file. These are config
+`$/Maslow_Belt_PID=M4 Recommended` or `$/Maslow_Belt_PID_V=18`, then `$CO` to write the file. These are config
 changes: only with the user's OK.

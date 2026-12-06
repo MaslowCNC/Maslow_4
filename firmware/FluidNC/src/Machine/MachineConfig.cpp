@@ -224,7 +224,7 @@ namespace Machine {
         // Belt position control: a preset, or Custom with the gains below (Maslow_::applyBeltPid).  Left
         // out of the saved file while it is Legacy, so that file stays readable by older firmware.
         static const EnumItem beltPidPresets[] = { { Maslow_::BeltPidLegacy, "Legacy" },
-                                                   { Maslow_::BeltPidBest, "Best" },
+                                                   { Maslow_::BeltPidM4Recommended, "M4 Recommended" },
                                                    { Maslow_::BeltPidCustom, "Custom" },
                                                    EnumItem(Maslow_::BeltPidLegacy) };
         uint32_t              preset           = Maslow.beltPidPreset;

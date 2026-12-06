@@ -248,7 +248,7 @@ public:
     // Belt position control (MotorUnit::Control), from the config items Maslow_Belt_PID (a preset)
     // and Maslow_Belt_PID_P/I/V: applied at start-up and as soon as one of them is set.  $BPID changes
     // the running gains until then.
-    enum BeltPidPreset : uint32_t { BeltPidLegacy = 0, BeltPidBest = 1, BeltPidCustom = 2, BeltPidUnset = 255 };
+    enum BeltPidPreset : uint32_t { BeltPidLegacy = 0, BeltPidM4Recommended = 1, BeltPidCustom = 2, BeltPidUnset = 255 };
     uint32_t beltPidPreset = BeltPidUnset;  // unset: a config file from before the preset, see applyBeltPid()
     float    beltPidP      = 300;
     float    beltPidI      = 0;
