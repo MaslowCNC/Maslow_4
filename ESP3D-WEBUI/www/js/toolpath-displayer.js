@@ -1992,6 +1992,15 @@ if (zoomInButton && zoomOutButton) {
     zoomOutButton.addEventListener('click', () => zoomToolpath(0.5));
 }
 
+// The bin under the zoom buttons wipes the red job trace (a running job keeps adding to it)
+const clearTraceButton = document.getElementById('toolpath_clear_trace');
+if (clearTraceButton && typeof jobTrace !== 'undefined') {
+    clearTraceButton.addEventListener('click', () => {
+        jobTrace.clear();
+        refreshGcode();
+    });
+}
+
 // While zoomed in, dragging moves the view. A drag isn't a click, so it doesn't switch the view angle.
 var panStart = null;
 var panMoved = false;

@@ -134,6 +134,10 @@ border: 1px solid black;
   background: rgba(255, 255, 255, 0.9);
   cursor: pointer;
 }
+.toolpath-zoom svg {
+  display: block;
+  margin: auto;
+}
 #gcode {
 margin: 10px 0px;
 }
