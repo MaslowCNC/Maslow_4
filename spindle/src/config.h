@@ -182,6 +182,12 @@ const float Z_TOOL_LOAD_MAX_RAD =
 // stayed clear for this long; any re-interruption during the window restarts the timer, so a
 // momentary clear while the tool is still entering the beam is not mistaken for a seated tool.
 const uint32_t Z_TOOL_LOAD_CONFIRM_MS = 400;  // beam must stay clear this long to finish loading
+// A bit pulled back out by hand clears the beam just as a seated one does, so a clear beam alone
+// can't say the bit is in. Once the beam has stayed clear, the Z raises by the distance it has
+// lowered since the beam cleared, plus this margin: a seated bit breaks the beam again on the way
+// up (the Z then lowers back to where it seated, so the Z zero is the same as before), and a beam
+// that stays clear means the bit came out. At 400 deg/s and 45 deg/mm the check takes under a second.
+const float Z_TOOL_CHECK_MARGIN_MM = 3.0f;
 
 // --- Z-axis tool removal (raise to eject) ---
 // Triggered on demand by the XY board's 'R' command (web UI "Remove Tool" button).  With a
