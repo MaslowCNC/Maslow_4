@@ -106,5 +106,44 @@ check("corrected climb reported, raw shown alongside",
       "M2: the observer's corrected load angle climbed" in rep and "[against V alone -15 -> -15]" in rep, rep)
 check("obslr row shown", "obslr:" in rep, rep)
 
+# G474 spindle recordings: their own columns (same count as the ESP32 format, so never by position).
+def g474_recording(oscillate, header=True):
+    """3070 RPM in air, ramped to 4070 at -480 ms; with oscillate, a 24 Hz speed swing that grows
+    from 100 to ~1100 RPM over the last 300 ms, both motors together."""
+    import math
+    lines = ["[TRIP] ===== trip recording: a rotor fell 90 deg off its reference angle in closed loop (slip) "
+             "(at 315.495s uptime) =====",
+             "[TRIP] 1000 samples every 2 ms, t_ms is relative to the trigger (G474 spindle)"]
+    lines.append("TRIPCSV," + (",".join(ta.G474_FIELDS) if header else "t_ms,garbled"))
+    for i in range(1000):
+        t = -1998 + 2 * i
+        cmd = 3070 if t < -480 else min(4070, 3070 + (t + 480) * 10)
+        swing = 0.0
+        if oscillate and t > -300:
+            swing = 100 * math.exp((t + 300) / 125.0) * math.sin(2 * math.pi * 24 * t / 1000.0)
+        row = [t, 40, 33, 0.0, 0.0, swing / 30, 36.4]
+        for m, sign in ((1, -1), (2, 1)):
+            iq = 0.1 + abs(swing) / 200
+            row += [1, 2, sign * cmd, sign * round(cmd + swing), 0.1, -0.05, -0.05, 0.0, iq, iq + 0.3, 2.6]
+        lines.append("TRIPCSV," + ",".join(str(x) for x in row))
+    lines.append("[TRIP] ===== end of trip recording =====")
+    return "\n".join(lines)
+
+
+recs, warn, rep = run("g474 unstable", g474_recording(True))
+check("g474 columns parse by name", recs and "m1_orpm" in recs[0]["rows"][0] and not warn, str(warn))
+check("g474 report used", "G474 spindle" in rep and "nFAULT" not in rep and "prot" not in rep, rep)
+check("g474 ramp found", "3070 -> 4070 RPM" in rep, rep)
+check("g474 oscillation found on both motors",
+      "M1: the speed OSCILLATED" in rep and "M2: the speed OSCILLATED" in rep and "Both motors" in rep, rep)
+check("g474 no load reported", "no cutting load" in rep, rep)
+
+recs, warn, rep = run("g474 steady", g474_recording(False))
+check("g474 steady: no oscillation claimed", "OSCILLATED" not in rep, rep)
+check("g474 steady: slip without oscillation noted", "with no growing speed oscillation" in rep, rep)
+
+recs, warn, rep = run("g474 damaged header", g474_recording(True, header=False))
+check("g474 damaged header falls back to G474 columns", recs and "m1_orpm" in recs[0]["rows"][0], str(warn))
+
 print("\n%d failure(s)" % len(failures))
 sys.exit(1 if failures else 0)

@@ -15,6 +15,10 @@ Recordings from the sync-sense build also carry the shadow flux observer's view 
 (_sn, _sf, _slo, _soff); the report then says whether the observer saw the trouble coming.
 Newer ones add the resistance-corrected load angle (_lr, _lrmx: measured against V - R*I, so
 pull-out is near 90 deg); where it is present the warning and the climb are judged on it.
+
+The G474 spindle (spindle-g474/src/trip.cpp) writes its own columns, read by name (or by its own
+order if the header is damaged: the title line says "(G474 spindle)"); summarise_g474() reports
+speed, current and bus voltage, and finds speed-command changes and a growing speed oscillation.
 """
 
 import math
@@ -31,11 +35,31 @@ FIELDS = ["t_ms", "foc_loops", "foc_max_us", "z_phase_deg", "z_target_deg"] + [
 ]
 
 
+# The G474 spindle (spindle-g474/src/trip.cpp) records a different set: commanded and observed
+# speed, d/q current, the largest phase current and the voltage magnitude per motor, plus the bus
+# voltage and the Z phase error.  It has no nFAULT or protection-current columns.  Its column count
+# happens to equal FIELDS', so it must never be read by position as the ESP32 format.
+G474_MOTOR_FIELDS = ["en", "mode", "rpm", "orpm", "ia", "ib", "ic", "id", "iq", "imax", "v"]
+G474_FIELDS = ["t_ms", "foc_loops", "foc_max_us", "z_phase_deg", "z_target_deg", "z_err_deg", "vbus"] + [
+    "m%d_%s" % (m, f) for m in (1, 2) for f in G474_MOTOR_FIELDS
+]
+G474_MODES = {0: "off", 1: "open loop", 2: "closed loop"}
+# spindle-g474/src/config.h
+G474_SW_TRIP_A = 18.0     # any phase sample above this for 5 periods
+G474_RMS_TRIP_A = 9.0     # phase RMS (50 ms filter) above this for 200 ms
+G474_SLIP_TRIP_DEG = 90.0  # closed loop: a rotor this far off its reference
+
+
 def _header_fields(hdr):
-    """The column names in a CSV header, or None (use FIELDS by position) if it does not name them
-    all - a header damaged on the link, or a placeholder."""
+    """The column names in a CSV header, or None (use the format's fields by position) if it does
+    not name them all - a header damaged on the link, or a placeholder."""
     names = hdr.split(",")
-    return names if set(FIELDS) <= set(names) else None
+    return names if set(FIELDS) <= set(names) or set(G474_FIELDS) <= set(names) else None
+
+
+def is_g474(rec):
+    rows = rec["rows"]
+    return bool(rows) and "m1_orpm" in rows[0] and "m1_prot" not in rows[0]
 
 
 def parse(text):
@@ -62,10 +86,13 @@ def parse(text):
         m = re.match(r"\[TRIP\] ===== trip recording: (.*) \(at ([\d.]+)s uptime\) =====", line)
         if m:
             cur = {"reason": m.group(1), "uptime_s": float(m.group(2)), "rows": [], "complete": False,
-                   "fields": None}
+                   "fields": None, "g474": False}
             recs.append(cur)
             continue
         if cur is None:
+            continue
+        if line.startswith("[TRIP]") and "(G474 spindle)" in line:
+            cur["g474"] = True
             continue
         if line.startswith("[TRIP] ===== end of trip recording"):
             cur["complete"] = True
@@ -79,7 +106,7 @@ def parse(text):
             continue
         if not line.startswith("TRIPCSV,"):
             continue
-        fields = cur["fields"] or FIELDS
+        fields = cur["fields"] or (G474_FIELDS if cur["g474"] else FIELDS)
         vals = line.split(",")[1:]
         if len(vals) != len(fields):
             bad += 1
@@ -230,11 +257,181 @@ def _pct(x):
     return "nan" if _nan(x) else "%.0f%%" % (100.0 * x)
 
 
+def _smooth(xs, n=5):
+    """Centred moving average over n samples (n odd)."""
+    h = n // 2
+    return [_mean(xs[max(0, i - h):i + h + 1]) for i in range(len(xs))]
+
+
+def _swings(rows, key):
+    """The half-cycles of a signal around zero: [(t_ms of the extreme, value)], one per stretch of
+    one sign (smoothed over 10 ms, with a small dead band so noise around zero does not split a
+    stretch)."""
+    ts = [r["t_ms"] for r in rows]
+    xs = _smooth([key(r) for r in rows])
+    band = 0.25 * max((abs(x) for x in xs if not _nan(x)), default=0.0)
+    out, sign, best = [], 0, None
+    for t, x in zip(ts, xs):
+        if _nan(x):
+            continue
+        s = 1 if x > band else (-1 if x < -band else 0)
+        if s and s != sign:
+            if best:
+                out.append(best)
+            sign, best = s, (t, x)
+        elif s == sign and s and abs(x) > abs(best[1]):
+            best = (t, x)
+    if best:
+        out.append(best)
+    return out
+
+
+def _speed_steps(pre, m):
+    """Changes of motor m's commanded speed, a ramp counted as one: [(t_ms it started, from, to)]."""
+    k = "m%d_rpm" % m
+    steps = []
+    for a, b in zip(pre, pre[1:]):
+        if abs(b[k]) == abs(a[k]):
+            continue
+        if steps and b["t_ms"] - steps[-1][3] <= 20:
+            steps[-1][2], steps[-1][3] = abs(b[k]), b["t_ms"]
+        else:
+            steps.append([a["t_ms"], abs(a[k]), abs(b[k]), b["t_ms"]])
+    return [(t, a, b) for t, a, b, _ in steps if abs(b - a) >= 50]
+
+
+def _oscillation(pre, m, t_from):
+    """Motor m's speed error (|observed| - |commanded|) from t_from to the trigger, as half-cycles.
+    Returns (swings, period_ms, growing)."""
+    k = lambda f: "m%d_%s" % (m, f)
+    win = [r for r in pre if r["t_ms"] >= t_from and r[k("en")]]
+    if len(win) < 20:
+        return [], float("nan"), False
+    sw = _swings(win, lambda r: abs(r[k("orpm")]) - abs(r[k("rpm")]))
+    if len(sw) < 4:
+        return sw, float("nan"), False
+    period = 2.0 * (sw[-1][0] - sw[0][0]) / (len(sw) - 1)
+    amps = [abs(v) for _, v in sw]
+    # The trigger can cut the last half-cycle short: drop it if it had not yet outgrown the one before.
+    if sw[-1][0] >= win[-1]["t_ms"] - 4 and amps[-1] < amps[-2]:
+        sw, amps = sw[:-1], amps[:-1]
+    cmd = abs(win[-1][k("rpm")]) or 1.0
+    last = amps[-4:]
+    growing = last[-1] > 1.4 * last[0] and last[-1] > 0.1 * cmd and sum(
+        b >= 0.85 * a for a, b in zip(last, last[1:])) >= 2
+    return sw, period, growing
+
+
+def summarise_g474(rec):
+    """Plain-text diagnosis of a G474 spindle recording (spindle-g474/src/trip.cpp)."""
+    rows = rec["rows"]
+    pre = [r for r in rows if r["t_ms"] <= 0]
+    out, findings = [], []
+    reason = rec["reason"]
+    out.append("Trip: %s (G474 spindle, uptime %.3f s)" % (reason, rec["uptime_s"]))
+    out.append("%d samples from %+d to %+d ms around the trigger%s." % (
+        len(rows), rows[0]["t_ms"], rows[-1]["t_ms"], "" if rec.get("complete", True) else " (incomplete)"))
+
+    # --- control loop and supply ---------------------------------------------------------------
+    last = _window(rows, -200, 1)
+    stalls = [r for r in last if r["foc_loops"] == 0]
+    worst = max(last, key=lambda r: r["foc_max_us"]) if last else None
+    typical = _mean([r["foc_loops"] for r in _window(rows, -2000, -300)])
+    out.append("")
+    out.append("Control loop (last 200 ms): typical %.0f runs/sample earlier; %d sample(s) with none; longest "
+               "run %d us at %+d ms." % (typical, len(stalls), worst["foc_max_us"] if worst else 0,
+                                         worst["t_ms"] if worst else 0))
+    vb = [r["vbus"] for r in pre]
+    vb_early = _mean([r["vbus"] for r in _window(rows, -2000, -300)])
+    vmin = min(pre, key=lambda r: r["vbus"])
+    vmax = max(pre, key=lambda r: r["vbus"])
+    out.append("Bus: %.1f V before -300 ms; %.1f..%.1f V over the window (min at %+d ms, max at %+d ms)." % (
+        vb_early, min(vb), max(vb), vmin["t_ms"], vmax["t_ms"]))
+    z, z_before = _at(rows, 0), _at(rows, -200)
+    zerr = max(pre, key=lambda r: abs(r["z_err_deg"]))
+    moving = abs(z["z_target_deg"] - z_before["z_target_deg"]) > 0.5
+    out.append("Z phase %.1f deg (target %.1f, target %.1f at -200 ms)%s; Z phase error %+.1f deg at the trigger, "
+               "largest %+.1f deg at %+d ms." % (z["z_phase_deg"], z["z_target_deg"], z_before["z_target_deg"],
+                                                 " - Z WAS MOVING" if moving else "", z["z_err_deg"],
+                                                 zerr["z_err_deg"], zerr["t_ms"]))
+
+    # --- per motor -----------------------------------------------------------------------------
+    marks = [t for t in (-2000, -1000, -500, -300, -200, -100, -50, -20, -10, 0) if t >= rows[0]["t_ms"]]
+    osc = {}
+    for m in (1, 2):
+        k = lambda f: "m%d_%s" % (m, f)
+        out.append("")
+        en = [r for r in pre if r[k("en")]]
+        if not en:
+            out.append("M%d: disabled for the whole window." % m)
+            continue
+        t0 = _at(rows, 0)
+        peak = max(pre, key=lambda r: r[k("imax")])
+        modes = sorted({int(r[k("mode")]) for r in en})
+        out.append("M%d: %s; commanded %.0f RPM, observed %.0f RPM at the trigger; largest phase current %.2f A "
+                   "at %+d ms." % (m, "/".join(G474_MODES.get(x, str(x)) for x in modes), abs(t0[k("rpm")]),
+                                   abs(t0[k("orpm")]), peak[k("imax")], peak["t_ms"]))
+        out.append("  t ms : " + " ".join("%7d" % t for t in marks))
+        for f, label, nd, fn in (("rpm", "cmd", 0, abs), ("orpm", "rpm", 0, abs), ("iq", "iq", 2, None),
+                                 ("imax", "imax", 2, None), ("v", "volts", 2, None)):
+            out.append("  %-5s: " % label + " ".join(
+                "%7s" % _fmt(fn(_at(rows, t)[k(f)]) if fn else _at(rows, t)[k(f)], nd) for t in marks))
+        steps = _speed_steps(pre, m)
+        if steps:
+            out.append("  speed command: " + ", ".join("%.0f -> %.0f RPM at %+d ms" % (a, b, t) for t, a, b in steps[-3:]))
+        t_from = steps[-1][0] if steps else -2000
+        sw, period, growing = _oscillation(pre, m, t_from)
+        osc[m] = (sw, period, growing, steps)
+        if len(sw) < 4:
+            sw = []
+        if len(sw) >= 4:
+            out.append("  speed swings since %+d ms (observed - commanded, RPM): %s; period %.0f ms (%.0f Hz)." % (
+                t_from, ", ".join("%+.0f@%+d" % (v, t) for t, v in sw[-8:]), period, 1000.0 / period))
+        iq_early = _mean([abs(r[k("iq")]) for r in _window(rows, -2100, t_from if steps else -300)])
+        if not _nan(iq_early) and iq_early < 0.5:
+            findings.append("M%d: |Iq| averaged %.2f A before the trouble - no cutting load (spinning in air)." % (
+                m, iq_early))
+        if peak[k("imax")] > G474_SW_TRIP_A:
+            findings.append("M%d: a phase current of %.1f A at %+d ms, over the %.0f A sample trip." % (
+                m, peak[k("imax")], peak["t_ms"], G474_SW_TRIP_A))
+
+    # --- findings ------------------------------------------------------------------------------
+    for m, (sw, period, growing, steps) in osc.items():
+        if growing:
+            amps = [abs(v) for _, v in sw[-4:]]
+            after = (" It began after the speed command went from %.0f -> %.0f RPM at %+d ms." % (
+                steps[-1][1], steps[-1][2], steps[-1][0])) if steps else ""
+            findings.append("M%d: the speed OSCILLATED with growing amplitude (%s RPM, period %.0f ms / %.0f Hz) up "
+                            "to the trigger - the speed loop was unstable at this speed, not overloaded.%s" % (
+                                m, " -> ".join("%.0f" % a for a in amps), period, 1000.0 / period, after))
+    both = [m for m, o in osc.items() if o[2]]
+    if len(both) == 2:
+        findings.append("Both motors oscillated together, so it is one shared mode (the speed loop, or the "
+                        "coupling between the two rotors), not a fault on one motor.")
+    if "slip" in reason and not both:
+        findings.append("A rotor slipped with no growing speed oscillation - look for a sudden jam or a "
+                        "commutation step.")
+    if not _nan(vb_early) and min(vb) < vb_early - 3:
+        findings.append("The bus sagged to %.1f V (from %.1f V) at %+d ms." % (min(vb), vb_early, vmin["t_ms"]))
+    if stalls or (worst and worst["foc_max_us"] > 2000):
+        findings.append("The control loop stalled just before the trip (%d empty sample(s), longest run %d us)." % (
+            len(stalls), worst["foc_max_us"] if worst else 0))
+    if moving:
+        findings.append("The Z target was changing when it tripped - a Z move adds load.")
+
+    out.append("")
+    out.append("Findings:" if findings else "Findings: nothing stands out in the recording.")
+    out += ["  - " + f for f in findings]
+    return "\n".join(out)
+
+
 def summarise(rec):
     """Plain-text diagnosis of one recording."""
     rows = rec["rows"]
     if not rows:
         return "Trip recording '%s' has no samples." % rec["reason"]
+    if is_g474(rec):
+        return summarise_g474(rec)
     pre = [r for r in rows if r["t_ms"] <= 0]
     out = []
     span = (rows[0]["t_ms"], rows[-1]["t_ms"])

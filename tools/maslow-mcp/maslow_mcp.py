@@ -941,7 +941,9 @@ async def spindle_trip(action: str = "analyse", source: str = "xy", wait: float 
     """Diagnose a spindle over-current / driver-fault stop from the spindle's trip recording.
 
     The spindle records ~2 s of motor state (per-phase currents, filtered protection current,
-    voltage limit, load-sense Iq and lag, FOC loop rate, nFAULT retries, Z phase) and, after a trip,
+    voltage limit, load-sense Iq and lag, FOC loop rate, nFAULT retries, Z phase; the G474 spindle
+    instead commanded and observed speed, Iq, peak phase current, voltage and bus voltage, and the
+    report then looks for a growing speed oscillation) and, after a trip,
     sends it to the XY board, which saves it as /spindle_trip.csv (~30 s after the trip). This tool
     downloads that file, prints a diagnosis, and adds what the XY board was doing at the time
     (messages and status reports).
