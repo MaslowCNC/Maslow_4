@@ -485,6 +485,17 @@ html, body { margin: 0; }
 @container (min-width: 640px) { .viscards .minis { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); } }
 .framesvg { display: block; min-height: 0; height: 100%; }
 .framesvg svg { width: 100%; height: 100%; display: block; }
+/* The Toolpath view (parts.jsx ToolpathPane): the file and the red trace as two layers, zoom buttons at the right */
+.tpview { position: relative; height: 100%; min-height: 0; overflow: hidden; }
+.tpview.zoomed { cursor: grab; touch-action: none; }
+.tpview.dragging { cursor: grabbing; }
+.tplayers, .tplayers .framesvg { position: absolute; inset: 0; }
+.tptrace { pointer-events: none; }
+.tpzoom { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: grid; gap: 6px; justify-items: center; }
+.tpzoom .tgl { width: 32px; min-height: 32px; padding: 0; font-size: 16px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); }
+.tpzoom .tgl:disabled { opacity: .4; cursor: not-allowed; }
+.tpzoomx { font: 11px var(--font-mono); color: var(--muted); }
 .linkbtn { background: none; border: 0; color: var(--muted); font: 500 11px var(--font-mono); cursor: pointer; padding: 0; }
 .chips button { flex: 1; font: 600 12px var(--font-mono); padding: 6px 0; border-radius: 6px; background: var(--input); color: var(--muted); border: 0; cursor: pointer; }
 .chips button.on { background: var(--lilac); color: var(--on-accent); }
