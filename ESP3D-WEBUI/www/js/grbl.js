@@ -517,7 +517,7 @@ const updateMaslowActionButton = () => {
   let displayText = "";
   let isActionable = false;
   let shouldShow = false;
-  let backgroundColor = "#4aa85c"; // green when shown
+  const backgroundColor = "#4aa85c"; // green when shown
 
   // Only show button for states 0, 2, 4, 7 and 10
   switch (maslowStatus.state) {
@@ -553,12 +553,10 @@ const updateMaslowActionButton = () => {
       break;
   }
 
-  // In Alarm nothing else works, so clearing it is the next step, whatever the belts are doing
+  // In Alarm none of these can run. The status button (showing Alarm) clears it, and after an
+  // emergency stop this button then offers Apply Tension.
   if (typeof machineAlarmed === 'function' && machineAlarmed()) {
-    displayText = "Clear Alarm";
-    isActionable = true;
-    shouldShow = true;
-    backgroundColor = "#d9534f"; // red
+    shouldShow = false;
   }
 
   // Update button text
@@ -594,6 +592,8 @@ const show_grbl_status = (stateName = "", message = "", hasSD = false) => {
   } else {
     id("systemStatus").classList.remove("system-status-alarm");
   }
+  // Clicking the status clears an alarm (tablet.js clearAlarm)
+  id("systemStatus").title = stateName === "Alarm" ? "Click to clear the alarm" : "";
 
   const clickable = clickableFromStateName(stateName, hasSD);
   updateUnifiedPlayPauseButton(stateName, clickable);

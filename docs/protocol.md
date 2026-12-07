@@ -322,7 +322,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
 | [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts. Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
-| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off, MS leaves READY_TO_CUT for EXTENDEDOUT; motion stays disabled until `$X` (the UI's Clear Alarm button), then Apply Tension | no |
+| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off, MS leaves READY_TO_CUT for EXTENDEDOUT; motion stays disabled until `$X` (clicking the UI's Alarm status), then Apply Tension | no |
 
 **State and diagnostics (read-only):**
 

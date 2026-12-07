@@ -756,10 +756,13 @@ const showStoppedJob = (s) => {
       el.style.display = want;
     }
   };
+  // In Alarm the status (showing Alarm) keeps its place, because clicking it clears the alarm:
+  // [Resume from line N] [Stop] [Alarm]. Discard comes back once the alarm is cleared.
+  const alarmed = s.grbl === "Alarm";
   display(play, !showing);
-  display(status, !showing);
+  display(status, !showing || alarmed);
   display(resume, showing);
-  display(discard, showing);
+  display(discard, showing && !alarmed);
 };
 if (typeof machine !== "undefined") {
   machine.on("state", showStoppedJob);
@@ -1030,7 +1033,7 @@ function tabletShowMessage(msg, collecting) {
 
 function tabletShowResponse(response) { }
 
-// Clear Alarm, from the action button, the Alarm status or the GRBL panel's clear button. After
+// Clear an alarm from the status button (it shows Alarm) or the GRBL panel's clear button. After
 // an emergency stop the firmware has already left Ready to Cut, so the action button then offers
 // Apply Tension, which checks the belts before the job can be resumed.
 const clearAlarmFrom = (button) => runButtonAction(button, "Clear Alarm", () => machine.clearAlarm());
@@ -1814,12 +1817,6 @@ const tabletCalRelax = () => {
 // Handler for the new Maslow action button (below Setup button)
 const handleMaslowActionButtonClick = () => {
   if (typeof maslowStatus === 'undefined') {
-    return;
-  }
-
-  // In Alarm the button reads Clear Alarm (updateMaslowActionButton)
-  if (typeof machineAlarmed === 'function' && machineAlarmed()) {
-    clearAlarmFrom(id("maslowActionButton"));
     return;
   }
 

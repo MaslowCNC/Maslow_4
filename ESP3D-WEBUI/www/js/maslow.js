@@ -258,8 +258,8 @@ const updateDynamicButtons = () => {
 			break;
 	}
 
-	// An alarm outranks the calibration state: the machine won't move until it is cleared, and
-	// the action button becomes Clear Alarm.
+	// An alarm outranks the calibration state: the machine won't move until it is cleared, which
+	// clicking the status button (showing Alarm) does.
 	if (machineAlarmed()) {
 		stateLabel.innerHTML = "State: Alarm";
 		if (mainStateLabel) {

@@ -280,7 +280,7 @@ void Maslow_::update() {
     // a hardware fault detected at startup (encoder or motor not found).
     // The machine ignores all movement commands while in this state.
     // Recovery: fix the underlying cause (check console log for details), then $X (clearError),
-    // which the web UI sends from its Clear Alarm button.
+    // which the web UI sends when its Alarm status is clicked.
     if (error) {
         static unsigned long timer = millis();
         static bool          st    = true;  //This is used to blink the LED
@@ -1428,20 +1428,20 @@ bool Maslow_::clearError() {
 
 String Maslow_::motionBlockedReason() const {
     if (watchdogFired) {
-        return "the update watchdog fired. Find what is blocking the processor, then press Clear Alarm (or send $X) to "
-               "re-enable motion";
+        return "the update watchdog fired. Find what is blocking the processor, then click Alarm on the screen (or send $X) "
+               "to re-enable motion";
     }
     if (errorMessage != "") {
-        return errorMessage + ". Fix the cause, then press Clear Alarm (or send $X) to re-enable motion";
+        return errorMessage + ". Fix the cause, then click Alarm on the screen (or send $X) to re-enable motion";
     }
-    return "an error was latched. Fix the cause, then press Clear Alarm (or send $X) to re-enable motion";
+    return "an error was latched. Fix the cause, then click Alarm on the screen (or send $X) to re-enable motion";
 }
 
 //Emergency Stop
 void Maslow_::eStop(String message) {
     log_error("Emergency stop! Stopping all motors");
-    log_warn("Motion is disabled. Fix the cause, then press Clear Alarm (or send $X). Apply Tension is needed before "
-             "cutting again");
+    log_warn("Motion is disabled. Fix the cause, then click Alarm on the screen (or send $X). Apply Tension is needed "
+             "before cutting again");
     stop();
     stopSpindle();
     error              = true;
