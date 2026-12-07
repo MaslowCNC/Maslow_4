@@ -1324,9 +1324,8 @@ void Calibration::calibration_loop() {
                 log_error("Find Anchors completed, but failed to update " << M << "_Extend_Dist");
             }
 
-            // Maslow.update() runs on the protocol task, so save now and report the actual result.
-            char  saveCommand[] = "$CO";
-            Error saveResult    = execute_line(saveCommand, allChannels, AuthenticationLevel::LEVEL_ADMIN, true);
+            char saveCommand[] = "$CO";
+            Error saveResult   = execute_line(saveCommand, allChannels, AuthenticationLevel::LEVEL_ADMIN, false);
             if (saveResult != Error::Ok) {
                 log_error("Find Anchors completed, but saving configuration failed: " << static_cast<int>(saveResult));
             }
