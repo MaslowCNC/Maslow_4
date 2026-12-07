@@ -19,7 +19,8 @@ Everything the XY board prints on our telnet channel is kept in memory and writt
 to tools/maslow-mcp/logs/xy-*.log (commands we send are logged as ">> CMD").
 
 Configuration (environment variables):
-    MASLOW_HOST         XY board host name or IP          (default maslow.local)
+    MASLOW_HOST         XY board host name or IP          (default maslow.local; the set_host tool
+                        switches to another board without restarting the server)
     MASLOW_TELNET_PORT  FluidNC telnet port               (default 23)
     MASLOW_HTTP_PORT    FluidNC WebUI HTTP port           (default 80)
     SPINDLE_HUB         host:port of the spindle hub      (default 127.0.0.1:4567)
@@ -136,12 +137,14 @@ class Board:
     """Keeps a telnet connection to the XY board open, logging every line it prints."""
 
     def __init__(self):
+        self.host = HOST
         self.sock = None
         self.ip = None
         self.lines = collections.deque(maxlen=50000)  # (seq, time, text)
         self.seq = 0
         self.cond = threading.Condition()
         self.cmd_lock = threading.Lock()  # one command/response exchange at a time
+        self.wake = threading.Event()  # set by set_host to skip the reconnect delay
         self.last_error = "not connected yet"
         self.connected_since = None
         os.makedirs(LOGDIR, exist_ok=True)
@@ -155,28 +158,41 @@ class Board:
 
     # -- connection -------------------------------------------------------------------------
 
-    def _resolve(self):
-        return socket.getaddrinfo(HOST, TELNET_PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
-
     def _run(self):
         while True:
+            with self.cond:
+                host = self.host
+                self.wake.clear()
             try:
-                ip = self._resolve()
+                ip = socket.getaddrinfo(host, TELNET_PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
                 s = socket.create_connection((ip, TELNET_PORT), timeout=5)
                 s.settimeout(None)
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 time.sleep(TELNET_GRACE_S)
                 with self.cond:
-                    self.sock, self.ip = s, ip
-                    self.connected_since = time.time()
-                    self.last_error = None
-                self._add("--- connected to %s:%d ---" % (ip, TELNET_PORT))
-                self._read(s)
-                self._add("--- connection closed by board ---")
+                    switched = host != self.host  # set_host was called while we were connecting
+                    if not switched:
+                        self.sock, self.ip = s, ip
+                        self.connected_since = time.time()
+                        self.last_error = None
+                if switched:
+                    s.close()
+                    continue
+                self._add("--- connected to %s (%s:%d) ---" % (host, ip, TELNET_PORT))
+                try:
+                    self._read(s)
+                except OSError:
+                    pass
+                with self.cond:
+                    switched = host != self.host
+                if not switched:
+                    self._add("--- connection closed by board ---")
             except OSError as e:
                 with self.cond:
+                    if host != self.host:
+                        continue
                     if self.last_error != str(e):
-                        self._add("--- connect failed: %s ---" % e)
+                        self._add("--- connect failed (%s): %s ---" % (host, e))
                     self.last_error = str(e)
             with self.cond:
                 if self.sock:
@@ -186,7 +202,7 @@ class Board:
                         pass
                 self.sock = None
                 self.connected_since = None
-            time.sleep(3)
+            self.wake.wait(3)  # set_host cuts the wait short
 
     def _read(self, s):
         buf = b""
@@ -232,7 +248,7 @@ class Board:
         with self.cond:
             s = self.sock
         if s is None:
-            raise ConnectionError("not connected to the XY board at %s (%s)" % (HOST, self.last_error))
+            raise ConnectionError("not connected to the XY board at %s (%s)" % (self.host, self.last_error))
         s.sendall(data)
 
     def _wait_for(self, start_seq, done, timeout):
@@ -258,6 +274,32 @@ class Board:
                 self.cond.wait(remaining)
 
     # -- public API ---------------------------------------------------------------------------
+
+    def set_host(self, host):
+        """Drop the current connection and connect to another board from now on."""
+        with self.cmd_lock:  # never cut a command exchange in half
+            with self.cond:
+                old, s = self.host, self.sock
+                self.host, self.ip = host, None
+                self.sock, self.connected_since = None, None
+                self.last_error = "connecting to %s" % host
+            if s is not None:
+                try:
+                    s.shutdown(socket.SHUT_RDWR)  # wakes the reader thread blocked in recv
+                except OSError:
+                    pass
+                s.close()
+            self._add("--- switched host from %s to %s ---" % (old, host))
+            self.wake.set()
+        return old
+
+    def wait_connected(self, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.connected():
+                return True
+            time.sleep(0.2)
+        return self.connected()
 
     def connected(self):
         with self.cond:
@@ -329,7 +371,7 @@ board = None  # created in main()
 
 
 def base_url():
-    return "http://%s:%d" % (board.ip or HOST, HTTP_PORT)
+    return "http://%s:%d" % (board.ip or board.host, HTTP_PORT)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -387,7 +429,7 @@ async def machine_status() -> dict:
 
     def go():
         info = {
-            "host": HOST,
+            "host": board.host,
             "ip": board.ip,
             "telnet_connected": board.connected(),
             "connected_since": stamp(board.connected_since) if board.connected_since else None,
@@ -403,6 +445,30 @@ async def machine_status() -> dict:
         return info
 
     return await run(go)
+
+
+@mcp.tool()
+async def set_host(host: str, wait: float = 10) -> dict:
+    """Point this server at another XY board (host name or IP, e.g. 36vmaslow.local), no restart needed.
+
+    Drops the current telnet connection and connects to the new board; earlier log lines stay in
+    read_log, after a '--- switched host ---' marker. Waits up to `wait` s for the connection and
+    returns machine_status. Lasts until the server restarts, which goes back to MASLOW_HOST.
+    """
+    host = re.sub(r"^[a-z]+://", "", host.strip()).split("/")[0].split(":")[0]  # accept a pasted URL
+    if not host:
+        return {"error": "empty host"}
+
+    def go():
+        old = board.set_host(host)
+        board.wait_connected(wait)
+        return old
+
+    old = await run(go)
+    info = await machine_status()
+    if isinstance(info, dict):
+        info["previous_host"] = old
+    return info
 
 
 @mcp.tool()
