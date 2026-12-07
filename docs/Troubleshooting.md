@@ -95,10 +95,34 @@ Anchors at the ends of the belts need to be able to swing freely around their bo
 ### Enter Z offsets for your anchor points
 ### Enter spoilboard thickness and work thickness
 ### Run a test pattern and enter scale adjustments
+
+Use X/Y scaling only when the error is repeatable and proportional to the programmed length.
+Before testing, check the anchor positions and heights, and make sure the spoilboard and work
+thickness settings match the setup.
+
+1. On scrap, make shallow reference marks a known distance apart along X and another pair
+   along Y. Use a long span that fits inside the work area with the sled fully supported.
+   Measure between matching edges of the marks so the bit diameter does not affect the result.
+2. Repeat at a shorter distance or elsewhere on the sheet. If the percentage error changes
+   significantly with distance or location, a single scale factor per axis won't correct it.
+3. In **Optional Settings → Set Scale and Thickness**, calculate each new scale independently:
+   `new scale = current scale × programmed distance / measured distance`. Use the same units
+   for both distances. An undersized result needs a larger scale factor.
+4. Save the settings, recheck your work zero, and repeat the test on scrap before cutting a job.
+
+For example, starting from `1.0` on both axes, if a programmed 1000 mm measures 996.9 mm
+along X and 996.4 mm along Y, enter `1.0031` for **Scale X** and `1.0036` for **Scale Y**.
+These are example corrections, not defaults.
+
+Scaling compensates for the error; it does not identify its cause. If you report a repeatable
+size error, include the firmware version, current scale factors, programmed and measured spans
+and their locations, and the Find Anchors log. If available, also include the measured anchor
+heights relative to the cutting surface and the physical distance from bit center to the anchor
+attachment point with the belt retracted and the arm aligned.
+
 ### Saving your YAML file
 ### Updating the firmware
 ### Making sure your firmware and index files match
-
 
 
 
