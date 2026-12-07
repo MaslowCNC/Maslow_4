@@ -27,9 +27,9 @@ Possible causes:
 | **Emergency stop command** | The `$ESTOP` command was sent (e.g. via the web interface E-Stop button). |
 | **Position error > 15 mm** | While running a G-code job, an axis drifted more than 15 mm from its target position for more than 5 consecutive checks. This usually indicates a belt that has gone slack, a broken or disconnected belt, or a mechanical obstruction. |
 
-**Recovery:** Fix the underlying cause, then clear the alarm with `$X` (the **Clear** button in the web interface). Investigate the error message that was printed in the console/log when the LED started blinking—it will name the specific axis and cause.
+**Recovery:** Fix the underlying cause, then click the red **Alarm** status button next to **Stop** on the main screen. It sends `$X`. While the alarm is up the state shows **Alarm** and the spindle is off. Investigate the error message that was printed in the console/log when the LED started blinking—it will name the specific axis and cause.
 
-`$X` turns the LED off and re-enables motion, so only use it once you have dealt with the cause. After clearing a position error, re-check belt tension and confirm the machine position before cutting.
+Clearing the alarm turns the LED off and re-enables motion, so only do it once you have dealt with the cause. An emergency stop takes the machine out of **Ready to Cut**, so after clearing it press **Apply Tension**. It checks the belts against the anchors, and then a stopped job can be resumed.
 
 #### Rapid Double-Blink (100 ms on / 100 ms off / 100 ms on / 800 ms pause) — Watchdog Fired
 

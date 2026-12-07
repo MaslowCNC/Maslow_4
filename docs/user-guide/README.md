@@ -267,9 +267,9 @@ For a full explanation of each error condition see the [Troubleshooting Guide](.
 
 ### Red LED is blinking
 
-The Red LED blinks slowly (300 ms on/off) when the machine has detected an error. Open the web interface console to read the error message. Common causes are a disconnected encoder or motor cable, a belt that has gone slack, or an emergency stop triggered during a job. After fixing the underlying problem, press **Clear** in the web interface (or send `$X`) to turn the LED off and re-enable motion.
+The Red LED blinks slowly (300 ms on/off) when the machine has detected an error. Open the web interface console to read the error message. Common causes are a disconnected encoder or motor cable, a belt that has gone slack, or an emergency stop triggered during a job. The spindle stops, and the state on the main screen shows **Alarm**. After fixing the underlying problem, click the red **Alarm** status button next to **Stop** to turn the LED off and re-enable motion. After an emergency stop during a job, press **Apply Tension** next, which checks the belts. After that, **Resume** continues the job from the line where it stopped.
 
-If **both** the Red and WiFi LEDs flash together in a rapid double-blink, the motion-control watchdog fired. Press **Clear** (or send `$X`) to clear it. If it keeps happening, power-cycle the machine and check for large uploads or heavy WiFi traffic while the machine is running.
+If **both** the Red and WiFi LEDs flash together in a rapid double-blink, the motion-control watchdog fired. Click the red **Alarm** status button to clear it. If it keeps happening, power-cycle the machine and check for large uploads or heavy WiFi traffic while the machine is running.
 
 ### Cannot Connect to WiFi
 
