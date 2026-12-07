@@ -1030,17 +1030,14 @@ function tabletShowMessage(msg, collecting) {
 
 function tabletShowResponse(response) { }
 
-const showAlarmRecoveryWarning = () => alertdlg(
-  "Alarm Reset",
-  "Maslow position may not be accurate. We suggest a Retract, Extend cycle after resetting the alarm.",
-  null,
-  translate_text_item("Continue")
-);
+// Clear Alarm, from the action button, the Alarm status or the GRBL panel's clear button. After
+// an emergency stop the firmware has already left Ready to Cut, so the action button then offers
+// Apply Tension, which checks the belts before the job can be resumed.
+const clearAlarmFrom = (button) => runButtonAction(button, "Clear Alarm", () => machine.clearAlarm());
 
 function clearAlarm() {
-  if (getText('systemStatus') === 'Alarm') {
-    id('systemStatus').classList.remove('system-status-alarm')
-    SendPrinterCommand('$X', true, showAlarmRecoveryWarning, null, 114, 1)
+  if (typeof machineAlarmed === 'function' && machineAlarmed()) {
+    clearAlarmFrom(id('systemStatus'))
   }
 }
 
@@ -1819,7 +1816,13 @@ const handleMaslowActionButtonClick = () => {
   if (typeof maslowStatus === 'undefined') {
     return;
   }
-  
+
+  // In Alarm the button reads Clear Alarm (updateMaslowActionButton)
+  if (typeof machineAlarmed === 'function' && machineAlarmed()) {
+    clearAlarmFrom(id("maslowActionButton"));
+    return;
+  }
+
   // Execute action based on Maslow state
   switch (maslowStatus.state) {
     case 0: // UNKNOWN - Apply Tension if some belt lengths are known, else Retract

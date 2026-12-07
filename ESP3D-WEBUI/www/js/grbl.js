@@ -517,8 +517,8 @@ const updateMaslowActionButton = () => {
   let displayText = "";
   let isActionable = false;
   let shouldShow = false;
-  const backgroundColor = "#4aa85c"; // green when shown
-  
+  let backgroundColor = "#4aa85c"; // green when shown
+
   // Only show button for states 0, 2, 4, 7 and 10
   switch (maslowStatus.state) {
     case 0: // UNKNOWN: Apply Tension if some belt lengths are known, else Retract
@@ -552,7 +552,15 @@ const updateMaslowActionButton = () => {
       shouldShow = false;
       break;
   }
-  
+
+  // In Alarm nothing else works, so clearing it is the next step, whatever the belts are doing
+  if (typeof machineAlarmed === 'function' && machineAlarmed()) {
+    displayText = "Clear Alarm";
+    isActionable = true;
+    shouldShow = true;
+    backgroundColor = "#d9534f"; // red
+  }
+
   // Update button text
   setHTML("maslowActionText", displayText);
   

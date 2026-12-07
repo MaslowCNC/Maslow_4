@@ -378,6 +378,67 @@ describe("stop, pause, resume", () => {
   });
 });
 
+describe("alarms", () => {
+  // After an emergency stop the firmware reports Alarm and has already left Ready to Cut
+  const alarm = "<Alarm|MPos:0,0,0|FS:0,0|MS:4>";
+  const idle = "<Idle|MPos:0,0,0|FS:0,0|MS:4>";
+
+  test("clear alarm sends $X and is done once a report after the ok has left Alarm", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    let done = false;
+    op.then(() => (done = true));
+    expect(lastSent()).toBe("$X\n");
+    reply("ok");
+    await op.accepted;
+    expect(lastSent()).toBe("?"); // asks for a fresh report
+    reply(alarm); // already on its way before the unlock
+    await tick();
+    expect(done).toBe(false);
+    reply("[MSG:Caution: Unlocked]", idle);
+    await op;
+    expect(g.machine.runningCount()).toBe(0);
+  });
+
+  test("clear alarm fails if the machine is still in Alarm two reports after the ok", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    reply("ok");
+    await op.accepted;
+    reply(alarm, alarm);
+    await expect(op).rejects.toMatchObject({
+      reason: "failed",
+      detail: "The machine is still in alarm. The message log says why",
+    });
+  });
+
+  test("a refused $X (a config alarm) rejects with its error code", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    reply("error:152");
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 152 });
+    await expect(op.accepted).rejects.toMatchObject({ reason: "rejected" });
+  });
+
+  test("a job can't start or resume in Alarm, nor before Apply Tension, and says what to do", async () => {
+    reply(alarm);
+    await expect(g.machine.runFile("/part.nc")).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't run /part.nc: the machine is in alarm. Clear the alarm first",
+    });
+    await expect(g.machine.resumeFile("/part.nc", 12)).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't resume /part.nc: the machine is in alarm. Clear the alarm first",
+    });
+    reply(idle);
+    await expect(g.machine.resumeFile("/part.nc", 12)).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't resume /part.nc: the belts need tension. Apply Tension first",
+    });
+    expect(g.ws_source.sent).toEqual([]);
+  });
+});
+
 describe("settings and failures", () => {
   test("getSetting returns the value from the reply", async () => {
     const op = g.machine.getSetting("kinematics/MaslowKinematics/fixedZ");

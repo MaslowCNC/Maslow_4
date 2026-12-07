@@ -322,7 +322,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
 | [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts. Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
-| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off; the machine ignores further commands until power-cycled | no |
+| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off, MS leaves READY_TO_CUT for EXTENDEDOUT; motion stays disabled until `$X` (the UI's Clear Alarm button), then Apply Tension | no |
 
 **State and diagnostics (read-only):**
 
@@ -390,6 +390,12 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 When a runtime alarm or Maslow emergency stop interrupts motion, the firmware saves the
 stopped machine Z position to non-volatile storage for the next power-up. Startup and
 unhomed locks and I/O expander reset alarms do not trigger a save.
+
+No alarm leaves the spindle running: Maslow switches it off on every way into `Alarm`, whatever
+the spindle's `off_on_alarm` says. A Maslow emergency stop (position error, `$ESTOP`) also
+moves `MS` from READY_TO_CUT (7) to EXTENDEDOUT (4) at once, and the state stays `Alarm` until
+`$X`. After that, Apply Tension (`$TKSLK`) checks the belts and brings the machine back to
+READY_TO_CUT, so a stopped job can be resumed.
 
 ### 5.1 Status report
 

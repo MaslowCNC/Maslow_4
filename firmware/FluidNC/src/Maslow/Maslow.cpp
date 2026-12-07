@@ -235,6 +235,16 @@ void Maslow_::update() {
     }
     esp_task_wdt_reset();
 
+    // No alarm leaves the spindle running.  eStop() and panic() switch it off themselves, and
+    // FluidNC's own alarms do when the spindle sets off_on_alarm, which an older maslow.yaml may
+    // not.  This catches every way into Alarm, including the watchdog and error-latch paths below.
+    if ((sys.state() == State::Alarm || sys.state() == State::Critical) && gc_state.modal.spindle != SpindleState::Disable) {
+        if (spindle && strcmp(spindle->name(), "NoSpindle") != 0) {
+            log_warn("Spindle stopped: the machine is in alarm");
+        }
+        stopSpindle();
+    }
+
     // Watchdog fired: rapid double-blink on both RED and WiFi LEDs (distinct from the slow
     // 300 ms error blink).  Triggered when update() is not called for > UPDATE_WATCHDOG_MS.
     // Pattern: 100 ms ON, 100 ms OFF, 100 ms ON, 800 ms pause (repeating).
@@ -269,7 +279,8 @@ void Maslow_::update() {
     // Triggered by eStop() (position error > 15 mm while running, $ESTOP command) or by
     // a hardware fault detected at startup (encoder or motor not found).
     // The machine ignores all movement commands while in this state.
-    // Recovery: fix the underlying cause (check console log for details), then $X (clearError).
+    // Recovery: fix the underlying cause (check console log for details), then $X (clearError),
+    // which the web UI sends from its Clear Alarm button.
     if (error) {
         static unsigned long timer = millis();
         static bool          st    = true;  //This is used to blink the LED
@@ -1417,23 +1428,29 @@ bool Maslow_::clearError() {
 
 String Maslow_::motionBlockedReason() const {
     if (watchdogFired) {
-        return "the update watchdog fired. Find what is blocking the processor, then send $X to re-enable motion";
+        return "the update watchdog fired. Find what is blocking the processor, then press Clear Alarm (or send $X) to "
+               "re-enable motion";
     }
     if (errorMessage != "") {
-        return errorMessage + ". Fix the cause, then send $X to re-enable motion";
+        return errorMessage + ". Fix the cause, then press Clear Alarm (or send $X) to re-enable motion";
     }
-    return "an error was latched. Fix the cause, then send $X to re-enable motion";
+    return "an error was latched. Fix the cause, then press Clear Alarm (or send $X) to re-enable motion";
 }
 
 //Emergency Stop
 void Maslow_::eStop(String message) {
     log_error("Emergency stop! Stopping all motors");
-    log_warn("Motion is disabled. Fix the cause, then clear the alarm ($X). Apply Tension is needed before cutting again");
+    log_warn("Motion is disabled. Fix the cause, then press Clear Alarm (or send $X). Apply Tension is needed before "
+             "cutting again");
     stop();
     stopSpindle();
     error              = true;
     errorMessage       = message;
     errorMessageLogged = false;
+    // The belts can have moved during the stop, so the machine is no longer Ready to Cut. Leave that
+    // state now, so the status report stops claiming it while the alarm is up, not only once it is
+    // cleared.
+    calibration.requireApplyTension();
     stopEverything();
 }
 
