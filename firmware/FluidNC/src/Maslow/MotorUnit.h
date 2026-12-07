@@ -62,6 +62,7 @@ public:
     bool     extend(double targetLength);
     bool     pull_tight(int currentThreshold);
     bool     motor_test();
+    void     benchRun(int pwm, int ms, bool scaled = false);  // $MBENCH: open-loop drive at a fixed PWM, log the current
     void     fullOut();
     void     fullIn();
     bool     test();
