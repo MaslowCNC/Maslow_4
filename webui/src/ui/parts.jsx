@@ -1,14 +1,34 @@
-import { useState, useRef, useLayoutEffect } from "preact/hooks";
+import { createContext } from "preact";
+import { useState, useRef, useLayoutEffect, useEffect, useContext } from "preact/hooks";
+import { fmt, fmtU, prose, parseLength, numMode, JOG_STEPS, JOG_DEFAULT, unitName } from "../units.js";
+import { jobPlacement, zJog } from "../flow/fit.js";
+import { zWarnings } from "../flow/asks.jsx";
 import { downloadLog } from "./logfile.js";
+import { adcToMilliamps } from "../device/jobrecord.js";
 import { STEPS, SCREENS, isSetup } from "../flow/screens.js";
+import { activity } from "../flow/activity.js";
 import { stepArt, visSvg, frameMap, toolpathSvg, toolpathView, workspaceCaption, currentColour, MAX_CURRENT_MA } from "../art.js";
 import { makeFrame, accuracyMap, safeRect, checkJob, startRing, TOLERANCE, SLED_MASS } from "../accuracy.js";
 import logo from "../assets/maslow-logo.webp";
+import { UpdateNotice } from "./device.jsx";
+import { QueueBox } from "./queue.jsx";
+
+// The units the page shows (Settings › Display): "mm" or "in". App provides it; values in state stay mm (units.js).
+export const UnitsCtx = createContext("mm");
+export const useUnits = () => useContext(UnitsCtx);
 
 // A top-bar button. b.temp marks one that exists only until the firmware rewrite is finished: it shows orange,
 // tagged "Temporary", and its tooltip says what it's waiting for. Every stopgap like this should use it.
 export const Btn = ({ b }) => <button class={`btn ${b.style}${b.temp ? " temp" : ""}`} type="button" onClick={b.onClick}
   disabled={b.disabled} title={b.temp ? `Temporary: ${b.temp}` : b.title}>{b.label}{b.temp && <span class="temptag">Temporary</span>}</button>;
+
+// The step's Back (a button with back: true from ask()), as a small arrow at the left of the bar
+export const BackArrow = ({ buttons }) => {
+  const b = buttons.find(x => x.back);
+  return b ? <button class="backarrow" type="button" aria-label={b.label} title={b.label} disabled={b.disabled} onClick={b.onClick}>
+    <svg viewBox="0 0 10 16" width="9" height="14" aria-hidden="true"><path d="M8 2L2 8l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button> : null;
+};
+export const mainButtons = (buttons) => buttons.filter(b => !b.back);
 
 export const Svg = ({ html, class: c }) => <span class={c} dangerouslySetInnerHTML={{ __html: html }} />;
 
@@ -31,7 +51,7 @@ export const Segs = ({ step, skipped }) =>
   <div class="segs">{STEPS.map((_, i) => <i class={skipped[i] ? "skip" : i < step ? "done" : i === step ? "now" : ""} />)}</div>;
 
 export const StepArt = ({ step, d, class: c = "art" }) =>
-  <div class={c}><Svg html={stepArt(step)} /></div>;
+  <div class={c}><Svg html={prose(stepArt(step), useUnits())} /></div>;
 
 // view: "frame" (the frame, the belts and the sled, with the file's toolpath on it) or "toolpath" (the chosen file
 // alone, fitted to the drawing, with the bit as a small circle).
@@ -42,13 +62,13 @@ export const StepArt = ({ step, d, class: c = "art" }) =>
 // chosen job fits it (the Workspace toggle), from the anchors. The outline is drawn on the frame view; the caption
 // shows on both.
 export const Frame = ({ k, d, view = "frame", showLengths = false, showCurrents = false, showWorkspace = false, tolerance = TOLERANCE, sledMass = SLED_MASS }) => {
-  const s = SCREENS[k];
+  const s = SCREENS[k], u = useUnits();
   const acc = accuracyFor(d, tolerance, sledMass);
-  const cap = showWorkspace ? workspaceCaption(acc.overlay) : null;
+  const cap = showWorkspace ? workspaceCaption(acc.overlay, u) : null;
   const caption = cap && <span class="wscap" style={{ color: cap.colour }}>{cap.text}</span>;
   if (view === "toolpath") {
     const st = d.gcode?.status;
-    const html = st === "ready" && d.gcode.extent ? toolpathViewFor(d, s.nopos ? null : workPos(d)) : null;
+    const html = st === "ready" && d.gcode.extent ? toolpathViewFor(d, s.nopos ? null : workPos(d), u) : null;
     return <>{html ? <Svg class="framesvg" html={html} />
       : <div class="visempty">{st === "reading" ? "Reading the file…" : st === "failed" ? `Couldn't read the file: ${d.gcode.detail || "unknown error"}`
         : st === "ready" ? "This file has no cutting moves to show" : "Choose a file to see its toolpath"}</div>}{caption}</>;
@@ -57,7 +77,7 @@ export const Frame = ({ k, d, view = "frame", showLengths = false, showCurrents 
   const mc = d.motorCurrent;
   const currents = showCurrents ? (mc ? [mc.tl, mc.tr, mc.bl, mc.br].map(adcToMilliamps) : [null, null, null, null]) : null;
   return <><Svg class="framesvg" html={visSvg(k, s, d.pos, d.wco, lengths, currents, showWorkspace ? acc.overlay : null, acc.size,
-    toolpathFor(d, acc.size))} />{caption}</>;
+    toolpathFor(d, acc.size), u)} />{caption}</>;
 };
 
 // Belt lengths and motor currents as text, under the Belts and Motors toggles, on the Toolpath tab. A length is unknown before the machine
@@ -80,14 +100,14 @@ export function VisReadouts({ d, belts, motors }) {
 // The Toolpath view, kept until the file, the bit's position (to a tenth of a mm) or the running line change; the
 // running line redraws at most once a second, as a big file's path is large.
 let viewCache = { g: null, key: null, done: null, at: 0, value: "" };
-function toolpathViewFor(d, work) {
+function toolpathViewFor(d, work, unit) {
   const g = d.gcode;
   const base = (f) => String(f || "").split("/").pop();
   const done = d.job && base(d.job.file) === base(g.file) ? d.job.line : null;
-  const key = JSON.stringify([work && work.x.toFixed(1), work && work.y.toFixed(1), done == null]);
+  const key = JSON.stringify([work && work.x.toFixed(1), work && work.y.toFixed(1), done == null, unit]);
   const now = Date.now();
   if (g !== viewCache.g || key !== viewCache.key || (done !== viewCache.done && now - viewCache.at >= 1000)) {
-    viewCache = { g, key, done, at: now, value: toolpathView(g, work, done) };
+    viewCache = { g, key, done, at: now, value: toolpathView(g, work, done, unit) };
   }
   return viewCache.value;
 }
@@ -104,7 +124,7 @@ function toolpathFor(d, size) {
   const now = Date.now();
   if (g !== pathCache.g || key !== pathCache.key || (done !== pathCache.done && now - pathCache.at >= 1000)) {
     const { mapX, mapY } = frameMap(size);
-    pathCache = { key, g, done, at: now, value: toolpathSvg(g.moves, d.wco, mapX, mapY, done) };
+    pathCache = { key, g, done, at: now, value: toolpathSvg(g.moves, d.wco, mapX, mapY, done, true) };
   }
   return pathCache.value;
 }
@@ -137,11 +157,10 @@ function accuracyFor(d, tol, mass) {
 
 // Work position (from the user's home) and machine position (from the anchors). WPos = MPos − WCO.
 export const workPos = (d) => ({ x: d.pos.x - d.wco.x, y: d.pos.y - d.wco.y, z: d.pos.z - d.wco.z });
-const f3 = (v) => (Math.abs(v) < 0.0005 ? 0 : v).toFixed(3);
 export function PosReadout({ d, nopos, stale }) {
-  const w = workPos(d), m = d.pos;
+  const w = workPos(d), m = d.pos, u = useUnits(), f3 = (v) => fmt(v, u, "position");
   const row = (label, p) => <div class="posrow"><span>{label}</span><b><i>X</i>{nopos ? "–" : f3(p.x)}</b><b><i>Y</i>{nopos ? "–" : f3(p.y)}</b><b><i>Z</i>{nopos ? "–" : f3(p.z)}</b></div>;
-  return <div class={`posgrid${stale ? " stale" : ""}`}>{row("Work", w)}{row("Machine", m)}</div>;
+  return <div class={`posgrid${stale ? " stale" : ""}`} title={`Positions in ${u === "in" ? "inches" : "mm"}`}>{row("Work", w)}{row("Machine", m)}</div>;
 }
 
 // The log, kept scrolled to the newest line unless the user has scrolled up to read
@@ -204,8 +223,8 @@ export function jogLock(k, d) {
 }
 
 // A button whose action the device may not support yet (d.notYet): then it's disabled and says why
-const NotYetBtn = ({ d, id, label, send }) => <button class="btn ghost" type="button" disabled={!!d.notYet?.[id]}
-  title={d.notYet?.[id]} onClick={() => send(id)}>{label}</button>;
+const NotYetBtn = ({ d, id, label, send, title }) => <button class="btn ghost" type="button" disabled={!!d.notYet?.[id]}
+  title={d.notYet?.[id] || title} onClick={() => send(id)}>{label}</button>;
 
 // Spindle on / off (Mini only). It follows the spindle speed the machine reports, so a job or Stop shows here too.
 // Turning it on needs the machine idle with no job; turning it off is refused only during a job (Stop ends the job
@@ -240,38 +259,61 @@ const JOG_DIRS = [[-1, 1, -45, ""], [0, 1, 0, "+Y"], [1, 1, 45, ""], [-1, 0, -90
 const DIR_NAMES = ["Up left", "Up", "Up right", "Left", "", "Right", "Down left", "Down", "Down right"];
 
 
+// A jog step box: [text, setText, the step in mm (0 when it isn't a positive length)]. Starts at the unit's default and
+// goes back to it when the units change, so a step typed in mm never jogs as inches.
+export function useJogStep(u, axis) {
+  const [text, setText] = useState(String(JOG_DEFAULT[u][axis]));
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } setText(String(JOG_DEFAULT[u][axis])); }, [u]);
+  const mm = parseLength(text, u);
+  return [text, setText, mm > 0 ? mm : 0];
+}
+// The step presets, offered as each step box's list
+export const JogSteps = ({ u }) => <datalist id="jogsteps">{JOG_STEPS[u].map(v => <option value={String(v)} />)}</datalist>;
+
 export function JogPad({ k, d, send }) {
-  // One XY step: the user's own value (10 mm to start). Z has its own step, typed between Z+ and Z−.
-  const [step, setStep] = useState("10");
-  const size = parseFloat(step) > 0 ? parseFloat(step) : 0;
-  const [zStep, setZStep] = useState("5");
-  const zMm = parseFloat(zStep) > 0 ? parseFloat(zStep) : 0;
+  // One XY step: the user's own value, typed in the page's units (10 mm or 0.5 in to start; presets in the box's list).
+  // Z has its own step, typed between Z+ and Z−. Both are sent as mm.
+  const u = useUnits();
+  const [step, setStep, size] = useJogStep(u, "xy");
+  const [zStep, setZStep, zMm] = useJogStep(u, "z");
   const lock = jogLock(k, d);
   const j = (dx, dy) => send("jog", { dx: dx * size, dy: dy * size, dz: 0 });
+  // Z on the Mini stops at the ends of travel: app.jsx cuts the step short and the top bar says why
   const jz = dir => send("jog", { dx: 0, dy: 0, dz: dir * zMm });
-  return <div class="jogwrap">
+  // At an end of travel the button that way is grayed out (Mini only), so it's clear Z can't go further. aria-disabled, not
+  // disabled: a disabled button gets no hover, so its tooltip (why it's gray) would never show. A press still goes to send,
+  // which sends nothing and shows the end-of-travel warning: every try to go past the end says why it didn't move
+  const mini = d.toolSteps !== false, atTop = mini && !zJog(1, d.pos.z).dz, atBottom = mini && !zJog(-1, d.pos.z).dz;
+  return <div class="jogwrap"><JogSteps u={u} />
     <div class="jogtop">
-      <label class="chipin on"><span>Step</span><input type="text" inputmode="decimal" value={step} aria-label="XY step size in mm"
-        onInput={e => setStep(e.currentTarget.value)} /><span>mm</span></label>
-      <NotYetBtn d={d} id="rehomeZ" label="Home Z" send={send} />
+      <label class="chipin on"><span>Step</span><input type="text" inputmode={numMode(u)} list="jogsteps" value={step} aria-label={`XY step size in ${unitName(u)}`}
+        onInput={e => setStep(e.currentTarget.value)} /><span>{u}</span></label>
+      <NotYetBtn d={d} id="rehomeZ" label="Reset Z" send={send}
+        title="Raises the spindle to the light beam and makes that machine Z 0. Set Z again afterwards." />
       <NotYetBtn d={d} id="park" label="Park" send={send} />
     </div>
     <div class="compass">
       <div class="xy">{JOG_DIRS.map((v, i) => v
-        ? <button type="button" aria-label={`${DIR_NAMES[i]} ${size} mm`} disabled={!size} onClick={() => j(v[0], v[1])}>
+        ? <button type="button" aria-label={`${DIR_NAMES[i]} ${step} ${u}`} disabled={!size} onClick={() => j(v[0], v[1])}>
             <Arrow deg={v[2]} />{v[3] && <span class="jlabel">{v[3]}</span>}</button>
         : <button type="button" class="home" aria-label="Go to your home (work 0, 0)" title="Go to your home (work 0, 0)"
             onClick={() => send("jog", { dx: d.wco.x - d.pos.x, dy: d.wco.y - d.pos.y })}><House /></button>)}
       </div>
       <div class="zcol">
-        <button type="button" class="z" aria-label={`Z up ${zMm} mm`} disabled={!zMm} onClick={() => jz(1)}><Arrow deg={0} /><span class="jlabel">+Z</span></button>
-        <label class="zstep"><input type="text" inputmode="decimal" value={zStep} aria-label="Z step size in mm"
-          onInput={e => setZStep(e.currentTarget.value)} /><span>mm</span></label>
-        <button type="button" class="z" aria-label={`Z down ${zMm} mm`} disabled={!zMm} onClick={() => jz(-1)}><Arrow deg={180} /><span class="jlabel">−Z</span></button>
+        <button type="button" class="z" aria-label={`Z up ${zStep} ${u}`} disabled={!zMm} aria-disabled={atTop}
+          title={atTop ? "Top of travel: Z is at the light beam. Higher would push the bit out" : undefined} onClick={() => jz(1)}><Arrow deg={0} /><span class="jlabel">+Z</span></button>
+        {/* Z's home: work Z 0, the Z that Set Z set (G0). Reset Z, above, is the spindle board's homing to the beam */}
+        <button type="button" class="z home" aria-label="Move Z to your home (work Z 0)" title="Move Z to your home (work Z 0)"
+          disabled={!!lock} onClick={() => send("zToWork")}><House /><span class="jlabel">Z 0</span></button>
+        <button type="button" class="z" aria-label={`Z down ${zStep} ${u}`} disabled={!zMm} aria-disabled={atBottom}
+          title={atBottom ? "Bottom of travel: Z can't go lower" : undefined} onClick={() => jz(-1)}><Arrow deg={180} /><span class="jlabel">−Z</span></button>
+        <label class="zstep"><input type="text" inputmode={numMode(u)} list="jogsteps" value={zStep} aria-label={`Z step size in ${unitName(u)}`}
+          onInput={e => setZStep(e.currentTarget.value)} /><span>{u}</span></label>
       </div>
     </div>
     <PosReadout d={d} nopos={!!lock && SCREENS[k].nopos} />
-    {/* Home Z finds the top of travel (the spindle's light beam); Set Z makes where the bit is now work Z 0 */}
+    {/* Reset Z finds the top of travel (the spindle's light beam); Set Z makes where the bit is now work Z 0 */}
     {/* One click: home is where the machine is now. Typing a home, and Reset home, are in Settings › Home */}
     <div class="row"><NotYetBtn d={d} id="setHomeXY" label="Set home XY" send={send} />
       <NotYetBtn d={d} id="setZ" label="Set Z" send={send} /></div>
@@ -282,14 +324,31 @@ export function JogPad({ k, d, send }) {
 const BELT_NAMES = ["TL", "TR", "BL", "BR"];
 // The app header, above the setup or mode bar on every screen: the Maslow logo, the machine this page is
 // connected to, the connection, and Settings. These live only here.
-export function AppHeader({ d, onSettings }) {
+// The activity indicator: what's running (flow/activity.js), with a bar when its length is known and a spinner when it
+// isn't. `same` hides the label when the mode bar beside it already says it (the phone).
+export function Activity({ k, d, same }) {
+  const a = activity(k, d);
+  if (!a) return null;
+  const pct = a.frac == null ? null : Math.round(100 * a.frac);
+  const text = [!(same && a.label === same) && a.label, a.detail, pct != null && `${pct} %`].filter(Boolean).join(" · ");
+  return <span class={`acttag${text ? "" : " bare"}`} role="status" aria-label={`${a.label}${a.detail ? `, ${a.detail}` : ""}${pct != null ? `, ${pct} %` : ", running"}`} title={a.label}>
+    {pct == null ? <i class="actspin" aria-hidden="true" /> : <i class="actbar" aria-hidden="true"><b style={`width:${pct}%`} /></i>}
+    {text && <span class="actlabel">{text}</span>}</span>;
+}
+
+export function AppHeader({ k, d, onSettings, openSettings, notice, setNotice, children }) {
   return <header class="apphead">
     <img class="logo" src={logo} alt="Maslow" />
     <MachineTag d={d} />
+    {k && <Activity k={k} d={d} />}
     {d.spindle === "on" && <span class="spintag" role="status"><i class="spindot" aria-hidden="true" />Spindle running</span>}
+    {notice && <span class={`noticetag${notice.bad ? " bad" : ""}`} role="status">{notice.text}
+      <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}>×</button></span>}
+    {openSettings && <UpdateNotice d={d} openSettings={openSettings} />}
     <span class="apphead-gap" />
     <Conn d={d} />
     <button class="gear" type="button" aria-label="Settings" onClick={onSettings}>⚙</button>
+    {children}
   </header>;
 }
 
@@ -298,6 +357,7 @@ export const MachineTag = ({ d }) => d.machine ? <span class="machinetag" title=
 
 // The File card: the running job's progress, or what the chosen file will cut
 function FileCard({ d, a }) {
+  const u = useUnits();
   if (d.job) {
     const pct = Number(d.job.total) > 0 ? Math.min(100, Math.round(100 * d.job.line / d.job.total)) : null;
     return <div class="mini"><span>File</span><b class="fname">{d.job.file}</b>
@@ -309,11 +369,14 @@ function FileCard({ d, a }) {
   const f = d.files.find(x => x.name === name) || {};
   const g = d.gcode?.file === name ? d.gcode : null;
   const e = g?.status === "ready" && g.extent;
-  const size = e ? `${(e.max.x - e.min.x).toFixed(0)} × ${(e.max.y - e.min.y).toFixed(0)} mm` : f.w ? `${f.w} × ${f.h} mm` : null;
-  const depth = e ? `${Math.max(0, -e.min.z).toFixed(1)} mm deep` : f.depth != null ? `${f.depth} mm deep` : null;
+  const size = e ? `${fmt(e.max.x - e.min.x, u, "size")} × ${fmtU(e.max.y - e.min.y, u, "size")} · ${jobPlacement(e, u)}`
+    : f.w ? `${fmt(f.w, u, "size")} × ${fmtU(f.h, u, "size")}` : null;
+  const depth = e ? `${fmtU(Math.max(0, -e.min.z), u, "fine")} deep` : f.depth != null ? `${fmtU(f.depth, u, "fine")} deep` : null;
   const extra = [size, depth, f.minutes ? `about ${f.minutes} min` : null, g?.lineCount ? `${g.lineCount.toLocaleString()} lines` : null].filter(Boolean);
+  const zWarn = !!zWarnings(d, a, u);
   return <div class="mini"><span>File</span><b class="fname">{name}</b>
-    <small>{g?.status === "reading" ? "reading the file…" : g?.status === "failed" ? `couldn't read it: ${g.detail || ""}` : extra.join(" · ") || f.size}</small></div>;
+    <small>{g?.status === "reading" ? "reading the file…" : g?.status === "failed" ? `couldn't read it: ${g.detail || ""}` : extra.join(" · ") || f.size}</small>
+    {zWarn && <p class="alert">Check Z: the file goes too deep or too high for this bit</p>}</div>;
 }
 
 // Belt lengths and motor currents, live from the status report. Desktop shows them as toggled overlays on the
@@ -332,15 +395,15 @@ export function MotorsView({ k, d }) {
   return <div class={`belts${s.stale ? " stale" : ""}`}>{[mc.tl, mc.tr, mc.bl, mc.br].map((v, i) => <><span>{BELT_NAMES[i]}</span><span class="bar"><i style={`width:${Math.min(100, mA(v) / 20)}%`}></i></span><span>{mA(v)} mA</span></>)}</div>;
 }
 
-// MC is raw ADC 0–4095; the current UI converts it to mA this way (docs/protocol.md)
-export const adcToMilliamps = (adc) => (adc == null ? null : 1000 * 3.3 * adc / 4095 / 1.5);
+// MC is raw ADC 0–4095, converted to mA as the current UI does (docs/protocol.md); the job recorder uses it too
+export { adcToMilliamps };
 
 // The Status, Position and File cards
 export function DetailCards({ k, d, a }) {
-  const s = SCREENS[k];
+  const s = SCREENS[k], u = useUnits();
   return <div class="minis">
-    <div class="mini"><span>Status</span><p class={s.alert ? "alert" : ""}>{s.msg}</p></div>
-    <div class="mini"><span>Position</span><PosReadout d={d} nopos={s.nopos} stale={s.stale} /></div>
+    <div class="mini"><span>Status</span><p class={s.alert ? "alert" : ""}>{prose(s.msg, u)}</p></div>
+    <div class="mini"><span>Position · {u}</span><PosReadout d={d} nopos={s.nopos} stale={s.stale} /></div>
     <FileCard d={d} a={a} />
   </div>;
 }
@@ -372,7 +435,7 @@ export function UploadBtn({ k, a, setA, send, mark }) {
     onClick={() => Promise.resolve(send("uploadFile")).then(f => { if (f && (a.file || isSetup(k))) { mark(7); setA({ file: f }); } })}><UploadIcon /></button>;
 }
 
-export function FilesBody({ k, d, a, setA, send, mark, upload = false }) {
+export function FilesBody({ k, d, a, setA, send, mark, queue, setQueue, upload = false }) {
   const locked = SCREENS[k].mode === "Job";
   // Deleting can't be undone, so the trash asks once: the first press arms it ("Delete"), the second deletes
   const [armed, setArmed] = useState(null);
@@ -385,6 +448,7 @@ export function FilesBody({ k, d, a, setA, send, mark, upload = false }) {
   return <>
     {upload && <div class="fhead"><span>{d.files.length} file{d.files.length === 1 ? "" : "s"} on the SD card</span>
       <UploadBtn k={k} a={a} setA={setA} send={send} mark={mark} /></div>}
+    <QueueBox ctx={{ queue, setQueue, a, setA, mark }} locked={locked} />
     {!d.files.length && <p class="note">No files yet. Upload one with the upload icon.</p>}
     <ul class="files">{d.files.map(f => {
       const running = d.job?.file === f.name;
@@ -397,5 +461,6 @@ export function FilesBody({ k, d, a, setA, send, mark, upload = false }) {
       </li>;
     })}</ul>
     {locked && <p class="note">You can't change or delete files during a job.</p>}
+    {d.sd && <p class="note sdspace" title="From the SD card's file list">SD card: {d.sd.used} used of {d.sd.total}{d.sd.percent != null && ` (${d.sd.percent} %)`}</p>}
   </>;
 }

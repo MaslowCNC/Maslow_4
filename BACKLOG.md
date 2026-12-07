@@ -29,6 +29,7 @@ Format: **title** — what goes wrong, where, and how we found it.
 
 ## Medium: stopping
 
+
 - [ ] **0x18 during a Maslow belt operation alarms.** Retract, extend, take slack and
   calibrate run in Home state, where a reset goes through `Homing::fail` (ALARM "Homing fail
   reset"). The motors stop at once, and the `$STOP` that follows clears the alarm, but the
@@ -72,7 +73,19 @@ Format: **title** — what goes wrong, where, and how we found it.
   Find Anchors and Release Tension are each refused from their own state, so only a retract
   gets out of it. Apply Tension (5) is handled (`Calibration::stopTakingSlack`). Seen by reading
   the code (2026-11-04), not tested.
-- [ ] **CALIBRATION_COMPUTING (9) is unreachable.** Nothing requests it.
+- [x] **STOP during Retract leaves state 1 (Retracting) for good.** On the Mini (2026-12-02): Retract
+  pressed by mistake with the belts on their anchors; the first STOP gave `ALARM: Homing Fail Reset`
+  and the motors stopped (MC 0), but every later STOP only reset Grbl and the report stayed `MS:1`
+  with Grbl Idle and the fan on, until a power cycle. STOP during Apply Tension went back to Unknown
+  as it should. Retract should end in Unknown too, like `stopTakingSlack`. **Fixed in code
+  (2026-12-02, `Calibration::stopRetracting`, called by `$STOP`, `2f6520690`); tried on the Mini the same day:
+  Stop partway through a retract went to Unknown in about half a second, and the next Retract finished.**
+- [ ] **After a stop partway through a job, Apply Tension can't recover the belts.** Belt positions
+  are saved only when the machine is idle (not during a job, where a flash write would stall it), so
+  after a reset or power loss mid-job the encoders are far from the saved angles (BL 1,410 counts,
+  about 24 mm, on the Mini 2026-12-02) and recovery asks for a full retract. Expected with the current
+  design; the UI now says so and offers Retract. Saving at a job's pauses, or a wider recovery window
+  using the kinematics, would be the fix to consider.
 - [ ] **`$CALRESET` from READY_TO_CUT is silently rejected.**
 - [ ] **NVS state isn't tied to the config file.** Belt positions, Z and G54 are shared
   across `.yaml` setups, so switching setups keeps the old belts/Z.

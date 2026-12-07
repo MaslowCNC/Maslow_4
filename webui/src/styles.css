@@ -210,6 +210,7 @@
   .flash { animation: flash .6s ease 2; }
   @keyframes flash { 50% { box-shadow: 0 0 0 3px var(--warn); } }
   .binput { display: flex; align-items: center; gap: 8px; flex: none; }
+  .binputs { flex-wrap: wrap; flex: 0 1 auto; }
   .actgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
   .actpair { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .actpair .btn { flex: 1; min-height: 40px; }
@@ -233,6 +234,11 @@
   .gthumb svg { width: 100%; height: auto; display: block; }
   .gmeta { display: grid; gap: 4px; flex: none; min-width: 150px; }
   .gmeta .segs { width: 150px; }
+  /* Back to the previous step: a quiet arrow at the left of the bar */
+  .backarrow { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: -4px; padding: 0; border: 0; border-radius: 6px;
+    background: none; color: var(--muted); cursor: pointer; flex: none; }
+  .backarrow:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+  .backarrow:disabled { opacity: .4; cursor: default; }
   .gmeta span { font: 600 12px var(--font-mono); color: var(--muted); }
   .gmeta b { font: 700 15px var(--font-display); }
   .gtext { flex: 1 1 220px; min-width: 0; font-size: 13px; color: var(--muted); }
@@ -243,11 +249,29 @@
   /* Spindle running: a red pulsing dot on the jog pad's toggle and in the app header */
   .spintag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border: 1px solid var(--danger); border-radius: 999px;
     color: var(--danger); font: 600 11px var(--font-mono); white-space: nowrap; }
+  /* A file received from Abundance (or why it wasn't), in the app header until dismissed */
+  .noticetag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 4px 1px 8px; border: 1px solid var(--lilac); border-radius: 999px;
+    color: var(--text); font: 600 11px var(--font-mono); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .noticetag.bad { border-color: var(--danger); color: var(--danger); }
+  .noticetag button { background: none; border: 0; color: inherit; font: inherit; font-size: 14px; cursor: pointer; padding: 0 4px; min-height: 24px; }
   .spindot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; animation: spinpulse 1.2s ease-in-out infinite; }
   .spinbtn { gap: 6px; }
   .spinbtn.on { background: var(--danger); border-color: var(--danger); color: #fff; }
   @keyframes spinpulse { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .spindot { animation: none; } }
+  /* Something is running (flow/activity.js): a spinner, or a bar when its length is known. CSS only. */
+  .acttag { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border: 1px solid var(--setup); border-radius: 999px;
+    color: var(--text); font: 600 11px var(--font-mono); white-space: nowrap; min-width: 0; max-width: 100%; flex: none; }
+  .acttag.bare { border-color: transparent; padding: 0 4px; }
+  .actlabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .actspin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--setup) 30%, transparent);
+    border-top-color: var(--setup); animation: actspin .9s linear infinite; }
+  .actbar { position: relative; width: 48px; height: 6px; flex: none; border-radius: 3px; overflow: hidden;
+    background: color-mix(in srgb, var(--setup) 25%, transparent); }
+  .actbar b { position: absolute; inset: 0 auto 0 0; background: var(--setup); transition: width .2s linear; }
+  @keyframes actspin { to { transform: rotate(360deg); } }
+  /* Without motion the spinner stands still as a ring with a gap; the label still says it's running */
+  @media (prefers-reduced-motion: reduce) { .actspin { animation: none; } }
   .mtest { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 12px var(--font-mono); }
   .mtest .ok { color: var(--ready); } .mtest .bad { color: var(--danger); }
   .mini .fname { font: 600 13px var(--font-mono); overflow-wrap: anywhere; }
@@ -265,9 +289,9 @@
   .compass .home { color: var(--lilac); font-size: 12px; }
   .compass { grid-template-columns: 3fr 1fr; gap: 14px; }
   .compass .xy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .compass .zcol { display: grid; grid-template-rows: repeat(3, 1fr); gap: 6px; }
-  .compass .z:disabled { opacity: .4; cursor: not-allowed; }
-  /* The Z step: its own value, between Z+ and Z− */
+  .compass .zcol { display: grid; grid-template-rows: repeat(3, 1fr) auto; gap: 6px; }
+  .compass .z:disabled, .compass .z[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
+  /* The Z step: its own value, under Z+, Z 0 and Z− */
   .zstep { display: flex; align-items: center; gap: 2px; padding: 0 6px; min-height: 44px; border-radius: 6px; background: var(--input);
     border: 1.5px solid var(--lilac); cursor: text; }
   .zstep input { width: 100%; min-width: 0; background: none; border: 0; color: var(--text); font: 700 15px var(--font-mono); text-align: right; padding: 0; }
@@ -352,6 +376,22 @@
   .srow .btn { min-height: 38px; }
   .srow .setfield { display: inline-flex; align-items: center; gap: 4px; }
   .srow .setfield span { color: var(--muted); font: 12px var(--font-mono); }
+  .secretbox { position: relative; display: inline-flex; width: 220px; max-width: 100%; }
+  .secretbox input { width: 100%; padding-right: 40px !important; }
+  .secretbox .iconbtn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+  .srow input.secret { -webkit-text-security: disc; letter-spacing: 1px; }
+  .netmsg { flex-basis: 100%; }
+  .netwarn { flex-basis: 100%; margin: 0; padding: 10px 12px 10px 28px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); font-size: 13px; line-height: 1.45; display: grid; gap: 4px; }
+  .aplist { list-style: none; margin: 0; padding: 0; flex-basis: 100%; display: grid; gap: 4px; max-height: 190px; overflow: auto; }
+  .aplist button { width: 100%; min-height: 40px; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left;
+    background: var(--input); border: 1px solid var(--sep); color: var(--text); border-radius: 8px; padding: 6px 10px; font: 14px var(--font-sans); cursor: pointer; }
+  .aplist button[aria-pressed="true"] { border-color: var(--lilac); color: var(--lilac); }
+  .aplist .apname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .netnote { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  /* A save that needs a restart: pinned to the bottom of the settings pane, highlighted, until the board restarts */
+  .restartbar { position: sticky; bottom: 0; z-index: 2; justify-content: space-between; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); box-shadow: var(--shadow); }
   .modal.single { width: min(520px, 100%); height: auto; max-height: 100%; grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
   .modal.single .mhead { grid-column: 1; }
   .modal .art { max-width: 260px; }
@@ -387,11 +427,49 @@ html, body { margin: 0; }
 /* On a phone the header has no room for the spindle tag beside the machine and connection: it wraps to its own line */
 .phoneapp .apphead { flex-wrap: wrap; row-gap: 6px; }
 .phoneapp .apphead .spintag { order: 9; }
-.board.layout6 { grid-template-columns: 2.2fr 1fr; grid-template-rows: .7fr .7fr .8fr 1fr;
-  grid-template-areas: "vis comp" "vis comp" "vis comp" "vis files"; }
+/* The desktop's panels, arranged by the user (ui/layout.js): nested grids of panels with a resize edge in each gap.
+   The board scrolls when the window is smaller than the panels' minimum sizes; the top card above it never moves. */
+.board.dock { display: block; position: relative; overflow: auto; }
+.dockroot { height: 100%; display: grid; }
+.split { display: grid; min-width: 0; min-height: 0; }
+.split > * { min-width: 0; min-height: 0; }
+/* Arranging (the ⋮ menu beside Settings): each panel gets a cover to drag it by, and the gaps become resize edges */
+.edge.on { position: relative; touch-action: none; border-radius: 4px; }
+.edge.v { cursor: col-resize; } .edge.h { cursor: row-resize; }
+.edge.on::after { content: ""; position: absolute; border-radius: 2px; background: var(--lilac); opacity: .45; transition: opacity .15s; }
+.edge.v::after { left: 3px; width: 4px; top: 30%; bottom: 30%; } .edge.h::after { top: 3px; height: 4px; left: 30%; right: 30%; }
+.edge.on:hover::after, .edge.on:focus-visible::after, .edge.on:active::after { opacity: 1; }
+.edge.on:focus-visible { outline: 2px solid var(--lilac); outline-offset: -1px; }
+.arrange { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 0; margin: 0; cursor: grab; touch-action: none;
+  border: 2px dashed var(--lilac); border-radius: var(--r); color: var(--lilac); background: color-mix(in srgb, var(--panel) 55%, transparent); }
+.arrange svg { width: 28px; height: 28px; flex: none; }
+.vis .arrange svg { width: 28px; height: 28px; }
+.arrange:hover { background: color-mix(in srgb, var(--lilac) 12%, var(--panel) 55%); }
+.arrange:focus-visible { outline: 3px solid var(--lilac); outline-offset: -3px; border-style: solid; }
+.board.arranging, .board.arranging * { user-select: none; -webkit-user-select: none; }
+.board.dragging, .board.dragging * { cursor: grabbing !important; }
+.panel.moving { opacity: .45; }
+.dropzone { position: absolute; z-index: 3; pointer-events: none; border: 2px dashed var(--lilac); border-radius: var(--r);
+  background: color-mix(in srgb, var(--lilac) 18%, transparent); box-sizing: border-box; }
+.dropzone.center { border-style: solid; }
+.cardpanel { grid-template-rows: minmax(0, 1fr); }
+.cardpanel .viscards { overflow: auto; }
+/* The ⋮ layout menu, right of Settings */
+.lmenu { position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.gear.lit { color: var(--lilac); border-color: var(--lilac); }
+.lmenu .btn.sm { min-height: 32px; padding: 0 12px; font-size: 13px; }
+.lpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 200px; display: grid; padding: 4px;
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: var(--r); box-shadow: var(--shadow); }
+.lpop button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 6px;
+  font: 500 14px var(--font-sans); color: var(--text); cursor: pointer; }
+.lpop button:hover:not(:disabled), .lpop button:focus-visible { background: var(--input); }
+.lpop button:focus-visible { outline: 2px solid var(--lilac); }
+.lpop button:disabled { opacity: .45; cursor: not-allowed; }
+.lcheck { width: 14px; color: var(--lilac); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .edge.on::after { transition: none; } }
 /* The merged visuals + device state panel: tabs and toggles, the drawing with its overlays, the cards below */
-.vis.merged { grid-template-rows: auto minmax(0, 1fr) auto; }
-.vis.merged .tabs { align-items: center; padding-right: 8px; }
+.vis.merged { grid-template-rows: auto minmax(0, 1fr); }
+.vis.merged .tabs { align-items: center; padding-right: 8px; flex-wrap: wrap; row-gap: 4px; }
 .tabs-gap { flex: 1; }
 .tgl { font: 600 12px var(--font-mono); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--sep); background: none;
   color: var(--muted); cursor: pointer; min-height: 28px; }
@@ -401,8 +479,10 @@ html, body { margin: 0; }
 .vovl { position: absolute; right: 10px; top: 10px; width: min(34%, 280px); display: grid; gap: 8px; align-content: start; max-height: calc(100% - 20px); overflow: auto; }
 .ovcard { background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--sep); border-radius: 6px; overflow: hidden; }
 .ovcard .pb { padding: 8px 10px; }
-.viscards { border-top: 1px solid var(--sep); padding: 8px 10px 10px; }
-.viscards .minis { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
+/* The cards side by side when their panel is wide enough (Position wider, for its numbers), else they wrap */
+.viscards { padding: 8px 10px 10px; container-type: inline-size; }
+.viscards .minis { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+@container (min-width: 640px) { .viscards .minis { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); } }
 .framesvg { display: block; min-height: 0; height: 100%; }
 .framesvg svg { width: 100%; height: 100%; display: block; }
 .linkbtn { background: none; border: 0; color: var(--muted); font: 500 11px var(--font-mono); cursor: pointer; padding: 0; }
@@ -443,7 +523,7 @@ html, body { margin: 0; }
 .simevents summary { cursor: pointer; font: 600 12px var(--font-sans); color: #7c4a00; margin: 4px 0; }
 .simpanel .note { color: #5b4a1f; }
 
-/* ---------- Phone layout B ---------- */
+/* ---------- Phone layout (the tabs and panels are in ui/phone.css) ---------- */
 .phoneapp { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; background: var(--canvas); position: relative; }
 .phoneapp .p-head { background: var(--panel); padding: 10px 14px 8px; display: grid; gap: 6px; border-bottom: 1px solid var(--sep); }
 .phoneapp .p-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -454,18 +534,6 @@ html, body { margin: 0; }
 .phoneapp .p-msg.alert { color: var(--danger); }
 .phoneapp .p-prog { display: flex; align-items: center; gap: 8px; font: 600 11px var(--font-mono); color: var(--muted); }
 .phoneapp .p-prog .segs { flex: 1; }
-.phoneapp .p-body { min-height: 0; overflow: auto; }
-.phoneapp .accvis { height: 210px; margin: 8px 8px 0; border-radius: 12px; overflow: hidden; background: var(--panel); }
-.acc { display: grid; gap: 6px; padding: 8px; }
-.acc details { background: var(--panel); border: 1px solid var(--sep); border-radius: 12px; overflow: hidden; }
-.acc summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 50px; cursor: pointer; }
-.acc summary::-webkit-details-marker { display: none; }
-.acc summary b { font: 700 13px var(--font-mono); color: var(--lilac); flex: none; }
-.acc summary span { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.acc summary::after { content: "▸"; color: var(--muted); }
-.acc details[open] summary::after { content: "▾"; }
-.acc .accbody { padding: 0 12px 12px; display: grid; gap: 10px; }
-.acc .binput { flex-wrap: wrap; }
 .jogbox { position: relative; }
 .jogbox .compass button { min-height: 48px; }
 .phoneapp .p-act { background: var(--panel); padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--sep); }
@@ -562,8 +630,23 @@ html, body { margin: 0; }
 /* The log with its command box: the log scrolls, the box stays under it */
 .logbody { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .logbody .log { flex: 1 1 auto; }
-.acc .logbody .log { max-height: 40vh; }
 .logtitle { display: flex; align-items: center; gap: 8px; }
+/* Log or G-code (ui/gcodeview.jsx): only the lines in view are drawn, each --lh high, inside a box as tall as the file */
+.logswitch { display: inline-flex; gap: 2px; }
+.logswitch button { font: 600 12px var(--font-mono); padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.logswitch button.on { color: var(--lilac); background: var(--input); }
+.logswitch button:focus-visible { outline: 2px solid var(--lilac); }
+.gcode { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+.gc-scroll { flex: 1 1 auto; overflow: auto; min-height: 0; font: 12px var(--font-mono); color: var(--muted); background: var(--panel); border-radius: 6px; }
+.gc-scroll:focus-visible { outline: 2px solid var(--lilac); outline-offset: -2px; }
+.gc-all { position: relative; min-width: max-content; }
+.gc-rows > div { height: var(--lh); line-height: var(--lh); white-space: pre; padding-right: 8px; }
+.gc-rows i { position: sticky; left: 0; display: inline-block; width: var(--ln); padding-right: 1ch; margin-right: 1ch; text-align: right;
+  font-style: normal; color: var(--muted); opacity: .7; background: var(--panel); }
+.gc-rows .on { background: color-mix(in srgb, var(--lilac) 22%, transparent); color: var(--text); }
+.gc-rows .on i { opacity: 1; color: var(--lilac); background: color-mix(in srgb, var(--lilac) 22%, var(--panel)); }
+.btn.gc-follow { position: absolute; right: 8px; bottom: 8px; min-height: 32px; font-size: 12px; background: var(--panel); border: 1px solid var(--lilac); }
+.gc-note { margin: 0; font-size: 12px; color: var(--muted); }
 .iconbtn.sm { width: 26px; height: 26px; border-radius: 6px; }
 .ph .iconbtn.sm { margin: -3px 0; }
 .linkbtn:disabled { opacity: .4; cursor: not-allowed; }
@@ -574,3 +657,27 @@ html, body { margin: 0; }
 .cmdbox .btn { min-height: 36px; padding: 0 10px; font-size: 13px; }
 .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 14px; }
 .check input { width: 18px; height: 18px; accent-color: var(--lilac); margin: 0; }
+
+/* The job queue (ui/queue.jsx): above the file list, and a line in the Ready to cut bar */
+.queue { margin-bottom: 10px; padding: 8px; border: 1px solid var(--lilac); border-radius: 8px; display: grid; gap: 6px; }
+.queue ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.queue li { display: flex; align-items: center; border-radius: 6px; font-size: 13px; }
+.queue li.sel { background: color-mix(in srgb, var(--lilac) 18%, transparent); }
+.queue li.done .qpick span { color: var(--muted); text-decoration: line-through; }
+.qpick { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 40px; padding: 0 8px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.qpick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qpick em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--lilac); }
+.qpick:disabled { cursor: not-allowed; opacity: .6; }
+.qpick:focus-visible, .qdrop:focus-visible { outline: 2px solid var(--lilac); }
+.qdrop { flex: none; width: 40px; min-height: 40px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; border-radius: 6px; }
+.qdrop:hover { color: var(--danger); background: var(--hover); }
+.qline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
+.queue .btn, .qline .btn { min-height: 32px; padding: 0 10px; font-size: 13px; }
+
+/* Pressed feedback on every button (2026-12-04): a slight shrink and a darker inset while it's held, so a tap visibly
+   lands. `scale` (not transform) so buttons that already use transform keep it; :where() so buttons with their own
+   transition keep theirs. The jog pad also tints with the accent, since its presses are quick and repeated. */
+:where(button) { transition: scale .08s ease, box-shadow .08s ease, filter .08s ease; }
+button:not(:disabled):active { scale: .96; box-shadow: inset 0 2px 6px rgb(0 0 0 / .35); filter: brightness(.88); }
+.compass button:not(:disabled):hover { border-color: var(--lilac); }
+.compass button:not(:disabled):active { background: color-mix(in srgb, var(--lilac) 22%, var(--input)); border-color: var(--lilac); }

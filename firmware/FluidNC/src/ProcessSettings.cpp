@@ -1260,6 +1260,7 @@ static Error maslow_stop(const char* value, AuthenticationLevel auth_level, Chan
     Maslow.saveZPos();
     Maslow.saveBeltPositions();
     Maslow.calibration.stopTakingSlack();  // leave TAKING_SLACK (EXTENDEDOUT saves the belts itself)
+    Maslow.calibration.stopRetracting();   // leave RETRACTING (the belt lengths are unknown)
     Maslow.stop();  // Complete cleanup (calibration state, arm reset, etc.)
     return Error::Ok;
 }

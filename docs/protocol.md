@@ -321,7 +321,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
-| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts. Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
+| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts; during Retract, in UNKNOWN (0), the belt lengths unknown. Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
 | [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off; the machine ignores further commands until power-cycled | no |
 
 **State and diagnostics (read-only):**
@@ -388,7 +388,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 ### 5.1 Status report
 
 ```
-<State[|N:seq]|MPos:x,y,z[|Bf:blocks,bytes][|Ln:n]|FS:feed,spindle|MS:n[|Pn:pins][|WCO:x,y,z][|Ov:f,r,s[|A:SCFM]]|BL:tl,tr,bl,br|BE:tl,tr,bl,br|MC:tl,tr,bl,br[|SD:pct,file[,line]][|STOPPED:line,file]>
+<State[|N:seq]|MPos:x,y,z[|Bf:blocks,bytes][|Ln:n]|FS:feed,spindle|MS:n[|TS:n][|Pn:pins][|WCO:x,y,z][|Ov:f,r,s[|A:SCFM]]|BL:tl,tr,bl,br|BE:tl,tr,bl,br|MC:tl,tr,bl,br[|SD:pct,file[,line]][|STOPPED:line,file]>
 ```
 
 Example while jogging, a report that carries the belts:
@@ -410,6 +410,7 @@ Example while jogging, a report that carries the belts:
 | `Ov:feed,rapid,spindle` | every 10th / 20th report | overrides in % |
 | `A:SCFM` | with Ov, when on | S/C spindle CW/CCW, F flood, M mist |
 | `MS:n` | yes (Maslow) | Maslow calibration state, 0–10 (section 5.3) |
+| `TS:n` | on a machine with a spindle board (Maslow Mini) | the tool and Z state: 0 unknown (no word from the spindle board, or its firmware is older), 1 needs homing (an over-current lost the Z zero; Z moves are refused until Home Z), 2 homing Z, 3 a tool is loaded, 4 no tool, 5 loading a tool (one broke the beam; pulling it in), 6 removing the tool, 7 recovering from a spindle fault (stopping the job, then re-homing Z) |
 | `N:seq` | only on a WebSocket opened with `?report_seq` (Maslow) | this channel's report sequence number, +1 per report; a jump means reports were dropped. For measuring delivery (`scripts/report_monitor.mjs`); the UI doesn't ask for it |
 | `BL:tl,tr,bl,br` | yes (Maslow) | belt lengths, mm, 2 decimals; `?` for a belt whose length is unknown (not restored at boot and not retracted since) |
 | `BE:tl,tr,bl,br` | yes (Maslow) | each belt's position error (encoder position minus target), mm, 3 decimals |
@@ -471,8 +472,9 @@ The calibration state machine (`MaslowEnums.h`):
 | 1 | RETRACTING | 6 | CALIBRATION_IN_PROGRESS |
 | 2 | RETRACTED | 7 | READY_TO_CUT |
 | 3 | EXTENDING | 8 | RELEASE_TENSION |
-| 4 | EXTENDEDOUT | 9 | CALIBRATION_COMPUTING (never reached) |
-| | | 10 | TENSIONED |
+| 4 | EXTENDEDOUT | 10 | TENSIONED |
+
+9 was `CALIBRATION_COMPUTING` (the hand-off to the browser-side anchor solve). It was removed and the number is not reused.
 
 `TENSIONED` (Maslow): Apply Tension pulled the belts tight and measured them, but the lengths
 don't fit the saved anchors (they can't be solved, or the center deviates more than 25 mm). The
@@ -525,3 +527,60 @@ state from `MS` only. Older firmware (before `MS`) has only this line.
   `ok`" helper with a timeout. Until then they run outside the channel's ordering (section 2).
 - **A reply can follow a reset** (section 3, soft reset). A client that sends a new line right
   after 0x18 could match that stray reply to it. Waiting for the start message avoids it.
+
+## 7. Receiving a file from another web page
+
+[Abundance](https://abundance.maslowcnc.com) is served over https, and a browser won't let an
+https page make requests to the machine, which is plain http (mixed content). An https page may
+open an http page in a new tab, though, and the two can talk with `window.postMessage`. So
+Abundance opens our UI and hands it the G-code, and our UI uploads the file to its own machine
+with `/upload`, as the Upload button does. This needs nothing from the firmware. The code is in
+`ESP3D-WEBUI/www/js/jobreceiver.js`.
+
+The sender (Abundance):
+
+1. Opens the machine's UI and keeps the window: `const w = window.open("http://maslow.local/", "maslow")`.
+   Don't pass `noopener`, which would cut the link between the two tabs.
+2. Posts `{type: "maslow:hello"}` to `w` every 500 ms until `maslow:ready` comes back. The UI
+   doesn't answer until it has connected to the machine, and a message posted while the tab is
+   still loading is lost, so the sender has to repeat it. Give up after about 30 s.
+3. Posts the file and waits for `maslow:result` with the same `id`.
+
+Use the machine's origin (`new URL(address).origin`) as the `targetOrigin` of every `postMessage`,
+and check that replies have that `event.origin` and come from `w` (`event.source === w`).
+
+| Message | Direction | Fields |
+|---|---|---|
+| `maslow:hello` | to the UI | none |
+| `maslow:ready` | from the UI | `version` (1) |
+| `maslow:gcode` | to the UI | `id` (any value, echoed in the result), `name` (file name), `gcode` (a string or a Blob) |
+| `maslow:result` | from the UI | `version`, `id`, `ok`. When `ok`: `name` and `path` of the file on the SD card. When not: `reason` and `detail` (a sentence for the user) |
+
+`reason` is one of:
+
+| `reason` | Meaning |
+|---|---|
+| `invalid` | `gcode` was empty or not a string or Blob |
+| `not-ready` | the UI has not finished connecting to the machine |
+| `busy` | the machine is running a job or moving, or another upload is in progress |
+| `rejected`, `bad-reply`, `failed` | the upload itself failed (`machine.files.upload`) |
+
+What the UI does with a file:
+
+- It uploads it into the folder the file list is showing (the SD card root unless the user has
+  opened another one) and loads it for preview, exactly like a file chosen with the Upload button.
+  A file of the same name is replaced.
+- **It never starts a job.** The user presses Play.
+- The name is reduced to a plain file name: no path, characters outside `A-Z a-z 0-9 . _ - space`
+  become `_`, `.nc` is added unless it already ends in a G-code extension, and it is cut to 60
+  characters. The result carries the name actually used.
+- **Several files from one project** (the sheets of a Cut Layout) are sent one message each, in
+  order, each after the previous one's `ok` result. Their ids tie them together: the first file's
+  `id` is the batch id `X`, the following ones `X-1`, `X-2`, … (the file's 0-based place in the
+  batch). The new UI (`webui/src/flow/jobqueue.js`) treats a file whose id is the current batch id
+  plus `-n` as the next in a job queue: the batch's first file stays chosen, and after a job from
+  the queue finishes the next file is chosen (never run). Any other id starts over. The messages
+  and replies are the same as for a single file; nothing new is sent.
+- Messages are accepted only from `https://abundance.maslowcnc.com`, and from `http://localhost`
+  or `http://127.0.0.1` on any port for people developing Abundance. Anything else is ignored
+  without a reply. Replies go only to the origin that asked.

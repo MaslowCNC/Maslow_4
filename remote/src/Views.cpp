@@ -799,7 +799,6 @@ namespace {
         { "Belt retract limit", "Maslow_Apply_Tension_Belt_Retraction_Limit", false },
         { "Extend distance", "Maslow_Extend_Dist", false },
         { "Retraction force", "Maslow_Retract_Current_Threshold", false },
-        { "Calib. threshold", "Maslow_Acceptable_Calibration_Threshold", false },
         { "Allow tension limit", "Maslow_Apply_Tension_Allow_Limiting", true },
         { "WiFi SSID", "Sta/SSID", true },
         { "WiFi password", "Sta/Password", true },
