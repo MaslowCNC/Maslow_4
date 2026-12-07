@@ -246,6 +246,17 @@ public:
     // while the spindle is on.  Streamed live to the spindle board, so changes apply at once.
     int32_t dustFanSpeed = 100;
 
+    // Belt position control (MotorUnit::Control), from the config items Maslow_Belt_PID (a preset)
+    // and Maslow_Belt_PID_P/I/V: applied at start-up and as soon as one of them is set.  $BPID changes
+    // the running gains until then.
+    enum BeltPidPreset : uint32_t { BeltPidLegacy = 0, BeltPidM4Recommended = 1, BeltPidCustom = 2, BeltPidUnset = 255 };
+    uint32_t beltPidPreset = BeltPidUnset;  // unset: a config file from before the preset, see applyBeltPid()
+    float    beltPidP      = 300;
+    float    beltPidI      = 0;
+    float    beltPidV      = 0;
+    void     applyBeltPid();
+    void     beltPidChanged(uint32_t oldPreset, float oldP, float oldI, float oldV);
+
     bool test         = false;
     bool debugEnabled = false;
 

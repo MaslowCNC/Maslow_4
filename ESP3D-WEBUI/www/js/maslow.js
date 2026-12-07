@@ -923,14 +923,15 @@ const saveConfigValues = () => {
 	};
 
 	// Save the individual values
+	const failures = [];
+	const sent = [];
 	for (const key of allConfigKeys()) {
 		const cfgVal = cfgDef[key];
 		const value = typeof cfgVal.val === "undefined"
 			? cfgVal.loadedVal
 			: ("fnVal" in cfgVal && typeof cfgVal.fnVal === "function") ? cfgVal.fnVal(cfgVal.val) : cfgVal.val;
 		if (value !== cfgVal.loadedVal) {
-			const cmd = `$/${cfgVal.cmd || `${M}_${key}`}=${value}`;
-			sendCommand(cmd);
+			sent.push(machine.setSetting(cfgVal.cmd || `${M}_${key}`, value).catch((err) => failures.push(err.message)));
 			// Immediately update loadedValues so the new value is available without
 			// waiting for the async WebSocket round-trip from loadParkSettings()
 			if (!globalThis.loadedValues) globalThis.loadedValues = {};
@@ -947,6 +948,12 @@ const saveConfigValues = () => {
 	loadParkSettings();
 
 	hideModal('configuration-popup');
+
+	Promise.allSettled(sent).then(() => {
+		if (failures.length) {
+			alertdlg("Configuration", failures.join("<br>"));
+		}
+	});
 }
 
 /** Load WiFi settings from ESP settings system */
