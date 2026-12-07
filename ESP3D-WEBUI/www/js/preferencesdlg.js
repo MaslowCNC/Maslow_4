@@ -14,6 +14,7 @@ function initpreferences() {
     id("preferencesDlgClose").addEventListener("click", closePreferencesDialog);
     id("preferencesDlgCancel").addEventListener("click", closePreferencesDialog);
     id("preferencesDlgSave").addEventListener("click", savingPreferences);
+    id("preferences_update_stream").addEventListener("change", showUpdateStreamWarning);
 
     const checkBoxes = Array.from(document.getElementsByTagName("input")).filter((inpElem) => inpElem.type === "checkbox" && inpElem.disabled !== true);
     for (const checkBox of checkBoxes) {
@@ -288,6 +289,16 @@ function build_dlg_preferences_list() {
 
     //update stream
     id('preferences_update_stream').value = GetPrefOrDefault("update_stream");
+    showUpdateStreamWarning();
+}
+
+/** Warn under the update stream drop-down while Nightly is selected */
+function showUpdateStreamWarning() {
+    if (id('preferences_update_stream').value === "nightly") {
+        displayBlock('preferences_nightly_warning');
+    } else {
+        displayNone('preferences_nightly_warning');
+    }
 }
 
 /** Fetch YAML files from filesystem and populate the config filename dropdown */

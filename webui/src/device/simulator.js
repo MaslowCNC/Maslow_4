@@ -2,7 +2,7 @@ import { COMMANDS } from "./commands.js";
 import { restarted, spindleFault, wrongEncoderTeeth, encoderTeethSaved } from "../flow/incidents.js";
 import { encoderTeethCheck, encoderTeethCommands } from "./encoderteeth.js";
 import { readGcode } from "../gcode/reader.js";
-import { MACHINE_SETTINGS, defaultSettings, settingError } from "./settings.js";
+import { MACHINE_SETTINGS, defaultSettings, settingError, BELT_PID, BELT_PID_PATHS, BELT_PID_PRESETS, beltPidError, beltPidWrites, beltPidAfter } from "./settings.js";
 import { parseSettingsList, valueError, espSetCommand, withValues } from "./settingslist.js";
 import { sampleValues, sampleAnswer } from "./settingslist.sample.js";
 import { NET_IDLE, NET_SETTINGS, netChanges } from "./network.js";
@@ -83,6 +83,7 @@ function initialState() {
     extendDist: 0,                // 0 = extend until the user presses Done extending
     workArea: { spoil: 12.7 },
     settings: defaultSettings(),  // work area (0 = automatic), park, scale, belt limits (device/settings.js)
+    beltPid: { preset: 0, p: 300, i: 0, v: 0 },   // belt position control (device/settings.js BELT_PID): Legacy
     settingsList: { status: "idle" },  // Settings › Advanced's raw lists: { status, items, detail, save } (device/settingslist.js)
     // the anchors as kinematics/MaslowKinematics has them (machine.js has the same shape): a 3000 x 2100 mm frame
     frame: { tl: [0, 2100], tr: [3000, 2100], bl: [0, 0], br: [3000, 0], z: [100, 56, 34, 78], arm: 153.4, vertical: false },
@@ -132,12 +133,16 @@ export function createSimulator() {
   function rawValues() {
     for (const [k, d] of Object.entries(MACHINE_SETTINGS)) raw[d.path] = d.integer ? String(s.settings[k]) : r3(s.settings[k]);
     Object.assign(raw, { Maslow_spoilboardThickness: r3(s.workArea.spoil), Maslow_workThickness: r3(s.stock),
-      Maslow_Extend_Dist: r3(s.extendDist), Maslow_vertical: s.frame.vertical ? "1" : "0" });
+      Maslow_Extend_Dist: r3(s.extendDist), Maslow_vertical: s.frame.vertical ? "1" : "0",
+      // The preset lists by its name, as an enum item does on the machine
+      [BELT_PID.preset.path]: BELT_PID_PRESETS.find((x) => x.id === s.beltPid.preset).name,
+      [BELT_PID.p.path]: r3(s.beltPid.p), [BELT_PID.i.path]: r3(s.beltPid.i), [BELT_PID.v.path]: r3(s.beltPid.v) });
     return raw;
   }
   // A saved raw setting that the state also holds, put into the state
   function mirrored(changes) {
     const patch = {}, settings = { ...s.settings };
+    let beltPid = s.beltPid;
     for (const { path, value } of changes) {
       const k = Object.keys(MACHINE_SETTINGS).find((key) => MACHINE_SETTINGS[key].path === path);
       if (k) settings[k] = Number(value);
@@ -145,8 +150,9 @@ export function createSimulator() {
       if (path === "Maslow_workThickness") patch.stock = Number(value);
       if (path === "Maslow_Extend_Dist") patch.extendDist = Number(value);
       if (path === "Maslow_vertical") patch.frame = { ...s.frame, vertical: value === "1" };
+      if (BELT_PID_PATHS.includes(path)) beltPid = beltPidAfter(beltPid, path, value);
     }
-    return { ...patch, settings };
+    return { ...patch, settings, beltPid };
   }
 
   // The lines the firmware would send back for a typed line, ending in ok or error:N
@@ -419,6 +425,16 @@ export function createSimulator() {
       if (!changed.length) return;
       log(...changed.map(([k, v]) => `$/${MACHINE_SETTINGS[k].path}=${v}`), "$CO");
       set({ settings: { ...s.settings, ...Object.fromEntries(changed) } });
+    },
+
+    // The belt PID: a preset, or Custom gains, linked as the firmware links them
+    setBeltPid(want) {
+      const bad = beltPidError(want);
+      if (bad) { log(`Not sent: belt PID (${bad})`); emit(); return; }
+      const writes = beltPidWrites(want, s.beltPid);
+      if (!writes.length) return;
+      log(...writes.map(([path, value]) => `$/${path}=${value}`), "$CO");
+      set({ beltPid: writes.reduce((pid, [path, value]) => beltPidAfter(pid, path, value), s.beltPid) });
     },
 
     // Settings › Advanced: [ESP400], and saving the changed ones as the machine adapter does

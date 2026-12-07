@@ -12,11 +12,11 @@
 // at once; a config item with machine.js setSetting() ($/<path>=<value>), then saveConfig() ($CO) once, which writes
 // maslow.yaml.
 
-import { MACHINE_SETTINGS } from "./settings.js";
+import { MACHINE_SETTINGS, BELT_PID_PATHS } from "./settings.js";
 
 // Maslow settings that also have an editor of their own, by the Settings section it's in
 const FRIENDLY = Object.fromEntries([
-  ...Object.values(MACHINE_SETTINGS).map((s) => s.path),
+  ...Object.values(MACHINE_SETTINGS).map((s) => s.path), ...BELT_PID_PATHS,
   "Maslow_spoilboardThickness", "Maslow_workThickness", "Maslow_Extend_Dist"
 ].map((p) => [p, "Frame and belts"]));
 // Real-number ranges the JSON doesn't carry (it gives M and S for integers and text only), from MachineConfig.cpp

@@ -12,6 +12,7 @@ import { SimPanel } from "./ui/sim.jsx";
 import { savedStream } from "./ui/device.jsx";
 import { createRecorder, outcomeOf } from "./device/jobrecord.js";
 import { openJobStore } from "./device/jobstore.js";
+import { createJobTrace } from "./flow/jobtrace.js";
 import { exampleJobs } from "./device/jobrecord.sample.js";
 import { handleMessage } from "./device/jobreceiver.js";
 import { addRecent, readRecent } from "./device/tools.js";
@@ -29,6 +30,8 @@ const device = useMachine ? createMachine() : createSimulator();
 // Records each job's motor currents while this page is open (Settings › Jobs). The simulator also shows
 // example jobs (one of each outcome), never saved, so the list has something in it before a job has run.
 const recorder = createRecorder({ device, store: openJobStore(), examples: device.isSimulated ? exampleJobs() : [] });
+// Where the encoders say the sled went during the running job, drawn in red on the Toolpath view (flow/jobtrace.js)
+const trace = createJobTrace({ device });
 
 function useDevice() {
   const [d, setD] = useState(device.getState());
@@ -186,7 +189,7 @@ export function App() {
   // A Z jog stopped at an end of travel shows as its own warning, unless something more urgent is showing
   const k0 = derive(d, ans), k = jogEnd && !SCREENS[k0].alert && k0 !== "cutting" ? "ztravel" : k0;
   const openSettings = (section) => setModal({ name: "settings", section });
-  const ctx = { d, a: ans, notice, setNotice, jogEnd: jogEnd?.end, clearJogEnd: () => setJogEnd(null), setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, units, setUnits,
+  const ctx = { d, a: ans, notice, setNotice, jogEnd: jogEnd?.end, clearJogEnd: () => setJogEnd(null), setA, send, mark, tolerance, setTolerance, sledMass, setSledMass, commandBox, setCommandBox, openSettings, recorder, trace, units, setUnits,
     toolId, setToolId, recentStickouts, addStickout, queue, setQueue, layout, setLayout, resetLayout: () => setLayout(DEFAULT_LAYOUT) };
 
   useEffect(() => { send("connect"); }, []);

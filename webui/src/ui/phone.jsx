@@ -49,7 +49,7 @@ function FrameTab({ k, ctx }) {
     </div>
     <div class="pt-draw">
       {view === "3d" ? <Toolpath3D d={ctx.d} />
-        : <Frame k={k} d={ctx.d} view={view} showLengths={belts} showCurrents={motors} showWorkspace={ws} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />}
+        : <Frame k={k} d={ctx.d} view={view} showLengths={belts} showCurrents={motors} showWorkspace={ws} tolerance={ctx.tolerance} sledMass={ctx.sledMass} trace={ctx.trace} />}
       {view !== "frame" && <VisReadouts d={ctx.d} belts={belts} motors={motors} />}
     </div>
     {(s.nopos || s.stale) && <span class="note">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>}

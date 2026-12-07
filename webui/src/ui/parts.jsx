@@ -7,7 +7,7 @@ import { downloadLog } from "./logfile.js";
 import { adcToMilliamps } from "../device/jobrecord.js";
 import { STEPS, SCREENS, isSetup } from "../flow/screens.js";
 import { activity } from "../flow/activity.js";
-import { stepArt, visSvg, frameMap, toolpathSvg, toolpathView, workspaceCaption, currentColour, MAX_CURRENT_MA } from "../art.js";
+import { stepArt, visSvg, frameMap, toolpathSvg, toolpathView, toolpathFit, traceSvg, TOOLPATH_W, TOOLPATH_H, workspaceCaption, currentColour, MAX_CURRENT_MA } from "../art.js";
 import { makeFrame, accuracyMap, safeRect, checkJob, startRing, TOLERANCE, SLED_MASS } from "../accuracy.js";
 import logo from "../assets/maslow-logo.webp";
 import { UpdateNotice } from "./device.jsx";
@@ -61,15 +61,15 @@ export const StepArt = ({ step, d, class: c = "art" }) =>
 // showWorkspace: the area where cuts land within the tolerance (mm, Settings → Frame and belts) and whether the
 // chosen job fits it (the Workspace toggle), from the anchors. The outline is drawn on the frame view; the caption
 // shows on both.
-export const Frame = ({ k, d, view = "frame", showLengths = false, showCurrents = false, showWorkspace = false, tolerance = TOLERANCE, sledMass = SLED_MASS }) => {
+// trace: the job trace (flow/jobtrace.js), drawn in red over the toolpath view; without it the view has no trace.
+export const Frame = ({ k, d, view = "frame", showLengths = false, showCurrents = false, showWorkspace = false, tolerance = TOLERANCE, sledMass = SLED_MASS, trace = null }) => {
   const s = SCREENS[k], u = useUnits();
   const acc = accuracyFor(d, tolerance, sledMass);
   const cap = showWorkspace ? workspaceCaption(acc.overlay, u) : null;
   const caption = cap && <span class="wscap" style={{ color: cap.colour }}>{cap.text}</span>;
   if (view === "toolpath") {
     const st = d.gcode?.status;
-    const html = st === "ready" && d.gcode.extent ? toolpathViewFor(d, s.nopos ? null : workPos(d), u) : null;
-    return <>{html ? <Svg class="framesvg" html={html} />
+    return <>{st === "ready" && d.gcode.extent ? <ToolpathPane d={d} work={s.nopos ? null : workPos(d)} unit={u} trace={trace} />
       : <div class="visempty">{st === "reading" ? "Reading the file…" : st === "failed" ? `Couldn't read the file: ${d.gcode.detail || "unknown error"}`
         : st === "ready" ? "This file has no cutting moves to show" : "Choose a file to see its toolpath"}</div>}{caption}</>;
   }
@@ -97,19 +97,76 @@ export function VisReadouts({ d, belts, motors }) {
   </div>;
 }
 
-// The Toolpath view, kept until the file, the bit's position (to a tenth of a mm) or the running line change; the
-// running line redraws at most once a second, as a big file's path is large.
+// The Toolpath view, kept until the file, the bit's position (to a tenth of a mm), the zoom or the running line
+// change; the running line redraws at most once a second, as a big file's path is large.
 let viewCache = { g: null, key: null, done: null, at: 0, value: "" };
-function toolpathViewFor(d, work, unit) {
+function toolpathViewFor(d, work, unit, view) {
   const g = d.gcode;
   const base = (f) => String(f || "").split("/").pop();
   const done = d.job && base(d.job.file) === base(g.file) ? d.job.line : null;
-  const key = JSON.stringify([work && work.x.toFixed(1), work && work.y.toFixed(1), done == null, unit]);
+  const key = JSON.stringify([work && work.x.toFixed(1), work && work.y.toFixed(1), done == null, unit, view]);
   const now = Date.now();
   if (g !== viewCache.g || key !== viewCache.key || (done !== viewCache.done && now - viewCache.at >= 1000)) {
-    viewCache = { g, key, done, at: now, value: toolpathView(g, work, done, unit) };
+    viewCache = { g, key, done, at: now, value: toolpathView(g, work, done, unit, view) };
   }
   return viewCache.value;
+}
+
+// The Toolpath view with its zoom and the red job trace, as the current UI's preview has them. + and − zoom 2× about
+// the middle of the view, up to 1024×; while zoomed in, dragging moves the view. Back at 1×, or with another file,
+// the file is fitted again. The trace (flow/jobtrace.js) is its own layer, redrawn at most 4 times a second while a
+// job adds to it; the bin clears it.
+const MAX_ZOOM = 1024, TRACE_MS = 250;
+function ToolpathPane({ d, work, unit, trace }) {
+  const g = d.gcode;
+  const [zoom, setZoom] = useState(null);    // { g, zoom, cx, cy }: cx, cy the view's middle, work coordinates
+  const [drag, setDrag] = useState(null);    // { x, y, dx, dy }: the pointer's start and how far it has moved, px
+  const [, setTick] = useState(0);
+  const box = useRef(null);
+  // Redraw the trace as it grows, but not on every report
+  useEffect(() => {
+    if (!trace) return;
+    let timer = null;
+    const off = trace.subscribe(() => { timer ??= setTimeout(() => { timer = null; setTick((n) => n + 1); }, TRACE_MS); });
+    return () => { off(); clearTimeout(timer); };
+  }, [trace]);
+  const z = zoom && zoom.g === g ? zoom : null;
+  const view = z ? { zoom: z.zoom, cx: z.cx, cy: z.cy } : null;
+  const fit = toolpathFit(g, view);
+  const by = (f) => {
+    const next = Math.min(MAX_ZOOM, Math.max(1, (view?.zoom || 1) * f));
+    setZoom(next === 1 ? null : { g, zoom: next, cx: fit.cx, cy: fit.cy });
+  };
+  // Drawing units per pixel: the SVG fits the box keeping its shape (preserveAspectRatio meet)
+  const scale = () => { const el = box.current; return el ? Math.min(el.clientWidth / TOOLPATH_W, el.clientHeight / TOOLPATH_H) || 1 : 1; };
+  const down = (e) => {
+    if (!z || e.button) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
+  };
+  const move = (e) => { if (drag) setDrag({ ...drag, dx: e.clientX - drag.x, dy: e.clientY - drag.y }); };
+  const up = () => {
+    if (!drag) return;
+    const k = fit.k * scale();
+    if (drag.dx || drag.dy) setZoom({ ...z, cx: z.cx - drag.dx / k, cy: z.cy + drag.dy / k });
+    setDrag(null);
+  };
+  const pts = trace ? trace.points() : [];
+  const layer = drag ? `transform:translate(${drag.dx}px,${drag.dy}px)` : "";
+  return <div class={`tpview${z ? " zoomed" : ""}${drag ? " dragging" : ""}`} ref={box}
+    onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div class="tplayers" style={layer}>
+      <Svg class="framesvg" html={toolpathViewFor(d, work, unit, view)} />
+      {pts.length > 1 && <Svg class="framesvg tptrace" html={traceSvg(g, pts, d.wco, view)} />}
+    </div>
+    <div class="tpzoom" role="group" aria-label="Zoom" onPointerDown={(e) => e.stopPropagation()}>
+      <button type="button" class="tgl" title="Zoom in" aria-label="Zoom in" disabled={(view?.zoom || 1) >= MAX_ZOOM} onClick={() => by(2)}>+</button>
+      <button type="button" class="tgl" title="Zoom out" aria-label="Zoom out" disabled={!z} onClick={() => by(0.5)}>−</button>
+      {trace && pts.length > 0 && <button type="button" class="tgl" title="Clear movement trace" aria-label="Clear movement trace" onClick={() => trace.clear()}>
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></button>}
+      <span class="tpzoomx">{z ? z.zoom : 1}×</span>
+    </div>
+  </div>;
 }
 
 // The chosen file's toolpath, kept until the file, the work offset or the scale change. While its job runs, the moves

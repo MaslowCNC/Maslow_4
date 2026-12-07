@@ -17,6 +17,7 @@ export const COMMANDS = {
   setSpoilboard:  { api: "setSetting()", cmd: "$/Maslow_spoilboardThickness=…", status: "exists" },
   setStock:       { api: "setSetting()", cmd: "$/Maslow_workThickness=…", status: "exists" },
   setSettings:    { api: "setSetting() each, then saveConfig()", cmd: "$/Maslow_Work_Area_X=…, $/Maslow_Park_X=…, … then $CO", status: "exists", note: "Work area, park, scale and belt limits (device/settings.js)" },
+  setBeltPid:     { api: "setSetting() each, then saveConfig()", cmd: "$/Maslow_Belt_PID=… (a preset) or $/Maslow_Belt_PID_P/I/V=… (Custom), then $CO", status: "exists", note: "The firmware links them and refuses them (error 8) while a job or jog runs; read back after" },
   run:            { api: "runFile(path)", cmd: "$SD/Run=<file>", status: "exists" },
   continueJob:    { api: "resumeFile(path, line)", cmd: "$SD/RunFrom=<line>,<file>", status: "exists", note: "From the report's STOPPED:line,file; discardStopped() forgets it" },
   trace:          { api: "tracePath(points)", cmd: "G0 moves, one at a time", status: "exists" },
