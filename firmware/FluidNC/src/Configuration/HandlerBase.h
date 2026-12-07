@@ -80,6 +80,8 @@ namespace Configuration {
         virtual void item(const char* name, std::string& value, const int minLength = 0, const int maxLength = 255) = 0;
 
         virtual HandlerType handlerType() = 0;
+        // True for the handler that writes the config file (not the JSON listing, also a Generator)
+        virtual bool writesConfigFile() { return false; }
 
         template <typename T, typename... U>
         void section(const char* name, T*& value, U... args) {

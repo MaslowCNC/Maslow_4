@@ -2,7 +2,16 @@
   <div id="tablet-listener" tabindex="0">
     <div class="maslow">
       <div class="display tablettab-canvas-wrapper">
-        <canvas id="small-toolpath" class="previewer" style="width: 100%; height: 100%"></canvas>
+        <div class="toolpath-view">
+          <canvas id="small-toolpath" class="previewer" style="width: 100%; height: 100%"></canvas>
+          <div class="toolpath-zoom">
+            <button type="button" id="toolpath_zoom_in" title="Zoom in (drag to move the view)">+</button>
+            <button type="button" id="toolpath_zoom_out" title="Zoom out">&minus;</button>
+            <button type="button" id="toolpath_clear_trace" title="Clear movement trace">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M7,21q-0.82,0-1.41-0.59T5,19V6H4V4H9V3h6V4h5V6H19V19q0,0.82-0.59,1.41T17,21H7ZM17,6H7V19H17V6ZM9,17h2V8H9v9Zm4,0h2V8H13v9ZM7,6V19V6Z"/></svg>
+            </button>
+          </div>
+        </div>
         <textarea id="tablettab_gcode" style="border: none" class="gcode" rows="8" placeholder="GCode File Display"
           spellcheck="false" readonly>
         </textarea>

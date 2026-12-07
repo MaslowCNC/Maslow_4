@@ -9,16 +9,18 @@
 #include "../Report.h"
 #include "Maslow.h"
 #include "BoardId.h"
+#include <algorithm>
 #include <cmath>
 
 // MASLOW_DISABLE_BOOT_SELFTEST is defined in Maslow.h. When 1, missing hardware is
 // logged as a warning instead of latching Maslow.error and blocking startup, so the
 // controller can run without motors and encoders attached for bench testing.
 
-// PID controller tuning
-#define P 300
-#define I 0
-#define D 0
+MotorUnit::Control MotorUnit::control;
+
+// A target velocity above this is a jump of the target, not motion (the belt axes' max_rate is
+// 2000 mm/min, 33 mm/s), so the feed-forward and D terms don't kick on one
+constexpr double MAX_TRACKED_VELOCITY = 60;  // mm/s
 
 //------------------------------------------------------
 //------------------------------------------------------ Core utility functions
@@ -51,9 +53,6 @@ void MotorUnit::begin(int forwardPin, int backwardPin, int readbackPin, int enco
     } else {
         motor.begin(forwardPin, backwardPin, readbackPin, channel1, channel2);
     }
-
-    positionPID.setPID(P, I, D);
-    positionPID.setOutputLimits(-1023, 1023);
 
 #if MASLOW_DISABLE_BOOT_SELFTEST
     log_warn("Motor self-test skipped on " << encAddrLabel.c_str() << " (boot self-test disabled)");
@@ -143,8 +142,11 @@ void MotorUnit::update() {
 
 // Reads the encoder value and updates it's position
 bool MotorUnit::updateEncoderPosition() {
-    if (!Maslow.I2CMux.setPort(_encoderAddress))
+    _encoderReads++;
+    if (!Maslow.I2CMux.setPort(_encoderAddress)) {
+        _encoderReadFailures++;
         return false;
+    }
 
     String encAddrLabel = Maslow.axis_id_to_label(_encoderAddress);
 #if MASLOW_DISABLE_BOOT_SELFTEST
@@ -163,8 +165,10 @@ bool MotorUnit::updateEncoderPosition() {
                 log_warn("Encoder I2C error " << error << " on " << encAddrLabel.c_str());
             }
 #endif
+            _encoderReadFailures++;
             return false;
         }
+        trackVelocity();
         return true;
     } else if (millis() - encoderReadFailurePrintTime > 5000) {
         encoderReadFailurePrintTime = millis();
@@ -173,6 +177,7 @@ bool MotorUnit::updateEncoderPosition() {
 #endif
         //Maslow.panic();
     }
+    _encoderReadFailures++;
     return false;
 }
 
@@ -183,11 +188,77 @@ double MotorUnit::getPositionError() {
     return getPosition() - setpoint;
 }
 
-// Recomputes the PID and drives the output
-double MotorUnit::recomputePID() {
-    _commandPWM = positionPID.getOutput(getPosition(), setpoint);
+// Updates the filtered target and belt velocities after a good encoder read.  Each belt is read
+// only every few update() calls (~2 ms), so this, not recomputePID(), is where velocities change.
+void MotorUnit::trackVelocity() {
+    unsigned long now      = micros();
+    double        position = getPosition();
+    double        dt       = (now - _velMicros) / 1e6;
+    if (_velMicros != 0 && dt > 0.0002 && dt < 0.1) {
+        double a          = dt / (control.tauMs / 1000.0 + dt);
+        double beltVel    = std::clamp((position - _velPosition) / dt, -MAX_TRACKED_VELOCITY, MAX_TRACKED_VELOCITY);
+        double targetVel  = std::clamp((setpoint - _velTarget) / dt, -MAX_TRACKED_VELOCITY, MAX_TRACKED_VELOCITY);
+        _beltVelocity    += a * (beltVel - _beltVelocity);
+        _targetVelocity  += a * (targetVel - _targetVelocity);
+    } else {
+        _beltVelocity   = 0;
+        _targetVelocity = 0;
+    }
+    _velMicros   = now;
+    _velPosition = position;
+    _velTarget   = setpoint;
+    _freshRead   = true;
+}
 
-    motor.runAtPWM(_commandPWM);
+bool MotorUnit::takeFreshRead() {
+    bool fresh = _freshRead;
+    _freshRead = false;
+    return fresh;
+}
+
+// Recomputes the PID and drives the output.  Runs on every update() while the belts are under
+// control, with the gains in MotorUnit::control.  With the defaults (P only) this is 300 * error.
+double MotorUnit::recomputePID() {
+    unsigned long now = micros();
+    double        dt  = (now - _pidMicros) / 1e6;
+    _pidMicros        = now;
+    if (dt > 0.05) {  // the belts were not under control until now: start the I term afresh
+        _iTerm = 0;
+        dt     = 0;
+    }
+
+    double error  = setpoint - getPosition();
+    double output = control.p * error;
+    if (control.d != 0) {
+        output += control.d * (_targetVelocity - _beltVelocity);
+    }
+    if (control.v != 0) {
+        output += control.v * _targetVelocity;
+    }
+    output -= control.bias;  // negative output reels in
+    if (control.i != 0 && control.split > 0) {
+        // One I term per belt direction, picked by the target velocity.  At a reversal the belt
+        // takes up what it learned the last time it moved that way instead of unwinding the other
+        // direction's.  Faded out toward standstill, where neither applies.  Kept between moves:
+        // it is the drive this belt needs against its load and friction, not a leftover error.
+        double& learned = _iDirection[_targetVelocity > 0 ? 0 : 1];
+        double  weight  = std::min(std::abs(_targetVelocity) / control.split, 1.0);
+        double  iTerm   = std::clamp(learned + control.i * error * dt * weight, -control.iMax, control.iMax);
+        if (std::abs(output + weight * iTerm) < 1023 || std::abs(iTerm) < std::abs(learned)) {
+            learned = iTerm;
+        }
+        output += weight * learned;
+    } else if (control.i != 0) {
+        double iTerm = std::clamp(_iTerm + control.i * error * dt, -control.iMax, control.iMax);
+        // Don't wind it up while the output is saturated
+        if (std::abs(output + iTerm) < 1023 || std::abs(iTerm) < std::abs(_iTerm)) {
+            _iTerm = iTerm;
+        }
+        output += _iTerm;
+    }
+    _commandPWM = std::clamp(output, -1023.0, 1023.0);
+
+    motor.runAtPWM(_commandPWM, control.floor);
 
     return _commandPWM;
 }
@@ -232,26 +303,94 @@ bool MotorUnit::comply() {
     return true;
 }
 
-// Pulls_tight and zeros axis; returns true when done
-bool MotorUnit::retract() {
-    if (!retractPendingZero) {
-        if (!pull_tight(Maslow.calibration.retractCurrentThreshold))
-            return false;
-        retractPendingZero = true;
-    }
+// Retract limits.  A healthy encoder fails no reads at all (none in a whole Find Anchors run or
+// cut on 2026-11-19), so a few failures already mean a bad connection.
+constexpr uint32_t RETRACT_MAX_READ_FAILURES = 3;    // failed reads allowed while pulling the belt in
+constexpr int      ZERO_MAX_ATTEMPTS         = 3;    // tries at a zero that reads back as 0
+constexpr int      ZERO_CHECK_READS          = 5;    // good reads of the new zero needed to accept it
+constexpr int      ZERO_CHECK_MAX_READS      = 20;   // reads allowed to get them
+constexpr double   ZERO_TOLERANCE_MM         = 0.5;  // how far from 0 a read of the new zero may be
 
-    stop();
-    if (!updateEncoderPosition()) {
+// Pulls_tight and zeros axis; returns true when done.  Returns false while it is still working,
+// and also when it gives up without zeroing: retractRefusal() then says why.
+bool MotorUnit::retract() {
+    if (_retractRefusal.length()) {
         return false;
     }
 
-    lastRetractOffset = getPosition();
-    if (!zero()) {
+    if (!retractPendingZero) {
+        if (!retractCounting) {
+            retractCounting      = true;
+            retractStartFailures = _encoderReadFailures;
+            retractStartReads    = _encoderReads;
+        }
+        if (!pull_tight(Maslow.calibration.retractCurrentThreshold))
+            return false;
+        retractPendingZero = true;
+        zeroAttempts       = 0;
+        zeroSet            = false;
+
+        // Failed reads while the belt moves can lose whole turns of the encoder, and a loose
+        // cable that fails reads also corrupts some, so the belt end may not be where the
+        // count says.  Zeroing it would build that error into everything after (2026-11-19:
+        // BL zeroed ~22 mm off, and Find Anchors then moved the BL anchor to match).
+        const uint32_t failed = _encoderReadFailures - retractStartFailures;
+        if (failed >= RETRACT_MAX_READ_FAILURES) {
+            stop();
+            _retractRefusal = "its encoder failed " + String(failed) + " of " + String(_encoderReads - retractStartReads) +
+                              " reads while the belt was pulled in";
+            return false;
+        }
+    }
+
+    stop();
+
+    if (!zeroSet) {
+        if (++zeroAttempts > ZERO_MAX_ATTEMPTS) {
+            _retractRefusal = "its encoder did not read back 0 after zeroing (" + String(ZERO_MAX_ATTEMPTS) + " tries)";
+            return false;
+        }
+        if (!updateEncoderPosition()) {
+            return false;
+        }
+        if (zeroAttempts == 1) {
+            lastRetractOffset = getPosition();
+        }
+        if (!zero()) {
+            return false;
+        }
+        zeroSet        = true;
+        zeroCheckReads = 0;
+        zeroGoodReads  = 0;
+        return false;
+    }
+
+    // zero() takes the angle it reads as the reference for every later position.  A read that
+    // is corrupted but raises no I2C error can't be caught there; a flipped top bit is exactly
+    // half a turn (~22 mm).  So read the new zero back a few times before trusting it.
+    if (++zeroCheckReads > ZERO_CHECK_MAX_READS) {
+        _retractRefusal = "its encoder failed too many reads while the zero was checked";
+        return false;
+    }
+    if (!updateEncoderPosition()) {
+        return false;
+    }
+    if (std::abs(getPosition()) > ZERO_TOLERANCE_MM) {
+        log_warn(label().c_str() << " belt read " << getPosition() << "mm just after zeroing, zeroing again");
+        zeroSet = false;
+        return false;
+    }
+    if (++zeroGoodReads < ZERO_CHECK_READS) {
         return false;
     }
 
     retractPendingZero = false;
+    retractCounting    = false;
     return true;
+}
+
+String MotorUnit::label() const {
+    return Maslow.axis_id_to_label(_encoderAddress);
 }
 
 double MotorUnit::getLastRetractOffset() const {
@@ -405,6 +544,9 @@ void MotorUnit::reset() {
     retract_baseline         = 700;
     incrementalThresholdHits = 0;
     retractPendingZero       = false;
+    retractCounting          = false;
+    zeroSet                  = false;
+    _retractRefusal          = "";
     amtToMove                = 0;
     lastPosition             = getPosition();
     beltSpeedTimer           = millis();
@@ -413,7 +555,9 @@ void MotorUnit::reset() {
 // Resets PID state to clear any accumulated integral term.
 // Call this after a hard stop to prevent residual I-term motion.
 void MotorUnit::resetPID() {
-    positionPID.reset();
+    _iTerm         = 0;
+    _iDirection[0] = 0;
+    _iDirection[1] = 0;
 }
 
 //sets the encoder position to 0
