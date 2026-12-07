@@ -33,7 +33,7 @@ public:
     void   halfIn();
     void   runAtSpeed(uint8_t direction, uint16_t speed);
     void   runAtDuty(uint8_t direction, uint16_t duty);  // raw duty, no supply scaling ($MBENCH)
-    void   runAtPWM(long signed_speed);
+    void   runAtPWM(long signed_speed, int motorStartsToMovePWM = 75);
     void   stop();
     void   highZ();
     double readCurrent();  // ADC counts, scaled to the 24 V board's counts per amp

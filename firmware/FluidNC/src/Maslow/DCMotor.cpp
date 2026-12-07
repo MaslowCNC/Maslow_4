@@ -133,11 +133,11 @@ void DCMotor::halfIn() {
  *  @brief  Run the motors at the given speed. Interpret sign as backward for
  *  negative and forward for positive
  *  @param speed The speed the motor should spin (-1023 to 1023)
+ *  @param motorStartsToMovePWM The PWM that 0 maps to
  */
-void DCMotor::runAtPWM(long signed_speed) {
+void DCMotor::runAtPWM(long signed_speed, int motorStartsToMovePWM) {
     //Motor driver accepts -maxPWMvalue to maxPWMvalue but doesn't begin moving until motorStartsToMovePWM so we scale
 
-    int  motorStartsToMovePWM = 75;
     int  maxPWMvalue          = 1023;
     long scaledSpeed          = map(abs(signed_speed), 0, maxPWMvalue, motorStartsToMovePWM, _maxSpeed);
 
