@@ -1839,6 +1839,18 @@ Error do_command_or_setting(std::string_view key, std::string_view value, Authen
         }
     }
 
+    // The belt PID config items ($/Maslow_Belt_PID, _P, _I, _V) take effect at once and clear the
+    // learned I terms, so like $BPID= they can't be set while the belts are moving
+    if (!value.empty() && beltsMoving()) {
+        std::string_view name = key;
+        if (!name.empty() && name.front() == '/') {
+            name.remove_prefix(1);
+        }
+        if (string_util::starts_with_ignore_case(name, "Maslow_Belt_PID")) {
+            return Error::IdleError;
+        }
+    }
+
     // First search the yaml settings by name. If found, set a new
     // value if one is given, otherwise display the current value
     try {

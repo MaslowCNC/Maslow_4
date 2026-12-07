@@ -651,6 +651,12 @@ bool Calibration::requestStateChange(int newState) {
                 set_steps(static_cast<axis_t>(3), motor_pos_to_steps(beltLength[_BR], 3));  // D axis = BR belt
                 // Z axis position is preserved during transition to READY_TO_CUT
 
+                // Calibration and take-slack moves load the belts differently from a job (on a vertical
+                // frame the top belts lift the sled alone), so don't start jobs with what the I terms learned
+                for (int arm = _TL; arm < ARM_COUNT; arm++) {
+                    Maslow.axis[arm].resetPID();
+                }
+
                 gc_sync_position();   // Update GCode engine with synchronized position
                 plan_sync_position(); // Update motion planner with synchronized position
                 

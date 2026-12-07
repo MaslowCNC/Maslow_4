@@ -3,6 +3,8 @@
 
 /** setting_configList */
 const scl = [];
+/** Fields that showLinkedSettings filled in, as setting index → index of the field that did it */
+const linkedFrom = new Map();
 let setting_error_msg = "";
 let current_setting_filter = "nvs";
 /** Has the setup been done?
@@ -53,6 +55,7 @@ function refreshSettings(hide_setting_list) {
 
   // Clear all of the elements in the array
   scl.length = 0;
+  linkedFrom.clear();
   const cmd = buildHttpCommandCmd(httpCmdType.plain, "[ESP400]");
   SendGetHttp(cmd, getESPsettingsSuccess, getESPsettingsfailed);
 };
@@ -345,6 +348,7 @@ const build_HTML_setting_list = (filter) => {
   if (do_not_build_settings) {
     return;
   }
+  linkedFrom.clear(); // the fields are rebuilt from the saved values
 
   const buildTR = (tds) => `<tr>${tds}</tr>`;
   const buildTD = (tc, colspan = 0) => `<td${colspan > 0 ? ` colspan="${colspan}"` : ""}>${tc}</td>`;
@@ -693,6 +697,7 @@ async function settingsetvalue(event) {
   }
 
   sEntry.defaultvalue = value;
+  linkedFrom.delete(String(i));
   setBtn(i, j, "btn-success");
   setIcon(i, j, "has-success ico_feedback");
   setIconHTML(i, j, get_icon_svg("ok"));
@@ -745,6 +750,7 @@ const setting_checkchange = (event) => {
   event.stopPropagation();
   const i = event.currentTarget.dataset.i;
   const j = event.currentTarget.dataset.j;
+  linkedFrom.delete(String(i)); // typed or chosen here, not filled in by another field
   const val = markSettingState(i, j);
   showLinkedSettings(i, val);
 }
@@ -756,18 +762,28 @@ const showLinkedSettings = (i, value) => {
     const elem = k < 0 ? null : setting(k, 0);
     if (elem && elem.value !== linkedValue) {
       elem.value = linkedValue;
+      linkedFrom.set(String(k), String(i));
       markSettingState(k, 0);
     }
   }
 }
 
-/** After a Set, read back the settings the firmware may have changed along with it */
+/** Whether the field of setting k holds an edit of its own that hasn't been Set yet */
+const hasOwnEdit = (k) => {
+  const elem = setting(k, 0);
+  return !!elem && !linkedFrom.has(String(k)) && applyFlag(elem.value.trim(), scl[k].defaultvalue, k, 0) !== scl[k].defaultvalue;
+};
+
+/**
+ * After a Set, read back the settings the firmware may have changed along with it. A field with an
+ * unsaved edit keeps it (as does one filled in from such a field), so typing P, I and V then
+ * setting P alone doesn't lose I and V; it now shows as changed from the read-back value.
+ */
 const readBackRelatedSettings = async (i) => {
-  for (const name of settingRules.related(scl[i].pos)) {
-    const k = get_index_from_eeprom_pos(name);
-    if (k < 0) {
-      continue;
-    }
+  const related = settingRules.related(scl[i].pos).map((name) => [name, get_index_from_eeprom_pos(name)]).filter(([, k]) => k >= 0);
+  const edited = new Set(related.filter(([, k]) => hasOwnEdit(k)).map(([, k]) => String(k)));
+  for (const [name, k] of related) {
+    const keep = edited.has(String(k)) || edited.has(linkedFrom.get(String(k)));
     try {
       let value = await machine.getSetting(name.replace(/^\//, ""));
       // An enum reads back as its name; the drop-down's values are the numbers
@@ -775,8 +791,9 @@ const readBackRelatedSettings = async (i) => {
       value = option ? option.id : value.trim();
       scl[k].defaultvalue = value;
       const elem = setting(k, 0);
-      if (elem) {
+      if (elem && !keep) {
         elem.value = value;
+        linkedFrom.delete(String(k));
       }
       markSettingState(k, 0);
     } catch (err) {
