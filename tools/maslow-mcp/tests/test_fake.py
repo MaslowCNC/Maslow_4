@@ -89,6 +89,15 @@ async def run(allow_motion):
             check("status_history polls", "<Idle|MPos" in t, t)
             t = text(await call("read_log"))
             check("status reports kept out of read_log", "<Idle" not in t, t)
+            t = text(await call("set_host", host="nosuchboard.invalid", wait=2))
+            check("set_host to a missing board", '"telnet_connected": false' in t and "nosuchboard.invalid" in t, t)
+            t = text(await call("firmware_info"))
+            check("commands fail while switched away", "nosuchboard.invalid" in t, t)
+            t = text(await call("set_host", host="http://localhost/", wait=8))
+            check("set_host back (pasted URL)", '"telnet_connected": true' in t and '"host": "localhost"' in t
+                  and "nosuchboard.invalid" in t and "Idle" in t, t)
+            t = text(await call("firmware_info"))
+            check("commands work after set_host", "Maslow-Mini" in t, t)
         else:
             t = text(await call("send_command", command="G0 X10"))
             check("motion allowed when idle", t.strip() == "ok", t)

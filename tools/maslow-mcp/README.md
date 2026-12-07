@@ -14,6 +14,7 @@ Python 3.10 or newer.
 | Tool | What it does | Gate |
 |---|---|---|
 | `machine_status` | Connection info plus the parsed `?` report: state, position and pins. | none |
+| `set_host` | Switches to another XY board (host name, IP or pasted URL, e.g. `36vmaslow.local`) without restarting the server. Lasts until the server restarts. | none |
 | `send_command` | Sends one line and returns the reply up to `ok`/`error`. | depends on the command (see below) |
 | `read_log` | Timestamped output from our telnet channel, including `[MSG:…]` lines caused by anyone. Filter with a regex or a time window. | none |
 | `status_history` | The `?` reports the server polls in the background (every 0.5 s while running, 2 s otherwise): state, position, feed and spindle speed over time. Shows the last N seconds, or a window around a time taken from `read_log`. | none |
@@ -83,7 +84,7 @@ These are environment variables, set in `.mcp.json` or your shell:
 
 | Variable | Default |
 |---|---|
-| `MASLOW_HOST` | `maslow.local` (or an IP address) |
+| `MASLOW_HOST` | `maslow.local` (or an IP address). This is the board the server starts with; `set_host` changes it while the server runs. |
 | `MASLOW_TELNET_PORT` | `23` (telnet must be enabled: `$Telnet/Enable=ON`, which is the default) |
 | `MASLOW_HTTP_PORT` | `80` |
 | `SPINDLE_HUB` | `127.0.0.1:4567` |
