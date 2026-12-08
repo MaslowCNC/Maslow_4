@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -358,6 +358,9 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
 - **Sense ground** (`tools/v1.2_senseground.py`): VAC_CONTROL, TEMP2 and DETECTORLED moved off the B.Cu between U20's
   west side and the shunt column, onto In2. That gives back v1.0's ground path from VSSA to the shunts ("The sense
   ground: what v1.1 changed, and the options").
+- **Vacuum fan tach** (`tools/v1.2_fantach_sch.py`, `tools/v1.2_fantach.py`): CN10 becomes a 4-pin Molex Nano-Fit 2×2
+  with the fan's tach on pin 3, wired to U20's PF1 with a pull-up and a filter capacitor. VAC_CONTROL gets a
+  pull-down ("Vacuum fan: tach input and a 4-pin connector").
 
 ### Pin checks
 
@@ -713,6 +716,59 @@ All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm ag
   - TEMP2's new In2 run crosses SC2's B.Cu track. SC2 is a 5 mΩ shunt node, and TEMP2 a slow thermistor line.
   - TEMP2 is still 0.3 mm from ISC1 by U20, where pads 23 and 24 sit side by side. That copper is unchanged.
 
+### Vacuum fan: tach input and a 4-pin connector (`tools/v1.2_fantach_sch.py`, `tools/v1.2_fantach.py`)
+
+The new vacuum fan has a PWM speed input and a tach output for its real speed. v1.2 adds the tach line and the pull
+resistors both lines need.
+
+- **CN10**, the fan connector, becomes a Molex Nano-Fit 2×2 vertical header: 105310-1104, LCSC C5271185.
+  - It sits on the same board tab and the same (bottom) side as the JST B3B-XH-2 it replaces. That tab is cut for the
+    XH-3's 10.3 mm body, so a 4-pin XH (12.4 mm) does not fit on it. The Nano-Fit 2×2 is smaller than the XH-3
+    (8.95 × 5.94 mm against 10.3 × 6.15) and rated up to 6.5 A per pin (XH: 3 A).
+  - Pins: 1 PWM (VAC_CONTROL), 2 VCC (36 V), 3 tach (VAC_TACH), 4 GND. The tach sits diagonally across from VCC, so
+    no neighbouring pin carries 36 V to it.
+  - Fan plug: housing 105308-1204 (C564337), terminals 105300-1100 (C177226). Old XH-3 fan cables do not fit.
+- **VAC_TACH goes to U20 pin 6, PF1.**
+  - R179, 10 kΩ to 3V3, is the pull-up the fan's open-collector tach needs.
+  - C166, 1 nF to GND, filters it with R179 (10 µs), against PWM edges coupled in the cable and along the board.
+  - The timer pins on U20's digital side came first (PB3 is TIM2_CH2), but PD2, PB3, PB5 and PB9 are boxed in by
+    R177, SPINDLE_BOOT0, U9_SYNC, INLC2 and DETECTORLED's copper: no room for a track to turn or for a via.
+  - PF1 leaves straight west, between PF0 (unused) and NRST. It is far from the sense inputs and on no OPAMP / COMP
+    mux.
+- **R180, 1 kΩ, pulls VAC_CONTROL to GND.** While the G474 is in reset, in its bootloader or unprogrammed, the fan
+  then sees 0 % PWM. Otherwise a fan's own pull-up on its PWM input would run it at full speed during every flash.
+  PB6 sources 3.3 mA into R180 when it drives high.
+- **Firmware** (not written):
+  - Set PF1 as an input with an EXTI1 interrupt, and stamp each edge from TIM2 (32-bit, unused) running free.
+  - Speed = 60 / (period × pulses per revolution); most fans give 2 pulses per revolution. No edge for about 0.5 s
+    means the fan has stopped.
+  - Report it over the link.
+  - Read it on v1.2 boards only: on v1.0 and v1.1, PF1 floats.
+- **Layout** (`tools/v1.2_fantach.py`, applied to the committed v1.2 board):
+  - CN10 sits on the same tab, side and angle as the XH-3, its courtyard centred on the tab. Pads: 1 (-12.16, -36.72),
+    2 (-11.38, -34.34), 3 (-14.53, -35.95), 4 (-13.76, -33.57). VAC_CONTROL reaches pin 1 on B.Cu along the board edge.
+  - R179 (-12.74, -30.38), C166 (-14.36, -29.85) and R180 (-10.65, -31.03) are 0402s on the top side beside the tab,
+    1.5 mm clear of CN10's through-hole pads. R179's 3V3 pad has its own via into In2's 3V3 plane; C166's and R180's
+    GND pads have their own GND vias.
+  - The tach runs CN10 pin 3 → R179 → C166 on F.Cu, west of pin 4. R180 taps VAC_CONTROL's B.Cu run with a via at
+    (-11.76, -31.63), 0.85 mm from its pad's centre. A first try ran R180 to pin 1 on F.Cu, between pins 2 and 4.
+    That left pin 4 one thermal spoke on F.Cu.
+  - VAC_TACH from U20 to C166: 99 mm, 4 vias, all 45/90. It leaves pad 6 straight west on F.Cu, then:
+    - runs on In2 beside VAC_CONTROL (0.28 mm centre to centre) from (-35.2, 43.2) to (-29.2, 16.6), west of the
+      shunt column, and on past VAC_CONTROL's via to (-28.3, 13.7);
+    - runs on B.Cu beside VAC_CONTROL's B.Cu run for 12 mm (x -28.1);
+    - runs on In2 on its own from (-26.7, 2.8) to the tab. VAC_CONTROL's B.Cu run has no room beside it at two pinch
+      points there, and with a higher price on leaving it the route dropped into In2 right under VAC_CONTROL (7 vias).
+      VAC_CONTROL's B.Cu crosses this In2 run once, at (-23.0, -7.7).
+  - The first route ran on its own, 3 mm west of VAC_CONTROL on In2. That enclosed a strip of the 3V3 plane, which
+    the filler removed: In2's main 3V3 piece went from 4512 to 4255 mm². Beside VAC_CONTROL it is 4456 mm².
+  - C16 (VCC decoupling, bottom side) has a B.Cu track from its GND pad into the pour and on to the GND via at
+    (-11.50, -28.70). R179's 3V3 via took one of its two thermal spokes.
+  - VAC_TACH has no IS* net within 2 mm. It is 1.6 mm from SC2 on In2, where it runs beside VAC_CONTROL; VAC_CONTROL is
+    closer.
+  - The new parts' fields are set out as on the board's other 0402s: reference on F.Fab, the rest hidden. CN10's are
+    hidden, as on the old CN10. Fields added from Python land visible on the silkscreen, unmirrored.
+
 ### Firmware for the v1.2 pinout (not written yet)
 
 - **G474** (`spindle-g474/`, branch `ucb-v1.1-bringup`; none of this is on Maslow-Main yet):
@@ -741,20 +797,27 @@ All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm ag
 
 ### Checks (as of this commit)
 
-- **ERC:** unchanged from v1.1 (42 `pin_not_driven`, 4 `power_pin_not_driven`, 153 library warnings, 130 `pin_to_pin`,
-  1 `no_connect_dangling`). The only differences are the two link `pin_to_pin` warnings moving from pins 14/17 to 43/44.
-  The schematic has not changed since.
-- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 192 warnings, the same ones as v1.1's
-  (compared item by item).
+- **ERC:** errors unchanged from v1.1 (42 `pin_not_driven`, 4 `power_pin_not_driven`). Warnings: 154 library warnings
+  (the fan change's new 3V3 symbol has the same "library not in the configuration" warning as the other 28), 127
+  `pin_to_pin`, 1 `no_connect_dangling`. The link change moved two `pin_to_pin` warnings from pins 14/17 to 43/44.
+  The fan change took four away (CN10's pins are now passive) and added one (C56 against the new 3V3 symbol).
+- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 186 warnings: v1.1's 192, less the old
+  CN10's six (compared item by item). The new parts add none.
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
-- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4512 mm² (v1.1: 4588). The old link's In2 runs are gone
-  (+18 mm²), and the three sense-ground reroutes slot it (−95 mm²). C44's and C49's 3V3 vias land in it. In2's two
-  GND islands: 622 and 109 mm², as before (the stage island +0.8 mm², where DETECTORLED's via by the column was).
-- **Vias:** 583 → 587.
-  - GND 131 → 134: C49's new GND via and the two stitching vias. C44 uses v1.1's GND via.
-  - VAC_CONTROL 3 → 4, DETECTORLED 6 → 5, TEMP2 5 → 6.
-  - BoardCOM1 7 → 7, BoardCOM2 4 → 4, INLA1 2 → 2, 3V3 48 → 48 (C44's and C49's two old vias out, two new in).
-- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2:
+- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4456 mm² (v1.1: 4588):
+  - the old link's In2 runs are gone (+18 mm²);
+  - the three sense-ground reroutes slot it (−95 mm²);
+  - VAC_TACH, CN10's new pads and R180's via take 56 mm².
+
+  C44's and C49's 3V3 vias land in it. In2's two GND islands: 622 and 109 mm², as before (the stage island +0.8 mm²,
+  where DETECTORLED's via by the column was).
+- **Vias:** 583 → 595.
+  - GND 131 → 136: C49's new GND via, the two stitching vias, and C166's and R180's. C44 uses v1.1's GND via.
+  - VAC_CONTROL 3 → 5 (R180's tap), DETECTORLED 6 → 5, TEMP2 5 → 6, VAC_TACH 0 → 4.
+  - 3V3 48 → 49 (R179's). BoardCOM1 7 → 7, BoardCOM2 4 → 4, INLA1 2 → 2 (C44's and C49's two old 3V3 vias out, two
+    new in).
+- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (the fan change leaves every figure
+  as it was):
   - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.01 to +0.02 mV against VSSA.
   - VSSA to the shunt pads: 18.9 → 8.0 mΩ.
   - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.09 / +0.06 / +0.05.
@@ -771,7 +834,10 @@ All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm ag
    - C44 at (-20.60, 58.95) and C49, now at (-14.30, 56.40);
    - the two stitching vias at (-7.75, 58.00) and (-6.25, 56.50);
    - VAC_CONTROL, TEMP2 and DETECTORLED's new In2 runs, along x -28.9 to -28.25 west of the stage GND island, and
-     their ends at (-27.82, 16.44), (-17.74, 10.46) and RT2.
+     their ends at (-27.82, 16.44), (-17.74, 10.46) and RT2;
+   - CN10 (the Nano-Fit) on its tab: does the plug clear the case and the neighbouring connectors?
+   - R179, C166 and R180 beside it, R180's via on VAC_CONTROL, and C16's new GND track;
+   - VAC_TACH from U20 pad 6 to C166.
 
    They were placed by script; DRC and the checks above are the only review so far.
 2. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
@@ -779,8 +845,12 @@ All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm ag
    - `#ONLY` coupling well under board 3's 0.15;
    - no common offset growing with speed;
    - `#GCAL` gains within about 10 %.
-4. Firmware: the USART1 move and the board detection above.
-5. Regenerate `jlcpcb/` only when the board is final.
+4. Firmware: the USART1 move and the board detection above, and the fan tach on PF1 (EXTI1 + TIM2, "Vacuum fan").
+5. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). From the fan's datasheet, check:
+   - the tach's pulses per revolution;
+   - that its PWM input reads 3.3 V as high;
+   - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
+6. Regenerate `jlcpcb/` only when the board is final.
 
 ## Tools
 
@@ -871,6 +941,15 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
   - `v1.2_senseground.py <dir> [--dry]`: the sense-ground fix, applied after `v1.2_link.py`. It moves VAC_CONTROL, TEMP2
     and DETECTORLED off the B.Cu between U20's west side and the shunt column, onto In2 (the same 45/90 A*). It asserts
     on the copper it replaces, and checks GND islands after the refill.
+  - `v1.2_fantach_sch.py <dir>` and `v1.2_fantach.py <dir> [--dry]`: the vacuum fan's tach, schematic then layout,
+    applied after `v1.2_senseground.py` (both assert on what they replace, so neither runs twice). The layout script:
+    - swaps CN10 in place;
+    - places R179, C166 and R180 at the nearest free spots, with their vias;
+    - routes the stubs and VAC_TACH by the same 45/90 A*. It adds a `hug` cost: on each layer, cells more than
+      0.3 mm outside VAC_CONTROL's clearance cost 3×, so a new signal shares a slot in the planes instead of fencing
+      off a strip of them.
+    - Lesson: `FOOTPRINT.SetField()` adds the field visible on the silkscreen, unmirrored. Hide it and move it to the
+      Fab layer, or DRC fills up with silk warnings.
   - `v1.2_whatif.py <in> <out> NET:LAYER:x0,y0,x1,y1 ...`: a copy of the board with those runs taken out and the
     zones refilled, for asking the model what moving them would do.
     Grid steps of 0.2-0.3 mm do not resolve narrow necks in the pours. Use `WIN=-46,14,4,78` at 0.15 mm or finer,

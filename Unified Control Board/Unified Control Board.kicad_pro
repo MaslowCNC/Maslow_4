@@ -711,6 +711,10 @@
       },
       {
         "netclass": "Fine",
+        "pattern": "VAC_TACH"
+      },
+      {
+        "netclass": "Fine",
         "pattern": "LED_A"
       },
       {
