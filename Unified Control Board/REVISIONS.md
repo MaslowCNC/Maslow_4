@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved), DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -355,6 +355,9 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
   - PA2 and PA3 become no-connects. The two nets had no other nodes. The title block is Rev 1.2.
 - **Layout** (`tools/v1.2_link.py`): below. Both nets are routed on F.Cu and B.Cu. C44 and C49 moved to make room,
   and two GND stitching vias keep the sense ground no worse than v1.1's.
+- **Sense ground** (`tools/v1.2_senseground.py`): VAC_CONTROL, TEMP2 and DETECTORLED moved off the B.Cu between U20's
+  west side and the shunt column, onto In2. That gives back v1.0's ground path from VSSA to the shunts ("The sense
+  ground: what v1.1 changed, and the options").
 
 ### Pin checks
 
@@ -677,6 +680,39 @@ All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm ag
 - Lesson for later reroutes near the sense area: run `v1.2_gnddrop.py`, not only the island check. v1.1's route
   review cut no island, yet it moved VSSA's tie-in.
 
+**Done: option 1** (`tools/v1.2_senseground.py`, chosen 2026-12-08).
+- What changed. Each net keeps its route from U20 to the via where it used to drop to B.Cu, near (-33, 43). From
+  there it is routed again, 45/90:
+  - never on B.Cu between x -38 and -17, y 17 to 46;
+  - never through an In2 GND island (In2 elsewhere is the 3V3 plane, which these slow lines may slot);
+  - F.Cu in that box only at 3× the cost;
+  - 1 mm from the IS* nets, never on In1.
+- The routes:
+  - **VAC_CONTROL**: In2 north along x -28.9 to a via at (-28.25, 16.44), then B.Cu into its kept run at
+    (-27.82, 16.44). It loses 29.8 mm of B.Cu and gains 29.7 mm of In2. Vias 3 → 4.
+  - **DETECTORLED**: In2 north along x -28.6 and north-east above the stage GND island, then F.Cu for the last 4 mm
+    into its via at (-17.74, 10.46). Its old F.Cu run from that via down to the column (20.5 mm) goes too, with the via
+    there. The via at (-33.59, 43.16) is left with In2 on both sides, so it goes. Vias 6 → 5.
+  - **TEMP2**: In2 north along x -28.25, then east along y 21.05 above the stage GND island to a via at
+    (-16.95, 21.05). From there 3.8 mm of B.Cu, east of the box, runs to RT2 pad 1. Vias 5 → 6.
+- The model on the routed board lands on the upper bound or just inside it:
+
+  | | v1.2 before | v1.2 with the fix | v1.0 |
+  |---|---|---|---|
+  | supply return, mV per A | 8.2-9.9 | −0.01 to +0.02 | 0.14-0.16 |
+  | VSSA to the shunt pads, mΩ | 14.9 | 8.0 | 11.0 |
+  | motor 1 alone → M2 a / b / c | +0.24 / +0.17 / +0.16 | +0.09 / +0.06 / +0.05 | +0.00 / −0.03 / −0.03 |
+  | motor 2 alone → M1 a / b / c | +0.09 / +0.02 / +0.01 | +0.05 / +0.02 / +0.02 | +0.09 / +0.05 / +0.05 |
+  | gains M1 a / b / c | 0.86 / 1.01 / 1.13 | 1.05 / 0.96 / 0.99 | |
+  | gains M2 a / b / c | 0.99 / 1.06 / 0.95 | 0.94 / 1.08 / 0.99 | |
+
+  The 0.1 mm step gives the same coupling and gains to within 0.003, and 8.7 mΩ from VSSA to the pads.
+- Distances to the sense nets:
+  - The audit's switching-net table is unchanged.
+  - VAC_CONTROL and DETECTORLED are more than 2 mm from every IS* net, on the same or the adjacent layer.
+  - TEMP2's new In2 run crosses SC2's B.Cu track. SC2 is a 5 mΩ shunt node, and TEMP2 a slow thermistor line.
+  - TEMP2 is still 0.3 mm from ISC1 by U20, where pads 23 and 24 sit side by side. That copper is unchanged.
+
 ### Firmware for the v1.2 pinout (not written yet)
 
 - **G474** (`spindle-g474/`, branch `ucb-v1.1-bringup`; none of this is on Maslow-Main yet):
@@ -711,14 +747,19 @@ All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm ag
 - **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 192 warnings, the same ones as v1.1's
   (compared item by item).
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
-- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4606 mm² (v1.1: 4588), because the old link's In2 runs are
-  gone. C44's and C49's 3V3 vias land in it. In2's two GND islands are unchanged.
-- **Vias:** 583 → 586, all in GND (131 → 134): C49's new GND via and the two stitching vias. C44 uses v1.1's GND via.
-  BoardCOM1 7 → 7, BoardCOM2 4 → 4, INLA1 2 → 2, 3V3 48 → 48 (C44's and C49's two old vias out, two new in).
-- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm): v1.1 → v1.2:
-  - 1 A of supply return moves the shunt pads 11.2-13.0 → 8.2-9.9 mV against VSSA.
-  - VSSA to the shunt pads: 18.9 → 14.9 mΩ.
-  - Motor-to-motor coupling and the fitted gains are unchanged (table above).
+- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4512 mm² (v1.1: 4588). The old link's In2 runs are gone
+  (+18 mm²), and the three sense-ground reroutes slot it (−95 mm²). C44's and C49's 3V3 vias land in it. In2's two
+  GND islands: 622 and 109 mm², as before (the stage island +0.8 mm², where DETECTORLED's via by the column was).
+- **Vias:** 583 → 587.
+  - GND 131 → 134: C49's new GND via and the two stitching vias. C44 uses v1.1's GND via.
+  - VAC_CONTROL 3 → 4, DETECTORLED 6 → 5, TEMP2 5 → 6.
+  - BoardCOM1 7 → 7, BoardCOM2 4 → 4, INLA1 2 → 2, 3V3 48 → 48 (C44's and C49's two old vias out, two new in).
+- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2:
+  - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.01 to +0.02 mV against VSSA.
+  - VSSA to the shunt pads: 18.9 → 8.0 mΩ.
+  - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.09 / +0.06 / +0.05.
+  - Motor 2 → motor 1 coupling +0.10 / +0.02 / +0.01 → +0.05 / +0.02 / +0.02.
+  - Fitted gains M1 0.85 / 1.01 / 1.15 → 1.05 / 0.96 / 0.99, M2 0.99 / 1.06 / 0.95 → 0.94 / 1.08 / 0.99.
 
 ### Still to do for v1.2
 
@@ -728,13 +769,16 @@ All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm ag
    - the two link routes from pads 43/44;
    - the INLA1 move under U20;
    - C44 at (-20.60, 58.95) and C49, now at (-14.30, 56.40);
-   - the two stitching vias at (-7.75, 58.00) and (-6.25, 56.50).
+   - the two stitching vias at (-7.75, 58.00) and (-6.25, 56.50);
+   - VAC_CONTROL, TEMP2 and DETECTORLED's new In2 runs, along x -28.9 to -28.25 west of the stage GND island, and
+     their ends at (-27.82, 16.44), (-17.74, 10.46) and RT2.
 
    They were placed by script; DRC and the checks above are the only review so far.
 2. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
-3. The sense ground: pick an option ("The sense ground: what v1.1 changed, and the options"). The model traces
-   board 3's common offset and most of its motor-to-motor coupling to VAC_CONTROL, TEMP2 and DETECTORLED on B.Cu west
-   of the shunt column. v1.2's stitching vias only win back what the link runs cost, and a bit more.
+3. Check the sense-ground fix on hardware once a v1.2 board exists. Expected:
+   - `#ONLY` coupling well under board 3's 0.15;
+   - no common offset growing with speed;
+   - `#GCAL` gains within about 10 %.
 4. Firmware: the USART1 move and the board detection above.
 5. Regenerate `jlcpcb/` only when the board is final.
 
@@ -824,6 +868,9 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
 
     `--ref X,Y,R` measures against one point of the column instead of VSSA (a star tie). `--flow prefix` maps where
     1 A from VSSA to the pads runs, per layer.
+  - `v1.2_senseground.py <dir> [--dry]`: the sense-ground fix, applied after `v1.2_link.py`. It moves VAC_CONTROL, TEMP2
+    and DETECTORLED off the B.Cu between U20's west side and the shunt column, onto In2 (the same 45/90 A*). It asserts
+    on the copper it replaces, and checks GND islands after the refill.
   - `v1.2_whatif.py <in> <out> NET:LAYER:x0,y0,x1,y1 ...`: a copy of the board with those runs taken out and the
     zones refilled, for asking the model what moving them would do.
     Grid steps of 0.2-0.3 mm do not resolve narrow necks in the pours. Use `WIN=-46,14,4,78` at 0.15 mm or finer,
