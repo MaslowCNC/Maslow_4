@@ -228,6 +228,34 @@ for mname, refs in MOTORS.items():
         print("     %s: %+.3f %+.3f" % (ph, E[x, 0], E[x, 1]))
     print("  %s  fitted corrections (as #GCAL): a %.3f  b %.3f  c %.3f   (residual %.3f A rms per amp)" % (
         mname, c[0], c[1], c[2], math.sqrt(np.mean((M @ c) ** 2))))
+# Cross-coupling, as board 3 measured it with one motor driven alone (BRINGUP.md "Board 3 at 36 V"): each motor
+# driven alone with a balanced set; the error on every channel is fitted as k * i_a + l * i_beta of the driven motor
+# (k = in phase with the driven motor's phase A).  Printed: k for the other motor's three channels, and the driven
+# motor's own three channels as amplitudes relative to the true current (1.00 = no error).
+ALL = [r for refs in MOTORS.values() for r in refs]
+cross = {}
+for mname, refs in MOTORS.items():
+    cols_ = []
+    for y in range(2):
+        d, _ = drops({refs[y]: 1.0, refs[2]: -1.0})
+        cols_.append(np.array([-d[r] / R_SHUNT for r in ALL]))
+    cross[mname] = cols_
+for mname, refs in MOTORS.items():
+    other = [m for m in MOTORS if m != mname][0]
+    th = np.linspace(0, 2 * math.pi, 48, endpoint=False)
+    ia, ib = np.cos(th), np.cos(th - 2 * math.pi / 3)
+    ic = -ia - ib
+    ibeta = (ib - ic) / math.sqrt(3)
+    err = np.outer(cross[mname][0], ia) + np.outer(cross[mname][1], ib)      # 6 x 48
+    X = np.vstack([ia, ibeta]).T
+    kl = np.linalg.lstsq(X, err.T, rcond=None)[0]                          # 2 x 6
+    own = [ALL.index(r) for r in refs]
+    oth = [ALL.index(r) for r in MOTORS[other]]
+    true = np.vstack([ia, ib, ic])
+    amp = [np.sqrt(np.mean((true[x] + err[own[x]]) ** 2)) / np.sqrt(np.mean(true[x] ** 2)) for x in range(3)]
+    print("  %s driven alone: %s a / b / c in phase with its phase A current %+.3f %+.3f %+.3f (quadrature %+.3f %+.3f %+.3f); "
+          "its own a / b / c read %.3f %.3f %.3f" % (mname, other, kl[0, oth[0]], kl[0, oth[1]], kl[0, oth[2]],
+                                                      kl[1, oth[0]], kl[1, oth[1]], kl[1, oth[2]], amp[0], amp[1], amp[2]))
 # DC return: 1 A from the bulk capacitors' GND pads (C74, C75, C60, C10) to the window's top edge (towards the XT60)
 src = []
 for ref in ("C74", "C75", "C60", "C10"):

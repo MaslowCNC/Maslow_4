@@ -532,6 +532,29 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
       just resolves, so on v1.1 small copper changes swing the gains.
     - The two motors show the same pattern because of the column's order. From the top it runs C2 B2 A2 | A1 B1 C1: both
       A shunts sit in the middle and both C shunts at the ends.
+  - **Cross-coupling between the motors** (board 3, 19:00, one motor driven alone with `#ONLY`). This is the root
+    cause of both findings above.
+    - Measured: motor 1 alone puts 0.42 / 0.43 / 0.41 A, in phase, on motor 2's channels (15.5 % of motor 1's phase
+      A). Motor 2 alone puts 7.5 % / 3 % / 3 % on M1 a / b / c.
+    - `#GCAL` drives both motors at once, so it measured this coupling. Driven alone, motor 2 is within 4 %.
+    - `v1.2_gnddrop.py` now prints this coupling. On a window round the shunts and U20 (`WIN=-46,14,4,78`) it
+      converges at 0.15 / 0.125 / 0.1 mm steps. The whole-board runs at 0.2-0.3 mm do not converge; prefer this
+      window.
+
+      | coefficient | v1.0 model | v1.1 model | board 3 |
+      |---|---|---|---|
+      | motor 1 alone → M2 a / b / c | +0.00 / −0.03 / −0.03 | +0.25 / +0.18 / +0.17 | 0.15 / 0.15 / 0.15 |
+      | motor 2 alone → M1 a / b / c | +0.09 / +0.05 / +0.05 | +0.10 / +0.02 / +0.01 | 0.075 / 0.03 / 0.03 |
+      | motor 1 alone, own a / b / c vs their mean | flat | +18 / −7 / −11 % | +11 / +2 / −13 % |
+
+    - So the coupling from motor 1 into motor 2 is new in v1.1, and its size and shape come out of the GND copper
+      alone. The model runs a little high, as it would if the outer copper is thicker than the 35 µm it assumes
+      (plating).
+    - The mechanism: the shunt GND pads sit in one column, motor 2's at the north end and motor 1's at the south, A2 next
+      to A1. Motor 1's phase-A current returns south through the column to B1/C1. Motor 2's pads hang off the north
+      end, carrying none of it, so they ride at R113's potential, which on v1.1 is lifted against VSSA's tie-in.
+    - Not done yet: finding the copper change (v1.0 → v1.1) that moved VSSA's tie-in. The model can do it: compare
+      the GND masks and potentials of the two boards round the column, then patch candidate regions.
   - **For v1.2** (proposed, not done):
     - Give U20's analog ground (VSSA and the sense filter capacitors' ground) a defined, short, wide connection to the
       shunt column, joining it at one point between R143 and R113, where the two A shunts meet.
