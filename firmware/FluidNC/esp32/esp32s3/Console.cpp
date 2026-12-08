@@ -1,13 +1,17 @@
 #include <sdkconfig.h>
 #include <esp_idf_version.h>
 
-#if defined(CONFIG_TINYUSB_CDC_ENABLED) && defined(IDFBUILD)
-#    include "USBCDCChannel_IDF.h"
-#else
-#    include "USBCDCChannel.h"
-#endif
+#include "Platform.h"  // MAX_N_USB_CDC
+
+#if MAX_N_USB_CDC
+#    if defined(CONFIG_TINYUSB_CDC_ENABLED) && defined(IDFBUILD)
+#        include "USBCDCChannel_IDF.h"
+#    else
+#        include "USBCDCChannel.h"
+#    endif
 
 USBCDCChannel CDCChannel(true);
+#endif
 
 #include "UartChannel.h"
 
@@ -23,14 +27,13 @@ public:
         uart0->begin(BAUD_RATE, UartData::Bits8, UartStop::Bits1, UartParity::None);
         UartChannel::init(uart0);
 
+#if MAX_N_USB_CDC
         // Init CDC from NVS web setting (before config load so boot
         // diagnostics are visible on boards without a USB-serial chip).
         // If USB host is later configured, UsbHostUart::begin() tears
         // down TinyUSB and takes over the USB port.
         static auto* cdc_enable = new EnumSetting("USB CDC Enable", WEBSET, WG, NULL, "USBCDC/Enable", true, &onoffOptions);
-        // TEMPORARY bench-debug: keep USB in JTAG/serial mode (no TinyUSB CDC)
-        // so openocd can attach and esptool can flash without the BOOT button.
-        if (false && cdc_enable->get()) {
+        if (cdc_enable->get()) {
             CDCChannel.init();
             // Give a USB CDC terminal emulator time to enumerate and connect
             // before any startup/boot messages are sent, so boards with only
@@ -38,6 +41,7 @@ public:
             // their early log output to a terminal that hasn't opened yet.
             delay_ms(1000);
         }
+#endif
     }
 };
 UartConsole Uart0;
