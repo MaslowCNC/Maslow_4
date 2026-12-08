@@ -1,6 +1,7 @@
-# v1.2_link.py <board dir> [--dry] [--only NET] [--keep-is MM]: the v1.2 layout change, applied to v1.1's board after
+# v1.2_link.py <board dir> [--dry] [--keep-is MM]: the v1.2 layout change, applied to v1.1's board after
 # tools/v1.2_schematic.py.  Run with KiCad 10's Python.  Kept as the record; it asserts on v1.1's copper, so it does
-# not run twice.  So far it has been applied with --only BoardCOM2 (REVISIONS.md, v1.2: BoardCOM1 waits on a decision).
+# not run twice (to run it again, put v1.1's board back first: git show 94d0de994:"Unified Control Board/Unified
+# Control Board.kicad_pcb").
 #
 # The XY <-> G474 link moves from U20 pads 14/17 (PA2/PA3) to pads 43/44 (PA9/PA10), on U20's east side:
 #  1. Each net's copper near U20 is removed; the part out to U8 stays as it was:
@@ -10,28 +11,29 @@
 #       BoardCOM2 (G474 RX): kept from (-4.1, 56.52) on B.Cu.  Removed: the route from pad 17 under U20 (F.Cu within
 #         0.15-0.18 mm of ISA1 for ~7 mm) and its B.Cu / In2 run past SA2 and SB1.
 #  1b. INLA1's first stretch under U20 moves 1.85 mm further in (same layer), to free a via spot behind pad 44.
+#  1c. C44 / C49 (3V3 decoupling) come out of the one gap where both nets can cross SA2's B.Cu run on F.Cu.
 #  2. U20's pad nets follow the schematic: pad 43 BoardCOM1, pad 44 BoardCOM2, pads 14/17 unconnected.
 #  3. The nets are routed again from their new pads to those junctions: 45/90 only (an A* over 45/90 moves on a grid
 #     laid through the pad centre, a cost per 45 degrees of bend, no turn sharper than 90 degrees, also not where the
-#     new route meets the kept one), 0.15 mm track, 0.6/0.3 vias, F.Cu and B.Cu (In2 only east of x -24.8 at 4x the
-#     cost; never In1).  Clearance: each net class's rule + 0.05 mm (to Fine nets 0.15, Default 0.2, Power 0.25).  No
-#     copper of the new routes, track or via, comes within --keep-is (default 1.0 mm, edge to edge) of the six sense
-#     nets IS[ABC][12] on any layer; cells within 3 mm of them cost 2.5x (within 1 mm of the shunt-side S[ABC][12]
-#     1.5x).  BoardCOM2 goes first, with BoardCOM1's via spot east of pad 43 held as real copper.
-#  4. (BoardCOM1 only) a 3V3 via for C44 / C49: not enough yet, see REVISIONS.md.
+#     new route meets the kept one), 0.15 mm track, 0.6/0.3 vias, F.Cu and B.Cu only (never In1, the VCC plane, nor
+#     In2, the 3V3 plane).  Clearance: each net class's rule + 0.05 mm (to Fine nets 0.15, Default 0.2, Power 0.25).
+#     No copper of the new routes, track or via, comes within --keep-is (default 1.0 mm, edge to edge) of the six
+#     sense nets IS[ABC][12] on any layer; cells within 3 mm of them cost 2.5x (within 1 mm of the shunt-side
+#     S[ABC][12] 1.5x).  BoardCOM2 goes first, with BoardCOM1's way out of the pocket by pad 43 held as real copper.
+#  4. C44 / C49 go back at the nearest free spots, each pad tied to a via of its net, without cutting GND off.
 #  5. Zones refilled, board saved.  Then DRC with schematic parity, and tools/repair.py --list for GND islands.
-import sys, os, re, math, json, heapq, collections
+import sys, os, re, math, heapq, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import pcbnew
 import kirouter as kr
+from gndislands import cut_off_islands
 
 TO, MM = pcbnew.ToMM, pcbnew.FromMM
 args = sys.argv[1:]
 D = args[0].rstrip("/") + "/"
 PCB = D + "Unified Control Board.kicad_pcb"
 DRY = "--dry" in args
-ONLY = args[args.index("--only") + 1] if "--only" in args else None
 KEEP_IS = float(args[args.index("--keep-is") + 1]) if "--keep-is" in args else 1.0
 SOFT_IS, SOFT_S = 3.0, 1.0
 W, VIA_D, VIA_H = 0.15, 0.6, 0.3
@@ -44,12 +46,8 @@ STEP, BEND, VIA_COST = 0.05, 0.6, 5.0
 STRAIGHT = 0.8   # mm straight out of the pad (centre) before the first bend or via: 0.05 mm past the pad's end
 IS = re.compile(r"IS[ABC][12]")
 SHUNT = re.compile(r"S[ABC][12]")
-LAYERS = ("F.Cu", "B.Cu", "In2.Cu")
-# In2 (the 3V3 plane) only east of x -24.8 (past the ends of U20's east pads), at 4x the cost of a track on
-# F.Cu or B.Cu: east of U20 SA2 walls off B.Cu and the top layer has room for one track past C44 / C49 and U9_SYNC.
-# v1.1's BoardCOM2 crossed SA2 on In2 at the same place.  In1 (the VCC plane) is never used.
-LAYER_COST = {"F.Cu": 1.0, "B.Cu": 1.0, "In2.Cu": 4.0}
-IN2_XMIN = -24.8
+LAYERS = ("F.Cu", "B.Cu")         # never In1 (the VCC plane) nor In2 (the 3V3 plane)
+LAYER_COST = {"F.Cu": 1.0, "B.Cu": 1.0}
 b = pcbnew.LoadBoard(PCB)
 dru = open(D + "Unified Control Board.kicad_dru").read()
 KEEP = []   # every item added to or taken off the board stays referenced here, or SWIG may free it under the board
@@ -145,6 +143,38 @@ for a, c in zip(NEW_INLA1, NEW_INLA1[1:]):
 print("INLA1 under U20: %s -> %s" % (" ".join("(%.2f,%.2f)" % o[0] for o in OLD_INLA1) + " (%.2f,%.2f)" % OLD_INLA1[-1][1],
                                       " ".join("(%.2f,%.2f)" % q for q in NEW_INLA1)))
 
+# ------------------------------------------------------------------ 1c. C44 / C49 make way
+# East of U20, SA2's B.Cu run walls off the board from y 42 to 63, so both link nets cross it on F.Cu.  The only gap
+# there is between U9_SYNC (y 56.6) and C44 / C49 (1 uF 0402 + 100 nF 0603, general 3V3 decoupling from the root
+# sheet's capacitor bank, with C40 / C42 / C54), and it takes one track.  The two capacitors and their 3V3 tracks and
+# vias are taken out here, the nets routed, and the capacitors put back (step 4) at the nearest spot that fits, each
+# with its own 3V3 and GND via.
+CAPS = {"C44": (-20.7, 58.545), "C49": (-19.3, 58.7)}
+cap_home = {}
+gone = []
+for ref, home in CAPS.items():
+    fp = b.FindFootprintByReference(ref)
+    assert math.dist(P(fp.GetPosition()), home) < 0.01, (ref, "moved?")
+    cap_home[ref] = (P(fp.GetPosition()), fp.GetOrientationDegrees())
+    p3 = [p for p in fp.Pads() if p.GetNetname() == "3V3"][0]
+    for t in list(b.GetTracks()):
+        if t.GetNetname() == "3V3" and t.GetClass() == "PCB_TRACK" and (p3.HitTest(t.GetStart()) or p3.HitTest(t.GetEnd())):
+            if t not in gone:
+                gone.append(t)
+ends = set()
+for t in gone:
+    ends.add(P(t.GetStart())); ends.add(P(t.GetEnd()))
+for t in list(b.GetTracks()):
+    if t.GetClass() == "PCB_VIA" and t.GetNetname() == "3V3" and any(math.dist(P(t.GetPosition()), e) < 0.01 for e in ends):
+        gone.append(t)
+assert sum(1 for t in gone if t.GetClass() == "PCB_VIA") == 2 and len(gone) == 5, ("C44/C49 3V3 copper not as on v1.1", len(gone))
+for t in gone:
+    b.Remove(t)
+    KEEP.append(t)
+for ref in CAPS:                                  # parked off the board until step 4
+    b.FindFootprintByReference(ref).SetPosition(V((150.0, 150.0 + 5 * list(CAPS).index(ref))))
+print("C44, C49: taken out with their 3V3 tracks and vias (%d items)" % len(gone))
+
 # ------------------------------------------------------------------ 2. pad nets
 def net_named(name):
     ni = b.FindNet(name)
@@ -236,8 +266,6 @@ def route45(net, A, A_dirs, Z, Z_layer, Z_dir, region):
     blk, cost = [], []
     for ln in LAYERS:
         m = R.blocked(ln, net, 0.10 + MARGIN + W / 2.0) | class_mask(R, ln, net, W / 2.0) | near_mask(R, IS, (ln,), KEEP_IS + W / 2.0)
-        if ln == "In2.Cu":
-            m[:, :max(0, int(math.ceil((IN2_XMIN - g.x0) / g.step)))] = True
         blk.append(m)
         c = np.full((g.ny, g.nx), LAYER_COST[ln])
         c[near_mask(R, IS, (ln,), SOFT_IS + W / 2.0)] *= 2.5
@@ -419,55 +447,272 @@ def describe(net, runs):
 
 
 REGION = (-31.0, 44.0, 18.0, 67.0)
-HOLD_NET = "BoardCOM1"
-E1 = (-24.575, 57.6)    # pad 43's via: 1.25 mm straight east of the pad, 0.05 mm below its centre line
-hold = []
-for item in ("track", "via"):
-    if item == "track":
-        t = pcbnew.PCB_TRACK(b)
-        t.SetStart(V(P(pad["43"].GetPosition()))); t.SetEnd(V((E1[0], P(pad["43"].GetPosition())[1]))); t.SetWidth(MM(W))
-        t.SetLayer(pcbnew.F_Cu)
-    else:
-        t = pcbnew.PCB_VIA(b)
-        t.SetPosition(V(E1)); t.SetWidth(MM(VIA_D)); t.SetDrill(MM(VIA_H))
-        t.SetViaType(pcbnew.VIATYPE_THROUGH); t.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
-    t.SetNet(b.FindNet(HOLD_NET))
-    b.Add(t); hold.append(t); KEEP.append(t)
-plans = [("BoardCOM2", pad["44"]), ("BoardCOM1", pad["43"])]
-for net, pd in plans:
-    if net == HOLD_NET:
-        for t in hold:
+# Order.  Pads 43/44 sit in a pocket: on F.Cu INHC2 runs in front of pads 40-43 and C143's 3V3 via sits 1.9 mm out;
+# on B.Cu C143's via, R163 / R164 (the INHA2 / INHB2 gate pull-downs, on B.Cu) and INHB2's via (-23.65, 58.4) with
+# its run north-east close it, and the only way out is south-east past INHB2's via.  Pad 44 (BoardCOM2) leaves west
+# to a via under the chip, pad 43 (BoardCOM1) east to a via in the pocket at (-24.575, 57.55).  If BoardCOM2 takes
+# the inside line past INHB2's via, BoardCOM1 is shut in and can only loop round BoardCOM2's via under the chip.  So
+# BoardCOM2 goes first with BoardCOM1's way out held as real copper (pad stub, via, B.Cu run to (-23.125, 58.95)),
+# then the hold comes off and BoardCOM1 is routed from its pad.
+HOLD = {"BoardCOM1": [("F.Cu", [P(pad["43"].GetPosition()), (-24.575, 57.55)]),
+                      ("B.Cu", [(-24.575, 57.55), (-24.575, 58.3), (-23.925, 58.95), (-23.125, 58.95)])]}
+held = add("BoardCOM1", HOLD["BoardCOM1"])
+routed = {}
+for net in ("BoardCOM2", "BoardCOM1"):
+    if net == "BoardCOM1":
+        for t in held:
             b.Remove(t)
-    if ONLY and net != ONLY:
-        print("%s: not routed (--only %s)" % (net, ONLY))
-        continue
-    A = P(pd.GetPosition())
+    A = P(pad["44" if net == "BoardCOM2" else "43"].GetPosition())
     J, jl, jd = JUNCTION[net]
     runs = route45(net, A, ((1, 0), (-1, 0)), J, jl, jd, REGION)
     assert runs, (net, "no route")
     describe(net, runs)
     add(net, runs)
+    routed[net] = runs
 
-# ------------------------------------------------------------------ 4. C44 / C49 keep their 3V3 plane
-# BoardCOM1's In2 run closes the gap that joined a piece of the In2 3V3 plane to the rest (the piece between INHA2's
-# In2 run, a GND In2 track, SA1, SB1 and the new run).  It holds the 3V3 vias of C44 (-21.03, 57.21) and C49
-# (-18.3, 58.0) (1 uF + 100 nF on 3V3, east of U20), their only plane connections.  Their 3V3 pads are joined by a
-# top-layer track at y 58.0, just south of the run: a new 3V3 via on that track, 0.4 mm below it, lands in the main
-# plane and ties the piece (through the two old vias) back to the rest.
-# (Not enough yet: the new via lands in a second piece cut off between the run and TEMP2's In2 run.)
-if ONLY != "BoardCOM2":
-    LINK = [(-20.7, 58.0), (-19.3, 58.0)]
-    assert any(t.GetClass() == "PCB_TRACK" and t.GetNetname() == "3V3" and
-               sorted([P(t.GetStart()), P(t.GetEnd())]) == sorted(LINK) for t in b.GetTracks()), "C44-C49 3V3 link moved?"
-    STITCH = [(-20.0, 58.0), (-20.0, 58.4)]
-    t = pcbnew.PCB_TRACK(b)
-    t.SetStart(V(STITCH[0])); t.SetEnd(V(STITCH[1])); t.SetWidth(MM(0.3)); t.SetLayer(pcbnew.F_Cu); t.SetNet(b.FindNet("3V3"))
-    b.Add(t); KEEP.append(t)
-    v = pcbnew.PCB_VIA(b)
-    v.SetPosition(V(STITCH[-1])); v.SetWidth(MM(VIA_D)); v.SetDrill(MM(VIA_H)); v.SetViaType(pcbnew.VIATYPE_THROUGH)
-    v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu); v.SetNet(b.FindNet("3V3"))
-    b.Add(v); KEEP.append(v)
-    print("C44/C49: new 3V3 via at (%.2f, %.2f)" % STITCH[-1])
+# ------------------------------------------------------------------ 4. C44 / C49 back
+# Zones refilled first, so the plane checks below see the new routes.  C44 first, then C49: each goes to the free spot
+# nearest its old place (0.1 mm grid, rotations 90 / 270 / 0 / 180, within 8 mm) that, refilled, leaves no GND island
+# cut off (tools/gndislands.py; C49 placed first took the gap south of the link tracks, and its 3V3 pad, track and
+# via cut the GND round U20 pad 47, C143 and R163-R165 off on both outer layers), on F.Cu as before:
+#   its pads clear of other nets by the Default rule + 0.05 mm (0.2 mm) and 0.1 mm clear of every via (no via in a
+#   pad), its courtyard clear of other F.Cu courtyards (C44's of C49's too);
+#   each pad tied to a via of its net by a 0.3 mm track, straight (along the capacitor, 45 degrees off it or square to
+#   it; never back over the other pad): a GND via already there if one is in reach (v1.1's GND vias beside the old
+#   spots, (-21.7, 59.6) and (-18.3, 59.4), were the capacitors' own), else a new 0.6/0.3 via, its edge 0.15 mm or
+#   more off the pad, clear on every layer, 0.1 mm or more from other vias' edges, 1 mm from the sense nets, and in
+#   its plane: a 3V3 via 0.35 mm inside In2's 3V3 fill, a GND via 0.35 mm inside B.Cu's GND fill.  Existing vias
+#   first, then the shortest track.  The GND pads also join the F.Cu pour (zone connection solid, as on v1.1).
+CAP_W = 0.3
+CLR = 0.15 + MARGIN          # 3V3 and GND are Default class
+
+
+def cap_masks(R):
+    g = R.grid
+    padblk = {n: R.blocked("F.Cu", n, CLR) for n in ("3V3", "GND")}
+    trkblk = {n: R.blocked("F.Cu", n, CLR + CAP_W / 2.0) for n in ("3V3", "GND")}
+    viablk = {}
+    for n in ("3V3", "GND"):
+        m = np.zeros((g.ny, g.nx), dtype=bool)
+        for ln in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
+            m |= R.blocked(ln, n, CLR + VIA_D / 2.0, for_via=True)
+        m |= near_mask(R, IS, ("F.Cu", "In2.Cu", "B.Cu"), KEEP_IS + VIA_D / 2.0)
+        for z in R._zones():
+            if z.GetIsRuleArea() and z.GetDoNotAllowVias() and R._near(z):
+                ps = pcbnew.SHAPE_POLY_SET(z.Outline())
+                ps.Inflate(MM(VIA_D / 2.0), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, kr.ERR)
+                for pts in kr.poly_outlines(ps):
+                    g.fill(m, pts)
+        viablk[n] = m
+    inplane = {}
+    for n, ln in (("3V3", "In2.Cu"), ("GND", "B.Cu")):
+        m = np.zeros((g.ny, g.nx), dtype=bool)
+        L = b.GetLayerID(ln)
+        for z in b.Zones():
+            if z.GetIsRuleArea() or z.GetNetname() != n or not z.IsOnLayer(L) or not R._near(z):
+                continue
+            ps = pcbnew.SHAPE_POLY_SET(z.GetFilledPolysList(L))
+            ps.Inflate(-MM(0.35), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, kr.ERR)
+            for k in range(ps.OutlineCount()):
+                ol = ps.Outline(k)
+                g.fill(m, [(TO(ol.CPoint(i).x), TO(ol.CPoint(i).y)) for i in range(ol.PointCount())])
+                for h in range(ps.HoleCount(k)):
+                    hl = ps.Hole(k, h)
+                    g.fill(m, [(TO(hl.CPoint(i).x), TO(hl.CPoint(i).y)) for i in range(hl.PointCount())], value=False)
+        inplane[n] = m
+    near_via = {0.1 + VIA_D / 2.0: np.zeros((g.ny, g.nx), dtype=bool), VIA_D + 0.1: np.zeros((g.ny, g.nx), dtype=bool)}
+    for t in b.GetTracks():
+        if t.GetClass() == "PCB_VIA" and R._near(t):
+            c = P(t.GetPosition())
+            for r, m in near_via.items():
+                g.fill(m, [(c[0] + r * math.cos(k * math.pi / 16), c[1] + r * math.sin(k * math.pi / 16)) for k in range(32)])
+    padblk = {n: m | near_via[0.1 + VIA_D / 2.0] for n, m in padblk.items()}
+    viablk = {n: m | near_via[VIA_D + 0.1] for n, m in viablk.items()}
+    return padblk, trkblk, viablk, inplane
+
+
+def crt_boxes(R, skip):
+    out = []
+    for o in b.GetFootprints():
+        if o.GetReference() in skip or o.GetLayer() != pcbnew.F_Cu or not R._near(o):
+            continue
+        o.BuildCourtyardCaches()
+        cy = o.GetCourtyard(b.GetLayerID("F.CrtYd"))
+        bb = cy.BBox() if cy.OutlineCount() else o.GetBoundingBox(False)
+        out.append((TO(bb.GetLeft()), TO(bb.GetTop()), TO(bb.GetRight()), TO(bb.GetBottom())))
+    return out
+
+
+def cap_spots(ref, anchor, radius=8.0):
+    """placements for ref, nearest its old place first: (x, y, rot, distance, pads, per-pad (track length, skew,
+    track start, via, existing via?)); the footprint is left where the last one put it"""
+    fp = b.FindFootprintByReference(ref)
+    R = kr.Router(b, dru, (anchor[0] - radius - 3, anchor[1] - radius - 3, anchor[0] + radius + 3, anchor[1] + radius + 3), step=0.05)
+    g = R.grid
+    padblk, trkblk, viablk, inplane = cap_masks(R)
+    crt = crt_boxes(R, {ref})
+
+    def free(mask, x, y):
+        i, j = g.ij(x, y)
+        return 0 <= i < g.nx and 0 <= j < g.ny and not mask[j, i]
+
+    def off_box(q, box):
+        return math.hypot(max(box[0] - q[0], 0, q[0] - box[2]), max(box[1] - q[1], 0, q[1] - box[3]))
+
+    def via_options(p, other, c):
+        """(track length, skew, pad centre, via) for pad p, one per direction, shortest first"""
+        n = p.GetNetname()
+        pc = P(p.GetPosition())
+        bb = p.GetBoundingBox()
+        hx, hy = TO(bb.GetWidth()) / 2.0, TO(bb.GetHeight()) / 2.0
+        ax, ay = pc[0] - c[0], pc[1] - c[1]
+        la = math.hypot(ax, ay)
+        ax, ay = ax / la, ay / la
+        ob = other.GetBoundingBox()
+        obox = (TO(ob.GetLeft()), TO(ob.GetTop()), TO(ob.GetRight()), TO(ob.GetBottom()))
+        opts = []
+        for dx, dy in DIRS:
+            ux, uy = dx / math.hypot(dx, dy), dy / math.hypot(dx, dy)
+            if ux * ax + uy * ay < -1e-6:
+                continue                       # not back towards the other pad
+            edge = min(hx / abs(ux) if ux else 1e9, hy / abs(uy) if uy else 1e9)
+            for k in range(25):
+                d = edge + 0.15 + VIA_D / 2.0 + 0.05 * k
+                vp = (pc[0] + ux * d, pc[1] + uy * d)
+                if not free(viablk[n], *vp):
+                    continue
+                vi, vj = g.ij(*vp)
+                if not inplane[n][vj, vi] or off_box(vp, obox) < VIA_D / 2.0 + CLR:
+                    continue
+                ok = True
+                s_ = edge
+                while s_ < d:
+                    q = (pc[0] + ux * s_, pc[1] + uy * s_)
+                    if not free(trkblk[n], *q) or off_box(q, obox) < CAP_W / 2.0 + CLR:
+                        ok = False
+                        break
+                    s_ += 0.025
+                if ok:
+                    opts.append((d - edge, abs(ux * ay - uy * ax), pc, vp))
+                    break
+        bx0, by0 = pc[0] - hx, pc[1] - hy
+        bx1, by1 = pc[0] + hx, pc[1] + hy
+        for t in b.GetTracks():
+            if t.GetClass() != "PCB_VIA" or t.GetNetname() != n:
+                continue
+            vp = P(t.GetPosition())
+            if off_box(vp, (bx0, by0, bx1, by1)) > 1.2:
+                continue
+            for start in ([(pc[0], vp[1])] if by0 + CAP_W / 2 <= vp[1] <= by1 - CAP_W / 2 else []) + \
+                         ([(vp[0], pc[1])] if bx0 + CAP_W / 2 <= vp[0] <= bx1 - CAP_W / 2 else []):
+                L_ = math.dist(start, vp)
+                if L_ < 1e-6:
+                    continue
+                ux, uy = (vp[0] - start[0]) / L_, (vp[1] - start[1]) / L_
+                ok = True
+                s_ = 0.0
+                while s_ < L_ - VIA_D / 2.0:
+                    q = (start[0] + ux * s_, start[1] + uy * s_)
+                    inside = bx0 <= q[0] <= bx1 and by0 <= q[1] <= by1
+                    if not inside and (not free(trkblk[n], *q) or off_box(q, obox) < CAP_W / 2.0 + CLR):
+                        ok = False
+                        break
+                    s_ += 0.025
+                if ok:
+                    opts.append((-1.0 + off_box(vp, (bx0, by0, bx1, by1)), 0.0, start, vp, True))
+        opts = [o if len(o) == 5 else o + (False,) for o in opts]
+        opts.sort(key=lambda o: (round(o[0], 3), o[1]))
+        return opts
+
+    n = int(radius / 0.1)
+    spots = sorted((math.hypot(di * 0.1, dj * 0.1), di, dj) for di in range(-n, n + 1) for dj in range(-n, n + 1)
+                   if math.hypot(di * 0.1, dj * 0.1) <= radius)
+    for d, di, dj in spots:
+        x, y = anchor[0] + di * 0.1, anchor[1] + dj * 0.1
+        for rot in (90.0, 270.0, 0.0, 180.0):
+            fp.SetOrientationDegrees(rot)
+            fp.SetPosition(V((x, y)))
+            pads = list(fp.Pads())
+            ok = True
+            boxes = []
+            for p in pads:
+                bb = p.GetBoundingBox()
+                box = (TO(bb.GetLeft()), TO(bb.GetTop()), TO(bb.GetRight()), TO(bb.GetBottom()))
+                i0, j0 = g.ij(box[0], box[1])
+                i1, j1 = g.ij(box[2], box[3])
+                if i0 < 0 or j0 < 0 or i1 >= g.nx or j1 >= g.ny or padblk[p.GetNetname()][j0:j1 + 1, i0:i1 + 1].any():
+                    ok = False
+                    break
+                boxes.append(box)
+            if not ok:
+                continue
+            fp.BuildCourtyardCaches()
+            own = fp.GetCourtyard(b.GetLayerID("F.CrtYd"))
+            if own.OutlineCount():
+                ob_ = own.BBox()
+                cx0, cy0, cx1, cy1 = TO(ob_.GetLeft()), TO(ob_.GetTop()), TO(ob_.GetRight()), TO(ob_.GetBottom())
+            else:
+                cx0 = min(q[0] for q in boxes) - 0.25; cy0 = min(q[1] for q in boxes) - 0.25
+                cx1 = max(q[2] for q in boxes) + 0.25; cy1 = max(q[3] for q in boxes) + 0.25
+            if any(a < cx1 and c_ > cx0 and e < cy1 and f > cy0 for (a, e, c_, f) in crt):
+                continue
+            c = P(fp.GetPosition())
+            o1 = via_options(pads[0], pads[1], c)
+            o2 = via_options(pads[1], pads[0], c)
+            picks = []
+            for v1 in o1:
+                for v2 in o2:
+                    if seg_d(v1[3], v2[2], v2[3]) < VIA_D / 2.0 + CAP_W / 2.0 + CLR or \
+                            seg_d(v2[3], v1[2], v1[3]) < VIA_D / 2.0 + CAP_W / 2.0 + CLR:
+                        continue
+                    if math.dist(v1[3], v2[3]) >= VIA_D + CLR:
+                        picks.append((v1, v2))
+            for pick in picks[:3]:
+                yield x, y, rot, d, pads, pick
+
+
+def seg_d(q, a_, c_):
+    vx, vy = c_[0] - a_[0], c_[1] - a_[1]
+    L2 = vx * vx + vy * vy
+    tt = 0.0 if L2 == 0 else max(0.0, min(1.0, ((q[0] - a_[0]) * vx + (q[1] - a_[1]) * vy) / L2))
+    return math.dist(q, (a_[0] + tt * vx, a_[1] + tt * vy))
+
+
+def place_cap(ref, anchor):
+    """the first candidate that leaves no GND island cut off (checked on a real refill, tools/gndislands.py)"""
+    for x, y, rot, d, pads, pick in cap_spots(ref, anchor):
+        made = []
+        for p, (dl, _, pc, vp, existing) in zip(pads, pick):
+            net = b.FindNet(p.GetNetname())
+            t = pcbnew.PCB_TRACK(b)
+            t.SetStart(V(pc)); t.SetEnd(V(vp)); t.SetWidth(MM(CAP_W)); t.SetLayer(pcbnew.F_Cu); t.SetNet(net)
+            b.Add(t); KEEP.append(t); made.append(t)
+            if not existing:
+                v = pcbnew.PCB_VIA(b)
+                v.SetPosition(V(vp)); v.SetWidth(MM(VIA_D)); v.SetDrill(MM(VIA_H)); v.SetViaType(pcbnew.VIATYPE_THROUGH)
+                v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu); v.SetNet(net)
+                b.Add(v); KEEP.append(v); made.append(v)
+        pcbnew.ZONE_FILLER(b).Fill(b.Zones())
+        cut = cut_off_islands(b)[0]
+        where = "(%.2f, %.2f) rot %d, %.2f mm from (%.2f, %.2f)" % (x, y, rot, d, anchor[0], anchor[1])
+        vias = ", ".join("%s %s via (%.3f, %.3f)" % (p.GetNetname(), "existing" if o[4] else "new", o[3][0], o[3][1])
+                         for p, o in zip(pads, pick))
+        if not cut:
+            print("%s: at %s; %s" % (ref, where, vias))
+            return (x, y, rot)
+        print("  %s at %s (%s) would cut GND off at %s: next" % (ref, where, vias, "; ".join(
+            "%s x %.1f..%.1f y %.1f..%.1f" % (b.GetLayerName(c["layer"]), c["bbox"][0], c["bbox"][2], c["bbox"][1], c["bbox"][3])
+            for c in cut)))
+        for t in made:
+            b.Remove(t)
+    raise AssertionError((ref, "no spot"))
+
+
+pcbnew.ZONE_FILLER(b).Fill(b.Zones())
+assert not cut_off_islands(b)[0], "the new routes cut GND off"
+cap_at = {}
+for ref in ("C44", "C49"):
+    cap_at[ref] = place_cap(ref, cap_home[ref][0])
 
 vias_after = vias_per_net(b)
 print("vias after: BoardCOM1 %d, BoardCOM2 %d, all nets %d" % (vias_after["BoardCOM1"], vias_after["BoardCOM2"], sum(vias_after.values())))
