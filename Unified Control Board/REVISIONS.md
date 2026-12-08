@@ -11,6 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic; layout half done (BoardCOM2 routed, BoardCOM1 waiting on a decision). `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -323,6 +324,227 @@ unconnected.
     clock. The firmware's defaults stay raised (18 A × 5, 30 A), because the same build runs boards without the
     capacitor. Still to do: the same under cutting load, where the real current comes on top.
 
+## v1.2 (in progress)
+
+v1.2 moves the XY ↔ G474 link UART off the pins beside motor 1 phase A's current-sense input.
+
+### Why
+
+Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/BRINGUP.md` on branch
+`ucb-v1.1-bringup`, "Board 3 results").
+- Motor 1 phase A (M1a) shows single-sample spikes of about ±1.5 A, only while the G474 transmits. They come 29 samples
+  apart, or a multiple of 29: the bit edges of 115200 baud come back to the same point of the 20 kHz sampling every 29
+  samples. M1a's noise grows about 8× with TX traffic while the other five channels stay flat. RX edges couple 4-5×
+  more weakly per edge. Board 2 (v1.0) shows the same.
+- The pins: U20 pad 13 is PA1 = ISA1 (M1a's shunt input, 1k ∥ 31.6k with 100 pF, about 100 ns). Pad 14 beside it is
+  PA2, the link TX, and also OPAMP1's VOUT pad. PA3, the link RX, is on OPAMP1's input mux (VINP1 / VINM0), on
+  OPAMP5's VINM1 (OPAMP5 is M2b's PGA) and is COMP2's alternate input (COMP2 is M1b's trip comparator). The size fits
+  about 0.25 pF into the 100 pF node.
+- The copper made it worse. v1.1's BoardCOM2 ran from pad 17 under U20 within 0.15-0.18 mm of ISA1 for about 7 mm
+  (F.Cu), and 0.18 mm from SB2 on In2 for 3 mm. BoardCOM1 left pad 14 0.2 mm from ISA1 and ran 0.2 mm from ISB1 on
+  In2 for 7.2 mm, west of U20.
+- The firmware workaround, paced transmission (commit 0eb2a972b on `ucb-v1.1-bringup`), removes the TX spikes on
+  existing boards. It does nothing for RX and costs 13 % of the link's throughput. The control effect is small (0.3 V
+  for one period), so this is not a safety issue.
+
+### The change
+
+- **Schematic** (`tools/v1.2_schematic.py`): the link moves from USART2 to USART1, AF7 on both pins.
+  - BoardCOM1 (G474 TX → ESP32-S3 IO16, U8 pin 9) goes from U20 pin 14 (PA2) to pin 43 (PA9).
+  - BoardCOM2 (ESP32-S3 IO15, U8 pin 8 → G474 RX) goes from pin 17 (PA3) to pin 44 (PA10).
+  - PA2 and PA3 become no-connects. The two nets had no other nodes. The title block is Rev 1.2.
+- **Layout** (`tools/v1.2_link.py`): below. BoardCOM2 is done; BoardCOM1 is not.
+
+### Pin checks
+
+- **(a) Analog functions of PA9 / PA10** (DS12288 Rev 5, table 12). Neither pin is an OPAMP input or output or a
+  comparator input. One correction to what we assumed: PA9 carries **ADC5_IN2**, an ADC channel. It does no harm.
+  ADC5 converts only the internal VOPAMP4 / VOPAMP5 channels (M2a / M2b, `hw.cpp`), and channel 2 is never selected.
+  An edge would have to cross an open channel switch into a node that the opamp drives at low impedance, after the ×16
+  gain. PA9's COMP5_OUT and PA10's COMP6_OUT are alternate functions, reachable only if that AF is selected; AF7 is.
+  Their neighbour pad PA8 is OPAMP5_VOUT, disconnected because the firmware sets OPAINTOEN. Every other USART that
+  the bootloader serves is worse: USART2 is PA2/PA3, USART3 is PC10/PC11 (INLA2/INLB2).
+- **(b) ROM bootloader** (AN2606 Rev 62, section 47, table 101, STM32G47xxx/48xxx). USART1 RX is PA10 and TX is PA9,
+  "alternate push-pull, pull-up", 8 bits, even parity, one stop bit. The bootloader takes the first interface that
+  receives 0x7F (figure 59), so `$Spindle/G474=FLASH` works unchanged. AN2606 says nothing about the UCPD dead
+  battery for any family.
+- **(c) UCPD dead battery.** After every reset, until the firmware sets `PWR_CR3.UCPD1_DBDIS`, a 5.1 kΩ pull-down
+  (Rd) is on PB6 while PA9 is high and on PB4 while PA10 is high (DS12288 table 12, note 5). The bootloader never
+  sets the bit. The DBCC pins are FT_d inputs with at most 4.5 µA of leakage, so the link itself is not loaded. What
+  the pull-downs do on v1.2, during reset and in the bootloader:
+  - **PB6 (VAC_CONTROL, CN10 pin 1, no pull resistor on the board).** PA9 idles high, so the line is held low through
+    5.1 kΩ (the fan off), which is better defined than v1.1's floating pin. While the bootloader answers (the flash
+    read-back), the 0 bits release it. A fan input with its own pull-up would see bursts of data-rate pulses during a
+    flash.
+  - **PB4 (U9_SYNC, C165 into U9 RT/CLK).** In reset and in the bootloader PB4 is NJTRST with a 40 kΩ pull-up, so with
+    Rd on it sits at about 0.37 V. The XY board's bytes on PA10 switch Rd: PB4 swings to about 3.3 V (rise τ ≈ 0.8 µs)
+    and back. Through 10 pF that is an estimated ~2 V at RT/CLK, against a PLL threshold of 1.55-2 V. During a flash,
+    U9 may jump into CLK mode on an irregular "clock" below its 160 kHz minimum, then fall back through 150 kHz.
+    Worst-case ripple is below about 125 mV, and the load is logic only: not dangerous.
+  - **No part is needed.** Optional: a 10 kΩ pull-down on U9_SYNC cuts the swing to about 0.4 V, but it breaks
+    `#PINCAP`'s check of PB4 (that needs more than about 93 kΩ). 100 kΩ on VAC_CONTROL holds the fan line low.
+  - In normal running the firmware sets DBDIS early in `hw::init`. It should still drive PB4 low before setting
+    DBDIS (it does), so that no edge reaches RT/CLK at boot.
+- Also in AN2606's table, and already true on v1.1: in the bootloader SPI2 drives PB14 (ISB2) as MISO at 3.3 V into
+  its 1k, SPI1 drives PA6, and I2C4 pulls up PC6/PC7 (INHA2/INHB2). INHA2/INHB2 stay low against R163/R164 (4.7 kΩ),
+  so it is harmless at standstill. Flash with the motors stopped, as before.
+
+### Layout so far (`tools/v1.2_link.py --only BoardCOM2`)
+
+**Old copper.** Each net keeps its old route from a junction out to U8; everything nearer U20 is removed.
+- BoardCOM1 keeps its via at (15.95, 47.1) and the In2 / B.Cu run from there. 19 segments (F.Cu 53.9 mm, In2 21.9 mm)
+  and 4 vias go. That is the whole route west of U20, along In2 beside ISB1 and around the bottom edge through the
+  bundle above the buck, plus its run up to that via.
+- BoardCOM2 keeps its B.Cu route from (-4.1, 56.52). 16 segments (F.Cu 11.2, B.Cu 22.3, In2 4.5 mm) and 3 vias go.
+
+**Why INLA1 moves.** On v1.1 nothing used PA9/PA10, and the copper round pads 41-44 filled up.
+- East of the pads, C143's 3V3 via (-23.9, 57.08) is 1.9 mm out, INHC2 crosses in front of pads 41-43, and INHB2's via
+  sits behind it.
+- West, under the chip, INLA1 (motor 1 phase A low side, pad 45) ran along the inner ends of pads 42-44 at x -26.9.
+- So INLA1's first stretch, from pad 45 to (-28.75, 58.65) where its run south starts, moves 1.85 mm further in: same
+  layer, no via, 6.6 mm instead of 5.9 (INLA1 73.5 → 74.4 mm). This frees one via spot behind each pad. The spot behind
+  pad 43 is within 0.05 mm of the clearance limit to SB2's and SC1's In2 runs under the chip, so only pad 44's spot
+  is used.
+
+**BoardCOM2 (G474 RX), routed.**
+- The route: west 0.8 mm off pad 44, then a via under U20 at (-27.08, 57.50). On B.Cu it runs east under the pad row,
+  into the lane south of INHB2's via, and east along y 58.95. It climbs to F.Cu at (-20.13, 57.20) to cross SA2's
+  B.Cu run, between U9_SYNC and C44/C49. It comes back to B.Cu at (-16.78, 58.25) and joins the kept route at
+  (-4.1, 56.52).
+- Every segment is on 45/90. Only F.Cu and B.Cu are used: In2 no longer carries any of BoardCOM2 (v1.1: 4.5 mm).
+  3 new vias, 4 in all as before. 78.1 mm long (v1.1: 89.1).
+- Nearest sense net: ISB2, 1.65 mm on B.Cu. v1.1's route was 0.15 mm from ISA1.
+
+**BoardCOM1 (G474 TX), not routed yet.**
+- Pad 43 can leave east to a via at (-24.58, 57.55), then onto B.Cu. From there, both nets have to cross SA2's B.Cu run,
+  which walls off U20's east side from y 42 to 63. On F.Cu, the only gap past it is between U9_SYNC (y 56.6) and C44 /
+  C49 (the 1 µF + 100 nF 3V3 capacitors 5 mm east of U20), and it takes one track. BoardCOM2 uses it.
+- The lane BoardCOM1 would take, south of BoardCOM2, has no exit. The GND via at (-21.7, 59.6), C44, TEMP2's and
+  12V_GD's In2 runs and INHB2's F.Cu close it.
+- Two ways out were tried:
+  1. **Place C44 and C49 elsewhere** (recommended). With them off the board, both nets route on F.Cu and B.Cu only:
+     BoardCOM2 with 3 new vias, BoardCOM1 with 4, no In2. The capacitors need a new spot near U20's 3V3. BoardCOM1's
+     route then loops on B.Cu round BoardCOM2's via under the chip; routing it first may tidy that.
+  2. **BoardCOM1 on In2 for 7.6 mm**, under the INHC2 / INHB2 crossings and SA2, like v1.1's BoardCOM2 hop. It routes
+     with 0 DRC errors, but it cuts two pieces of the 3V3 plane off. One holds C44's and C49's only plane vias. It
+     also leaves two GND stitching vias at (-14.7, 57.3) and (-12.5, 58.7) with nothing to stitch. A new 3V3 via on
+     C44/C49's link lands in a second cut-off piece, pinched between INHB2's via, TEMP2's In2 run and C49's GND via.
+     So this needs more local rework than option 1.
+
+### Audit: digital signals beside the sense inputs
+
+Sense inputs: ISA1 PA1 (pad 13), ISB1 PA7 (21), ISC1 PB0 (24), ISA2 PB11 (33), ISC2 PB13 (35), ISB2 PB14 (36). The
+firmware (`hw.cpp`) puts them on OPAMP1 VINP0, OPAMP2 VINP0, OPAMP3 VINP0, OPAMP4 VINP2, OPAMP6 VINP2 and OPAMP5 VINP0,
+all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the same pins, with INM on the DAC.
+
+- **Neighbouring pads after the move.**
+  - ISA1 (13): VBUS_SENSE (12, analog) and PA2 (14, now unconnected).
+  - ISB1 (21): PA6 (20, unconnected) and TEMP1 (22, analog). BEAMBREAK (19) is two pads away.
+  - ISC1 (24): TEMP2 (23, analog) and PB1 (25, unconnected).
+  - ISA2 (33): VDD and PB12 (unconnected). ISC2 (35): PB12 and ISB2.
+  - ISB2 (36): ISC2 and **INLC1 (37, PB15, motor 1 phase C low side)**. INHA2 (38) is two pads away.
+  - Motor 1's high-side inputs INHA1/B1/C1 (pads 8-10) are 3-5 pads from ISA1, with PC3 (unconnected) and VBUS_SENSE
+    between.
+- **Digital nets on the unselected OPAMP / COMP mux pads after the move.**
+  - **PB15 = INLC1** is OPAMP5's VINM0 (M2b's PGA) and COMP6's INM (M2a's comparator), on top of sitting beside ISB2.
+  - **PA5 = BEAMBREAK** (IR1 / R45) is OPAMP2's VINM0 (M1b) and COMP2's INM. It changes state rarely and slowly.
+  - Analog only, which is fine: PA0 VBUS_SENSE (COMP1 INM), PC5 TEMP2 (OPAMP1/2 VINM1).
+  - Unconnected pads must stay in analog mode, the reset state: PA4, PA6, PB1, PB2, PB10, PB12, PC3, and now PA2/PA3.
+  - v1.2 takes the link off PA2 (OPAMP1 VOUT, COMP2 INM) and PA3 (OPAMP1 VINP1 / VINM0, OPAMP5 VINM1, COMP2 INP).
+- **When PWM edges can land near a sample.**
+  - The samples are taken at the PWM peak, in the middle of the low-side on-time. A phase's INH/INL edges are
+    (1 − d) · T/2 from it.
+  - `DUTY_MAX` is 0.98 (`foc.cpp`), so even at full duty they are at least 0.5 µs away. Motor 2's samples are taken at
+    TIM1's peak too, with TIM8 in phase.
+  - A spike on a sense node decays with τ ≈ 0.1 µs. After 0.5 µs, e^−5 ≈ 0.7 % is left: an 8 mV spike like the UART's
+    leaves about 1 count. In normal running PWM edges cannot reach a sample, unlike the asynchronous UART.
+  - The comparators see the edges unsampled, but the 0.75 µs break filter rejects them.
+  - The 40 kHz-carrier test build is the exception: edges come within 0.25 µs at full duty, leaving about 7 %.
+- **Copper** (`tools/v1.2_audit.py`): closest same-layer approach of switching nets to each IS* net on v1.2, edge to
+  edge, with the length of sense track within 1 mm. Unchanged from v1.1 except the link, which is gone from all six
+  (it was 0.15 mm from ISA1).
+
+  | Sense net | Closest switching copper (v1.2) |
+  |---|---|
+  | ISA1 | SPINDLE_RST_X 0.53 mm (B.Cu, 2.6 mm), INLA1 0.61, BEAMBREAK 0.75 (1.0 mm) |
+  | ISB1 | INLA1 0.33 mm, BEAMBREAK 0.70; SPINDLE_RST_X crosses it on In2 / B.Cu |
+  | ISC1 | **INLA1 0.20 mm (F.Cu, 7.7 mm of ISC1 within 1 mm)** |
+  | ISA2 | INLA1 0.30 mm, INLC1 0.34 (2.0 mm) |
+  | ISB2 | INLC1 0.20 mm (pad adjacency, 1.0 mm), INLA1 0.22 (at ISB2's via under U20), 12V_GD 0.30 (In2; 0.20 across In2 / B.Cu at R150), INHB2 0.47 (F.Cu, along C127) |
+  | ISC2 | INLC1 0.24 mm (1.3 mm), INLA1 0.39 |
+
+  INLA1 is the largest copper aggressor. Its v1.0 route goes from pad 45 under U20, out past ISA2's pad and along ISC1
+  for 7.7 mm, to the bottom-edge bundle. The buck (SW_NODE, BST, VSUP, RT) and U9_SYNC stay more than 3 mm from every
+  IS* net on v1.0, v1.1 and v1.2.
+- **Proposed, not done** (each moves a PWM pin or a PWM route, so it needs your OK):
+  1. **INLC1 from PB15 to PB9** (TIM1_CH3N on AF12; pad 62 on the north side, unconnected, no analog function). That
+     takes the last digital signal off a pad beside a sense input and off OPAMP5's and COMP6's muxes. The firmware's
+     TIM1 CH3N pin changes. PF0 (AF6) is the other option, with ADC1_IN10 only.
+  2. **Re-route INLA1** off the sense area (ISC1, ISA2, ISB2's via), towards U21 from pad 45. That depends on how
+     BoardCOM1 is settled east of U20.
+  3. Nothing cheap and clearly safe was found that would be worth doing on its own. The timing argument above covers
+     the PWM edges in normal running.
+- **M2b on board 3 at 37 V** (drive off, sync on: 13.2 counts against 6.6-10 on the others; board 2 had 4.9-5.5). The
+  copper near ISB2 on v1.1 against v1.0:
+  - With the drive off, the PWM nets are static. 12V_GD should be quiet too: it comes from Q30's emitter, which looks
+    like a linear (emitter-follower) supply.
+  - What is live is the link. RX is on PA3, which is also OPAMP5's VINM1 (M2b's PGA), and v1.1's RX copper ran
+    0.18 mm from SB2 on In2 for 3 mm under U20.
+  - New in v1.1: U9_SYNC (B.Cu) crosses SB2 (In2) under U20 at (-26.4, 54.8), with 0.2 mm between them and no plane.
+    v1.0 had no such net; board 2's bodge wire runs elsewhere. A clock locked to the PWM should add an offset, not
+    sample-to-sample noise.
+  - The test that separates them: `#NOISE` at 37 V with the XY board quiet, then with RX traffic (the `XUUU` lines),
+    looking at M2b.
+  - v1.2 removes both link paths; the U9_SYNC crossing stays.
+
+### Firmware for the v1.2 pinout (not written yet)
+
+- **G474** (`spindle-g474/`, branch `ucb-v1.1-bringup`; none of this is on Maslow-Main yet):
+  - `main.cpp:27`: `HardwareSerial Link(PA_3_ALT1, PA_2_ALT1)` (USART2) becomes `HardwareSerial Link(PA_10, PA_9)`
+    (USART1).
+  - The register-level users change from USART2 to USART1 too: the main-loop TX path (`main.cpp` around lines 69-78),
+    the polled fault writes (`fault.cpp` lines 17, 20 and 50), the paced queue (`linktx.h` lines 27-28) and the ISR's
+    UART error sampling (`foc.cpp:796`).
+  - Comments and checks follow: `board.h:20-21`, `link.h:2`, `config.h:209`, `hw.cpp:228`, and
+    `tools/check_pins.py` (pads 43/44 instead of 14/17).
+- **One image for v1.0, v1.1 and v1.2.** Make the link's USART a variable chosen at boot, and never drive the TX pin
+  of the other pair: PA2 on a v1.2 board would put TX edges beside ISA1 again. Two ways:
+  - **Listen first** (no part). Set DBDIS, then put PA3 and PA10 in input mode with pull-downs. The XY board's TX idles
+    high once its UART is up, so the pin that reads high is the link. If neither does yet, enable both USARTs as
+    receive-only and take the one where the first byte arrives. Hold the reset-reason line in the queue until then.
+  - **A strap** (one resistor). For example PD2 (pin 55, unconnected on v1.0/v1.1) to 3V3 through 10 kΩ on v1.2, read
+    with the internal pull-down. It also gives the board-revision code that v1.1's to-do list asked for (the trip
+    limits).
+- **XY board** (`firmware/FluidNC/src/Spindles/`): no functional change.
+  - The ESP32-S3 side (IO15/IO16) is the same.
+  - The flasher sends 0x7F and the G474 bootloader answers on whichever of USART1/USART2 heard it.
+  - Only text names the old pins: `SpindleBoard.cpp:109`'s "G474 RX PA3 ... TX PA2" warning, and `G474Flasher.h:8`'s
+    comment ("USART2").
+- The paced transmission can stay; it still keeps TX edges away from samples on older boards. On v1.2 it could go,
+  for the 13 % of throughput it costs.
+
+### Checks (as of this commit, BoardCOM1 unrouted)
+
+- **ERC:** unchanged from v1.1 (42 `pin_not_driven`, 4 `power_pin_not_driven`, 153 library warnings, 130 `pin_to_pin`,
+  1 `no_connect_dangling`). The only differences are the two link `pin_to_pin` warnings moving from pins 14/17 to 43/44.
+- **DRC** with schematic parity: 0 errors and parity clean.
+  - 1 unconnected item: BoardCOM1, pad 43 to its kept via.
+  - 193 warnings: v1.1's 192, plus that via, which dangles until BoardCOM1 is routed.
+- **GND:** `tools/repair.py --list` finds no cut-off GND island.
+- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4612 mm² (v1.1: 4588), because the old link's In2 runs are
+  gone.
+- **Vias:** 583 → 579. BoardCOM1 7 → 3 so far, BoardCOM2 4 → 4, INLA1 2 → 2; no other net changes.
+
+### Still to do for v1.2
+
+1. Decide how BoardCOM1 gets out (above), then route it, and run DRC, `repair.py --list`, the plane pieces and the via
+   counts again.
+2. Look over BoardCOM2, the INLA1 move and BoardCOM1 in KiCad. They were placed by script, and DRC is the only check
+   so far.
+3. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
+4. Firmware: the USART1 move and the board detection above.
+5. Regenerate `jlcpcb/` only when the board is final.
+
 ## Tools
 
 `tools/` holds the scripts that made and checked v1.1. They need KiCad 10's Python:
@@ -382,6 +604,22 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
     GND pour island the change cut off from the main GND (the part with the most pads). `--snapshot islands.json`
     records the islands first, `--list` prints the cut-off islands and `--stitch-all` stitches them.
 - `sb1map.py <new> <old> <out.png>`: renders the before/after map in `docs/`.
+- v1.2:
+  - `v1.2_schematic.py <dir>`: the link move in the schematic, applied to v1.1. It asserts on v1.1, so it won't run
+    twice.
+  - `v1.2_link.py <dir> [--dry] [--only NET] [--keep-is MM]`: the v1.2 layout steps, applied to v1.1's board (it
+    asserts on it):
+    - removes the old link copper near U20;
+    - moves INLA1's stretch under the chip;
+    - routes the link nets again.
+  - The router is a 45/90 A* (moves on 45/90 only, a cost per bend, no turn sharper than 90 degrees, also where it
+    meets the kept route), with each net class's own clearance plus 0.05 mm (Fine to Fine 0.15). It keeps a hard 1 mm
+    keep-out round the IS* nets on every layer and a 2.5× cost within 3 mm of them, never uses In1, and uses In2
+    only east of x -24.8 at 4× the cost.
+  - While it routes one net it holds the other net's via spot as real copper. So far it has been run with
+    `--only BoardCOM2`.
+  - `v1.2_audit.py <board> [label] [sense regex]`: how close switching nets come to the sense nets, on the same layer
+    and across F.Cu / In1 and In2 / B.Cu, with the length of sense track within 1 mm.
 
 DRC and ERC as run for this file:
 

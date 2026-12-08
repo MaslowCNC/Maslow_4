@@ -1,22 +1,25 @@
-# v1.2_link.py <board dir> [--dry] [--keep-is MM]: the v1.2 layout change, applied to v1.1's board after
+# v1.2_link.py <board dir> [--dry] [--only NET] [--keep-is MM]: the v1.2 layout change, applied to v1.1's board after
 # tools/v1.2_schematic.py.  Run with KiCad 10's Python.  Kept as the record; it asserts on v1.1's copper, so it does
-# not run twice.
+# not run twice.  So far it has been applied with --only BoardCOM2 (REVISIONS.md, v1.2: BoardCOM1 waits on a decision).
 #
 # The XY <-> G474 link moves from U20 pads 14/17 (PA2/PA3) to pads 43/44 (PA9/PA10), on U20's east side:
-#  1. U20's pad nets follow the schematic: pad 43 BoardCOM1, pad 44 BoardCOM2, pads 14/17 unconnected.
-#  2. Each net's copper west of a junction on its old route is removed; the eastern part to U8 stays as it was:
-#       BoardCOM1 (G474 TX): kept from (11.85, 58.0) on F.Cu (the top of its run north to U8's side).  Removed: the
-#         route from pad 14 west of U20, along In2 beside ISB1 and around the bottom edge through the bundle above the
-#         buck, and the F.Cu diagonal up to the junction.
+#  1. Each net's copper near U20 is removed; the part out to U8 stays as it was:
+#       BoardCOM1 (G474 TX): kept from its via at (15.95, 47.1) (In2 / B.Cu on to U8).  Removed: the route from pad 14
+#         west of U20, along In2 beside ISB1 and around the bottom edge through the bundle above the buck, and its
+#         F.Cu run up to that via.
 #       BoardCOM2 (G474 RX): kept from (-4.1, 56.52) on B.Cu.  Removed: the route from pad 17 under U20 (F.Cu within
 #         0.15-0.18 mm of ISA1 for ~7 mm) and its B.Cu / In2 run past SA2 and SB1.
-#  3. Both are routed again from their new pads to those junctions: 45/90 only (an A* over 45/90 moves on a grid laid
-#     through the pad centre, a cost per 45 degrees of bend, no turn sharper than 90 degrees, also not where the new
-#     route meets the kept one), on F.Cu and B.Cu only (never In1, the VCC plane, nor In2, the 3V3 plane), 0.15 mm,
-#     0.6/0.3 vias.  Clearance: each net class's rule + 0.05 mm (to Fine nets 0.15, Default 0.2, Power 0.25).  No copper of the new routes, track or
-#     via, comes within --keep-is (default 1.5 mm, edge to edge) of the six sense nets IS[ABC][12] on any layer, and
-#     cells within 3 mm of them cost 2.5x (within 1 mm of the shunt-side S[ABC][12] 1.5x).
-#  4. Zones refilled, board saved.  Then DRC with schematic parity, and tools/repair.py --list for GND islands.
+#  1b. INLA1's first stretch under U20 moves 1.85 mm further in (same layer), to free a via spot behind pad 44.
+#  2. U20's pad nets follow the schematic: pad 43 BoardCOM1, pad 44 BoardCOM2, pads 14/17 unconnected.
+#  3. The nets are routed again from their new pads to those junctions: 45/90 only (an A* over 45/90 moves on a grid
+#     laid through the pad centre, a cost per 45 degrees of bend, no turn sharper than 90 degrees, also not where the
+#     new route meets the kept one), 0.15 mm track, 0.6/0.3 vias, F.Cu and B.Cu (In2 only east of x -24.8 at 4x the
+#     cost; never In1).  Clearance: each net class's rule + 0.05 mm (to Fine nets 0.15, Default 0.2, Power 0.25).  No
+#     copper of the new routes, track or via, comes within --keep-is (default 1.0 mm, edge to edge) of the six sense
+#     nets IS[ABC][12] on any layer; cells within 3 mm of them cost 2.5x (within 1 mm of the shunt-side S[ABC][12]
+#     1.5x).  BoardCOM2 goes first, with BoardCOM1's via spot east of pad 43 held as real copper.
+#  4. (BoardCOM1 only) a 3V3 via for C44 / C49: not enough yet, see REVISIONS.md.
+#  5. Zones refilled, board saved.  Then DRC with schematic parity, and tools/repair.py --list for GND islands.
 import sys, os, re, math, json, heapq, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
