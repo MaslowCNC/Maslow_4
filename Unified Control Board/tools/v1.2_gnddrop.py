@@ -1,4 +1,5 @@
-# v1.2_gnddrop.py <board.kicad_pcb> [label] [--step MM] [--png out.png] (window: env WIN=x0,y0,x1,y1, default
+# v1.2_gnddrop.py <board.kicad_pcb> [label] [--step MM] [--png out.png] [--ref X,Y,R] [--flow prefix]
+# (window: env WIN=x0,y0,x1,y1, default
 # -42,16,0,74; WIN=-52,-46,52,78 is the whole board): how the ground copper between the six current
 # shunts and U20 turns phase current into sense error.  Run with KiCad 10's Python (it has numpy and scipy).
 #
@@ -16,6 +17,11 @@
 # balanced set at 24 angles give the readings; the pure-gain corrections c_x are then fitted the way #GCAL does
 # (c . reading = 0 for a star motor, sum of c = 3).  Printed: the 3 x 3 error matrix (drop / R_shunt per amp of each
 # phase), the fitted corrections, and the GND drop for 1 A of DC return from the bulk capacitors to the top edge.
+# Also printed: the resistance from VSSA to the six pad 2s (1 A in at VSSA, out spread over the pads).
+# --ref X,Y,R: measure against the B.Cu GND copper within R mm of (X, Y) instead of VSSA, as if VSSA were tied there
+#   on a net of its own (a star point); the supply-return line then also gives U20 pad 27 (VSS) minus that point.
+# --flow prefix: write prefix_<layer>.png, the current density of 1 A from VSSA into the pads, log scale
+#   (blue 0.1 mA to red 100 mA per cell width; grey = GND copper carrying less).  It shows which copper joins them.
 import sys, os, re, math, collections
 import numpy as np
 import pcbnew
@@ -29,6 +35,8 @@ PCB = args[0]
 LABEL = args[1] if len(args) > 1 and not args[1].startswith("--") else PCB.split("/")[-1]
 STEP = float(args[args.index("--step") + 1]) if "--step" in args else 0.15
 PNG = args[args.index("--png") + 1] if "--png" in args else None
+REF = [float(q) for q in args[args.index("--ref") + 1].split(",")] if "--ref" in args else None
+FLOW = args[args.index("--flow") + 1] if "--flow" in args else None
 X0, Y0, X1, Y1 = [float(v) for v in os.environ.get("WIN", "-42,16,0,74").split(",")]
 RHO = 1.72e-8
 SIG = {"F.Cu": 35e-6 / RHO, "In2.Cu": 17.5e-6 / RHO, "B.Cu": 35e-6 / RHO}   # sheet conductance, S per square
@@ -181,6 +189,13 @@ pos = -np.ones(N, dtype=np.int64)
 pos[keep] = np.arange(len(keep))
 Gm = G[keep][:, keep].tocsc()
 ref_nodes = pos[pad_nodes("U20", "27", "F.Cu")]       # VSSA
+vssa_nodes = ref_nodes.copy()
+if REF:
+    jj_, ii_ = np.mgrid[0:ny, 0:nx]
+    near_ = (np.hypot(X0 + (ii_ + 0.5) * STEP - REF[0], Y0 + (jj_ + 0.5) * STEP - REF[1]) <= REF[2]) & (idx["B.Cu"] >= 0)
+    ref_nodes = pos[idx["B.Cu"][near_]]
+    ref_nodes = ref_nodes[ref_nodes >= 0]
+    assert len(ref_nodes), "no main GND copper on B.Cu at --ref"
 assert (ref_nodes >= 0).all() and len(ref_nodes), "VSSA not on the shunts' GND copper"
 for ref, ns in shunt_nodes.items():
     assert (pos[ns] >= 0).all() and len(ns), (ref, "pad 2 not on the main GND copper")
@@ -287,7 +302,41 @@ if src and len(top):
     v = solve(rhs)
     vref = v[ref_nodes].mean()
     out = ["%s %+.2f" % (ref, (v[pos[shunt_nodes[ref]]].mean() - vref) * 1e3) for refs in MOTORS.values() for ref in refs]
-    print("  1 A from the bulk capacitors to %s: pad 2 minus VSSA, mV: %s" % (sink_name, ", ".join(out)))
+    print("  1 A from the bulk capacitors to %s: pad 2 minus %s, mV: %s" % (sink_name, "the reference" if REF else "VSSA", ", ".join(out)))
+    if REF:
+        print("  same, U20 pad 27 (VSS) minus the reference: %+.2f mV" % ((v[vssa_nodes].mean() - vref) * 1e3))
+# resistance from VSSA to the six pad 2s, and (--flow) where that current runs
+allpads = np.concatenate([pos[shunt_nodes[r]] for r in shunt_nodes])
+rhs = np.zeros(len(keep))
+rhs[vssa_nodes] += 1.0 / len(vssa_nodes)
+rhs[allpads] -= 1.0 / len(allpads)
+vr = solve(rhs)
+print("  VSSA to the shunt pads 2: %.2f mOhm (%s)" % ((vr[vssa_nodes].mean() - vr[allpads].mean()) * 1e3,
+      " ".join("%s %.2f" % (r, (vr[vssa_nodes].mean() - vr[pos[shunt_nodes[r]]].mean()) * 1e3) for r in shunt_nodes)))
+if FLOW:
+    import zlib, struct
+    for ln in LAYERS:
+        lay = idx[ln]
+        V = np.full((ny, nx), np.nan)
+        pp = np.full(lay.shape, -1)
+        pp[lay >= 0] = pos[lay[lay >= 0]]
+        have = pp >= 0
+        V[have] = vr[pp[have]]
+        gx = np.zeros((ny, nx)); gy = np.zeros((ny, nx))
+        dx = np.nan_to_num(V[:, 1:] - V[:, :-1]); dy = np.nan_to_num(V[1:, :] - V[:-1, :])
+        gx[:, :-1] += dx / 2; gx[:, 1:] += dx / 2; gy[:-1, :] += dy / 2; gy[1:, :] += dy / 2
+        I = SIG[ln] * np.hypot(gx, gy)
+        img = np.full((ny, nx, 3), 255, np.uint8)
+        img[mask[ln]] = (225, 225, 225)
+        t = np.clip((np.log10(np.maximum(I, 1e-9)) + 4.0) / 3.0, 0, 1)
+        col = np.stack([255 * t, 200 * (1 - t), 255 * (1 - t)], -1).astype(np.uint8)
+        sel = have & (I > 1e-4)
+        img[sel] = col[sel]
+        raw = b"".join(b"\x00" + img[r_].tobytes() for r_ in range(ny))
+        ch = lambda tg, dd: struct.pack(">I", len(dd)) + tg + dd + struct.pack(">I", zlib.crc32(tg + dd) & 0xffffffff)
+        open("%s_%s.png" % (FLOW, ln), "wb").write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", nx, ny, 8, 2, 0, 0, 0))
+                                                   + ch(b"IDAT", zlib.compress(raw, 6)) + ch(b"IEND", b""))
+    print("  current maps written: %s_<layer>.png" % FLOW)
 if PNG:
     import zlib, struct
     # potential map on B.Cu for motor 1, current into a, out of c

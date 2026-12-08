@@ -596,16 +596,86 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
     - The mechanism: the shunt GND pads sit in one column, motor 2's at the north end and motor 1's at the south, A2 next
       to A1. Motor 1's phase-A current returns south through the column to B1/C1. Motor 2's pads hang off the north
       end, carrying none of it, so they ride at R113's potential, which on v1.1 is lifted against VSSA's tie-in.
-    - Not done yet: finding the copper change (v1.0 → v1.1) that moved VSSA's tie-in. The model can do it: compare
-      the GND masks and potentials of the two boards round the column, then patch candidate regions.
-  - **For v1.2** (proposed, not done):
-    - Give U20's analog ground (VSSA and the sense filter capacitors' ground) a defined, short, wide connection to the
-      shunt column, joining it at one point between R143 and R113, where the two A shunts meet.
-    - Keep the bulk capacitors' return to the XT60 off that connection.
-    - Check it with `v1.2_gnddrop.py`: aim well under 1 mV per amp of supply return, and per-phase errors of a few %.
-    - Firmware can take the common offset out by subtracting each motor's three-sample mean when all three samples are
-      used; the two-shunt rebuild turns it into a phase error instead. `#GCAL` / `#GSAVE` already store per-phase gains
-      per board.
+    - The copper change (v1.0 → v1.1) that moved VSSA's tie-in is found: three slow signals that v1.1's route review
+      put on B.Cu. See "The sense ground: what v1.1 changed, and the options" below.
+  - **For v1.2:** the single VSSA tie first proposed here (one point between R143 and R113) does not work in the
+    model. Moving those three signals does. Same section below.
+
+### The sense ground: what v1.1 changed, and the options
+
+All figures: `tools/v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm step (0.1 mm agrees).
+- *Coupling* is what one motor driven alone puts on the other motor's channels, per amp of its phase A current. Board 3
+  measured 0.15 / 0.15 / 0.15 (motor 1 → motor 2) and 0.075 / 0.03 / 0.03 (motor 2 → motor 1).
+- *Gains* are the corrections `#GCAL` would fit.
+- *Supply return* is how far 1 A from the bulk capacitors moves the shunt pads against VSSA. It sets the common offset
+  that grows with speed and load, which no static calibration removes.
+
+**What changed from v1.0 to v1.1.**
+- The path: `--flow` maps 1 A from VSSA into the shunt pads.
+  - On v1.0 it runs up the board's west side, round U20, on B.Cu and F.Cu, and into the column from the west.
+  - On v1.1 almost none takes that way. It goes along the bottom edge and up the east side, which is downstream of
+    the shunts for the supply return.
+- What cut it: v1.1's route review (change 6) moved three slow signals onto B.Cu across that path.
+  - **VAC_CONTROL** (U20 pad 59 to CN10): on v1.0 F.Cu and In2, on v1.1 90 mm of B.Cu. Here it runs down x -33.6
+    from y 22 to 42, between C74's pads and past C75's GND pad.
+  - **TEMP2** and **DETECTORLED**: from (-33.6, 43.1) north-east to the column, at y 34.5 and 30.4.
+- With those three nets' B.Cu runs between U20 and the column taken out of the v1.2 board (`tools/v1.2_whatif.py`),
+  the figures go back to v1.0's. That is the upper bound for moving them:
+
+  | | v1.2 now | VAC_CONTROL moved | all three moved | v1.0 |
+  |---|---|---|---|---|
+  | supply return, mV per A | 8.2-9.9 | 0.04-0.05 | 0.04-0.05 | 0.14-0.16 |
+  | VSSA to the shunt pads, mΩ | 14.9 | 9.2 | 8.1 | 11.0 |
+  | motor 1 alone → M2 a / b / c | +0.24 / +0.17 / +0.16 | +0.16 / +0.09 / +0.07 | +0.09 / +0.06 / +0.06 | +0.00 / −0.03 / −0.03 |
+  | motor 2 alone → M1 a / b / c | +0.09 / +0.02 / +0.01 | +0.17 / +0.09 / +0.09 | +0.06 / +0.03 / +0.02 | +0.09 / +0.05 / +0.05 |
+  | gains M1 a / b / c | 0.86 / 1.01 / 1.13 | 0.97 / 0.99 / 1.04 | 1.05 / 0.96 / 0.99 | |
+  | gains M2 a / b / c | 0.99 / 1.06 / 0.95 | 0.87 / 1.01 / 1.12 | 0.94 / 1.08 / 0.98 | |
+
+- Ruled out:
+  - GHB1_G's v1.1 run under R113 makes no difference.
+  - v1.1's other new runs round U20 (SPINDLE_RST_X past VSSA, SWDIO, U9_SYNC) make little or none.
+- Stitching does not bridge these runs. A GND via at every free spot west of the column (75 of them) only brings the
+  supply return to 5.5-6.5 mV per A, and VSSA to the pads stays at 14.9 mΩ: the F.Cu above the runs is cut up too.
+- Their v1.0 routes no longer fit: 19 DRC errors against v1.1's other routes and v1.2's link, and a split 3V3 plane.
+  Moving them means new routes.
+
+**A single VSSA tie does not work.**
+- The six shunts' GND pads are joined by 0.2-1.3 mΩ of copper, up to a quarter of the 5 mΩ shunt. So whichever one
+  point VSSA is tied to sees the other shunts' drops.
+- Scan along the column (`--ref`), on the board with the three nets moved:
+
+  | VSSA tied at x -23.06, y | gains M1 | gains M2 | M1 → M2 | M2 → M1 |
+  |---|---|---|---|---|
+  | 29.8 (C2 / B2) | 1.14 / 0.95 / 0.91 | 0.80 / 1.11 / 1.09 | +0.03 / 0.00 / 0.00 | +0.14 / +0.11 / +0.11 |
+  | 34.0 (B2 / A2) | 1.14 / 0.95 / 0.91 | 0.85 / 1.14 / 1.01 | +0.03 / 0.00 / 0.00 | +0.11 / +0.08 / +0.08 |
+  | 38.05 (A2 / A1, as proposed) | 1.37 / 0.84 / 0.80 | 1.03 / 1.04 / 0.94 | −0.11 / −0.14 / −0.15 | 0.00 / −0.03 / −0.04 |
+  | 42.1 (A1 / B1) | 0.85 / 1.17 / 0.98 | 0.98 / 1.06 / 0.96 | +0.21 / +0.18 / +0.18 | +0.03 / 0.00 / −0.01 |
+  | 46.3 (B1 / C1) | 0.82 / 1.11 / 1.08 | 0.97 / 1.06 / 0.97 | +0.24 / +0.21 / +0.20 | +0.03 / 0.00 / 0.00 |
+  | U20's own tie-in through the pours | 1.05 / 0.96 / 0.99 | 0.94 / 1.08 / 0.98 | +0.09 / +0.06 / +0.06 | +0.06 / +0.03 / +0.02 |
+
+- Tied inside one motor's group, the other motor's currents in that group's copper show up. The spread-out tie-in
+  through the pours averages better than any single point.
+- A tie on a net of its own would also put VSSA 8.9 mV per amp of supply return away from U20's VSS pins on today's
+  copper. DS12288 allows 50 mV between ground pins (|VSSx − VSS|).
+
+**The options.**
+1. **Move VAC_CONTROL, TEMP2 and DETECTORLED off the B.Cu between U20's west side and the shunt column**
+   (recommended).
+   - New 45/90 routes: on In2, where v1.0 had VAC_CONTROL and DETECTORLED, or on F.Cu. Each is checked with the model
+     and with the 3V3 plane pieces; the table above is the upper bound.
+   - This removes the speed-dependent common offset outright, and cuts the motor-to-motor coupling about 2.5×.
+     `#GCAL` handles the per-phase gains that are left.
+2. **VAC_CONTROL only.** One net, about 20 mm of it to move. Removes the common offset just as well, but the coupling
+   only shifts: motor 2 → motor 1 doubles.
+3. **Later: per-motor references.** This is the only way to remove what is left, the column's own drops.
+   - The PGAs would run in the mode that takes the bottom of the gain ladder from a VINM pin. Each motor's VINM would be
+     tied to its own shunts' GND (Kelvin), so the GND drop comes through ×1 instead of ×16.
+   - It needs pins. OPAMP2's VINM is PA5 (BEAMBREAK) or PC5 (TEMP2); OPAMP5's is PB15 (INLC1, see the PB9 proposal) or
+     PA3. It also needs firmware. Not for v1.2 unless wanted.
+- In firmware, each motor's common offset can still come out (subtract the three-sample mean) wherever all three
+  samples are used.
+- Lesson for later reroutes near the sense area: run `v1.2_gnddrop.py`, not only the island check. v1.1's route
+  review cut no island, yet it moved VSSA's tie-in.
 
 ### Firmware for the v1.2 pinout (not written yet)
 
@@ -662,9 +732,9 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
 
    They were placed by script; DRC and the checks above are the only review so far.
 2. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
-3. The sense ground: a defined connection from VSSA to the shunt column, checked with `v1.2_gnddrop.py` (audit,
-   "Shunt taps and the sense ground"). On v1.1 this is likely the cause of board 3's 25 % gain spread and its
-   offset growing with speed. v1.2's stitching vias only win back what the link runs cost and a bit more.
+3. The sense ground: pick an option ("The sense ground: what v1.1 changed, and the options"). The model traces
+   board 3's common offset and most of its motor-to-motor coupling to VAC_CONTROL, TEMP2 and DETECTORLED on B.Cu west
+   of the shunt column. v1.2's stitching vias only win back what the link runs cost, and a bit more.
 4. Firmware: the USART1 move and the board detection above.
 5. Regenerate `jlcpcb/` only when the board is final.
 
@@ -749,7 +819,13 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
   - `v1.2_gnddrop.py <board> [label] [--step MM]` (window: `WIN=x0,y0,x1,y1`, `WIN=-52,-46,52,78` for the whole
     board): the GND copper as a resistor mesh. It prints:
     - each motor's reading error per amp of phase current, and the gains `#GCAL` would fit;
-    - the shift between the shunt pads and VSSA for 1 A of supply return.
+    - the shift between the shunt pads and VSSA for 1 A of supply return;
+    - the resistance from VSSA to the shunt pads.
+
+    `--ref X,Y,R` measures against one point of the column instead of VSSA (a star tie). `--flow prefix` maps where
+    1 A from VSSA to the pads runs, per layer.
+  - `v1.2_whatif.py <in> <out> NET:LAYER:x0,y0,x1,y1 ...`: a copy of the board with those runs taken out and the
+    zones refilled, for asking the model what moving them would do.
     Grid steps of 0.2-0.3 mm do not resolve narrow necks in the pours. Use `WIN=-46,14,4,78` at 0.15 mm or finer,
     and compare more than one step.
 
