@@ -191,6 +191,16 @@ enum class MachineState : uint8_t {
 static MachineState g_tool_state    = MachineState::Booting;
 static MachineState g_machine_state = MachineState::Booting;
 
+// The G474's own Z moves (homing, tool load, tool removal) end on the beam or at their travel limit, and
+// finishZMove() powers the drive down.  Nothing else may stop or retarget them.  A hold release ('D', which the XY
+// board repeats every ~2 s at rest) powered the drive down once the phase was within PHASE_MOVE_COMPLETE_EPS_RAD of
+// the target, the phase froze just short of the limit, the limit exit never fired and the state stayed "Homing"
+// (board 3, boot without a tool, 2026-12-07).  A Z target from the XY board would retarget them the same way.
+static bool ownZMove() {
+    return g_tool_state == MachineState::Homing || g_tool_state == MachineState::LoadingTool ||
+           g_tool_state == MachineState::UnloadingTool;
+}
+
 static const char* machineStateName(MachineState s) {
     switch (s) {
         case MachineState::Booting: return "Booting";
@@ -346,7 +356,7 @@ static void updateToolStateMachine() {
                 g_tool_state        = MachineState::IdleToolLoaded;
                 linkEvent("MSG", "Z homed: top-of-travel beam interrupted, tool loaded");
                 finishZMove();
-            } else if (fabsf(cur - g_z_homing_start_phase) >= Z_HOMING_MAX_RAD) {
+            } else if (fabsf(cur - g_z_homing_start_phase) >= Z_HOMING_MAX_RAD - PHASE_MOVE_COMPLETE_EPS_RAD) {
                 stopZHere();
                 g_tool_state = MachineState::IdleToolUnloaded;
                 linkEvent("WARN", "Z homing: no beam within %.0fmm - no tool loaded", Z_HOMING_MAX_MM);
@@ -370,7 +380,7 @@ static void updateToolStateMachine() {
 
         case MachineState::LoadingTool: {
             bool blocked   = beamBlocked();
-            bool hit_limit = fabsf(cur - g_z_load_start_phase) >= Z_TOOL_LOAD_MAX_RAD;
+            bool hit_limit = fabsf(cur - g_z_load_start_phase) >= Z_TOOL_LOAD_MAX_RAD - PHASE_MOVE_COMPLETE_EPS_RAD;
             if (blocked) {
                 g_tool_load_confirming = false;
                 if (hit_limit) {
@@ -396,7 +406,7 @@ static void updateToolStateMachine() {
 
         case MachineState::UnloadingTool: {
             bool blocked   = beamBlocked();
-            bool hit_limit = fabsf(cur - g_z_load_start_phase) >= Z_TOOL_REMOVE_MAX_RAD;
+            bool hit_limit = fabsf(cur - g_z_load_start_phase) >= Z_TOOL_REMOVE_MAX_RAD - PHASE_MOVE_COMPLETE_EPS_RAD;
             if (blocked) {
                 g_tool_remove_seen_blocked = true;
                 g_tool_remove_confirming   = false;
@@ -457,6 +467,9 @@ static void setSpindleSpeed(float rpm) {
 }
 
 static void setPhaseTargetDeg(float deg) {
+    // Ignored during the G474's own Z moves (ownZMove).  Its ZHOMED at the end makes the XY board zero its Z and
+    // send it again, so nothing is lost.
+    if (ownZMove()) return;
     float new_target = deg * (float)M_PI / 180.0f;
     if (!g_z_reference_valid) {
         static uint32_t last = 0;
@@ -1293,9 +1306,11 @@ static void superviseSpin() {
         if (!foc::enabled() && foc::speedTargetRpm() > 0) enableDrive("spindle start");
         if (foc::enabled() && foc::speedTargetRpm() == 0 && foc::speedCommandRpm() == 0 &&
             foc::mode() == foc::Mode::Open) {
-            // Spun down.  Power down as the ESP32 did - unless a Z move is still under way, which
-            // the hold release ('D') then ends once it has settled.
-            if (fabsf(foc::phaseTarget() - foc::phaseCurrent()) < PHASE_MOVE_COMPLETE_EPS_RAD) disableDrive(false);
+            // Spun down.  Power down as the ESP32 did - unless a Z move is still under way: the hold
+            // release ('D') ends the XY board's moves once they have settled, and the G474's own moves
+            // (ownZMove) end themselves.
+            if (!ownZMove() && fabsf(foc::phaseTarget() - foc::phaseCurrent()) < PHASE_MOVE_COMPLETE_EPS_RAD)
+                disableDrive(false);
             g_spinning = false;
         }
         if (!foc::enabled() && foc::speedTargetRpm() == 0) g_spinning = false;
@@ -1370,8 +1385,9 @@ static void superviseSpin() {
     g_last_phase = phase;
     foc::setZMoving(now - g_last_z_move_ms < Z_MOVE_HOLD_MS);
 
-    // Hold release ('D'): power down once the Z move has settled, never while spinning.
-    if (g_hold_release_requested && !g_spinning &&
+    // Hold release ('D'): power down once the Z move has settled, never while spinning nor during the G474's own
+    // Z moves (ownZMove: they power down themselves when they end).
+    if (g_hold_release_requested && !g_spinning && !ownZMove() &&
         fabsf(foc::phaseTarget() - foc::phaseCurrent()) < PHASE_MOVE_COMPLETE_EPS_RAD && g_align_until == 0) {
         if (foc::enabled()) disableDrive(false);
         g_hold_release_requested = false;
