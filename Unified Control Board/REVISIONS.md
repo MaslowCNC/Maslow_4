@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic; layout half done (BoardCOM2 routed, BoardCOM1 waiting on a decision). `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved), DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -353,7 +353,8 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
   - BoardCOM1 (G474 TX → ESP32-S3 IO16, U8 pin 9) goes from U20 pin 14 (PA2) to pin 43 (PA9).
   - BoardCOM2 (ESP32-S3 IO15, U8 pin 8 → G474 RX) goes from pin 17 (PA3) to pin 44 (PA10).
   - PA2 and PA3 become no-connects. The two nets had no other nodes. The title block is Rev 1.2.
-- **Layout** (`tools/v1.2_link.py`): below. BoardCOM2 is done; BoardCOM1 is not.
+- **Layout** (`tools/v1.2_link.py`): below. Both nets are routed on F.Cu and B.Cu. C44 and C49 moved to make room,
+  and two GND stitching vias keep the sense ground no worse than v1.1's.
 
 ### Pin checks
 
@@ -389,7 +390,7 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
   its 1k, SPI1 drives PA6, and I2C4 pulls up PC6/PC7 (INHA2/INHB2). INHA2/INHB2 stay low against R163/R164 (4.7 kΩ),
   so it is harmless at standstill. Flash with the motors stopped, as before.
 
-### Layout so far (`tools/v1.2_link.py --only BoardCOM2`)
+### Layout (`tools/v1.2_link.py`)
 
 **Old copper.** Each net keeps its old route from a junction out to U8; everything nearer U20 is removed.
 - BoardCOM1 keeps its via at (15.95, 47.1) and the In2 / B.Cu run from there. 19 segments (F.Cu 53.9 mm, In2 21.9 mm)
@@ -406,30 +407,66 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
   pad 43 is within 0.05 mm of the clearance limit to SB2's and SC1's In2 runs under the chip, so only pad 44's spot
   is used.
 
-**BoardCOM2 (G474 RX), routed.**
-- The route: west 0.8 mm off pad 44, then a via under U20 at (-27.08, 57.50). On B.Cu it runs east under the pad row,
-  into the lane south of INHB2's via, and east along y 58.95. It climbs to F.Cu at (-20.13, 57.20) to cross SA2's
-  B.Cu run, between U9_SYNC and C44/C49. It comes back to B.Cu at (-16.78, 58.25) and joins the kept route at
-  (-4.1, 56.52).
-- Every segment is on 45/90. Only F.Cu and B.Cu are used: In2 no longer carries any of BoardCOM2 (v1.1: 4.5 mm).
-  3 new vias, 4 in all as before. 78.1 mm long (v1.1: 89.1).
-- Nearest sense net: ISB2, 1.65 mm on B.Cu. v1.1's route was 0.15 mm from ISA1.
+**The pocket by pads 43/44, and the routing order.**
+- Pad 44 (BoardCOM2) leaves west, 0.8 mm, to a via under U20. Pad 43 (BoardCOM1) leaves east to a via at
+  (-24.58, 57.55), in a pocket:
+  - on F.Cu, INHC2 runs in front of pads 40-43 and C143's 3V3 via sits above;
+  - on B.Cu, C143's via, R163 / R164 (the INHA2 / INHB2 gate pull-downs, on B.Cu) and INHB2's via (-23.65, 58.4) with
+    its run north-east close it. The only way out is south-east past INHB2's via.
+- Both nets then cross SA2's B.Cu run on F.Cu. That run walls off U20's east side from y 42 to 63. The one gap is
+  between U9_SYNC (y 56.6) and C44 / C49 (the 1 µF + 100 nF 3V3 capacitors 5 mm east of U20). With the capacitors in
+  place it takes one track, so they move (the option chosen; v1.2 first tried BoardCOM1 on In2, which cut two pieces off
+  the 3V3 plane).
+- If BoardCOM2 is routed first on its own, it takes the inside line past INHB2's via. BoardCOM1 is then shut in the
+  pocket and has to loop round BoardCOM2's via under the chip. So BoardCOM2 is routed with BoardCOM1's way out held as
+  real copper (its stub, via and B.Cu run to (-23.13, 58.95)); then the hold comes off and BoardCOM1 is routed. The two
+  run side by side, BoardCOM1 on the inside.
 
-**BoardCOM1 (G474 TX), not routed yet.**
-- Pad 43 can leave east to a via at (-24.58, 57.55), then onto B.Cu. From there, both nets have to cross SA2's B.Cu run,
-  which walls off U20's east side from y 42 to 63. On F.Cu, the only gap past it is between U9_SYNC (y 56.6) and C44 /
-  C49 (the 1 µF + 100 nF 3V3 capacitors 5 mm east of U20), and it takes one track. BoardCOM2 uses it.
-- The lane BoardCOM1 would take, south of BoardCOM2, has no exit. The GND via at (-21.7, 59.6), C44, TEMP2's and
-  12V_GD's In2 runs and INHB2's F.Cu close it.
-- Two ways out were tried:
-  1. **Place C44 and C49 elsewhere** (recommended). With them off the board, both nets route on F.Cu and B.Cu only:
-     BoardCOM2 with 3 new vias, BoardCOM1 with 4, no In2. The capacitors need a new spot near U20's 3V3. BoardCOM1's
-     route then loops on B.Cu round BoardCOM2's via under the chip; routing it first may tidy that.
-  2. **BoardCOM1 on In2 for 7.6 mm**, under the INHC2 / INHB2 crossings and SA2, like v1.1's BoardCOM2 hop. It routes
-     with 0 DRC errors, but it cuts two pieces of the 3V3 plane off. One holds C44's and C49's only plane vias. It
-     also leaves two GND stitching vias at (-14.7, 57.3) and (-12.5, 58.7) with nothing to stitch. A new 3V3 via on
-     C44/C49's link lands in a second cut-off piece, pinched between INHB2's via, TEMP2's In2 run and C49's GND via.
-     So this needs more local rework than option 1.
+**The routes.** 45/90 throughout, F.Cu and B.Cu only, 0.15 mm track, 0.6/0.3 vias, no copper within 1 mm of an IS* net.
+- **BoardCOM2 (G474 RX).**
+  - It runs from the via under U20 at (-27.08, 57.50) east on B.Cu under the pad row, then south-east past INHB2's via
+    (outside BoardCOM1) and along y 59.3.
+  - It goes up to F.Cu at (-21.33, 57.70) and east along y 57.7 across SA2, then south-east to (-16.63, 59.30).
+  - Back on B.Cu it runs east along y 59.3, then north-east into the kept route at (-4.1, 56.52).
+  - 3 new vias, 4 in all as on v1.1. 78.8 mm in all (v1.1: 89.1), none on In2 (v1.1: 4.5 mm).
+- **BoardCOM1 (G474 TX).**
+  - From its via east of pad 43, it runs on B.Cu south past INHB2's via, along y 58.95, then north-east.
+  - It goes up to F.Cu at (-20.78, 57.15) and east along y 57.15 across SA2 (north of BoardCOM2), then south-east to
+    (-15.08, 59.95).
+  - On B.Cu it runs east along y 59.95 to (-1.73, 59.95).
+  - On F.Cu it goes north-east to (11.13, 47.10), then east into the kept via at (15.95, 47.1).
+  - 4 new vias, 7 in all as on v1.1. 78.3 mm in all (v1.1: 104.1). It uses In2 only on its kept run east of
+    (15.95, 47.1): 16.8 mm (v1.1: 38.7).
+- The two change sides without an extra via: BoardCOM1's F.Cu diagonal after SA2 passes over BoardCOM2's B.Cu run at
+  (-15.73, 59.30).
+- Nearest sense copper: 1.31 mm (BoardCOM2 to ISB2, B.Cu); BoardCOM1 is 1.67 mm from ISB2. v1.1's link came within
+  0.15 mm of ISA1.
+
+**C44 and C49.**
+- The rules: each goes back at the nearest free spot, on F.Cu as before. Each pad is tied straight to a via of its net,
+  an existing GND via if one is in reach. The 3V3 vias land in In2's main 3V3 plane. A spot is kept only if, after a
+  refill, no GND island is cut off.
+- **C44 (1 µF, 0402)** sits at (-20.60, 58.95), rotated as before, 0.41 mm from its old place, in the gap south of the
+  link runs. Its GND goes to v1.1's GND via at (-21.70, 59.60), which was its own, and it has a new 3V3 via at
+  (-19.71, 58.40).
+- **C49 (100 nF, 0603)** sits at (-14.30, 56.40), 5.5 mm east of its old place, in open pour east of SA2. It has new
+  vias: GND at (-15.00, 57.95), 3V3 at (-12.88, 57.12).
+- Why C49 is not in the gap: placed there first (0.8 mm from its old place), its 3V3 pad, track and via cut off the GND
+  round U20 pad 47, C143 and R163-R165, on both outer layers. DRC flagged it as one unconnected item.
+- These are the root sheet's general 3V3 decoupling (with C40, C42 and C54), not one chip's, so the move should not
+  matter electrically. v1.1's other GND via beside them, at (-18.30, 59.40), stays as stitching.
+
+**Two GND stitching vias**, at (-7.75, 58.00) and (-6.25, 56.50), are there for the sense ground (audit, "Shunt taps and
+the sense ground").
+- East of SA2, the two link runs on B.Cu (y 59.3 and 59.95, x -16.6 to -1.7) cut the B.Cu pour. That pour tied the
+  GND south of them, on U20's VSSA side, to the copper round the shunt column. The fill also drops two pour pieces that
+  the runs close off.
+- In `v1.2_gnddrop.py` that lifted the shunt pads against VSSA from 11.2-13.0 mV (v1.1) to 13.7-15.4 mV per amp of
+  supply return.
+- A strip of F.Cu pour crosses the runs at x -8 to -6. It touched B.Cu only on the VSSA side. The two vias tie it to the
+  B.Cu north of the runs, which brings the figure to 8.2-9.9 mV.
+- Routing the runs further north, where v1.1's BoardCOM2 ran, was worse: in the model's window it cut VSSA off from the
+  shunts altogether.
 
 ### Audit: digital signals beside the sense inputs
 
@@ -461,8 +498,8 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
   - The comparators see the edges unsampled, but the 0.75 µs break filter rejects them.
   - The 40 kHz-carrier test build is the exception: edges come within 0.25 µs at full duty, leaving about 7 %.
 - **Copper** (`tools/v1.2_audit.py`): closest same-layer approach of switching nets to each IS* net on v1.2, edge to
-  edge, with the length of sense track within 1 mm. Unchanged from v1.1 except the link, which is gone from all six
-  (it was 0.15 mm from ISA1).
+  edge, with the length of sense track within 1 mm. Unchanged from v1.1 except the link. It now comes no nearer than
+  1.31 mm (BoardCOM2 to ISB2 on B.Cu); on v1.1 it was 0.15 mm from ISA1.
 
   | Sense net | Closest switching copper (v1.2) |
   |---|---|
@@ -480,8 +517,8 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
   1. **INLC1 from PB15 to PB9** (TIM1_CH3N on AF12; pad 62 on the north side, unconnected, no analog function). That
      takes the last digital signal off a pad beside a sense input and off OPAMP5's and COMP6's muxes. The firmware's
      TIM1 CH3N pin changes. PF0 (AF6) is the other option, with ADC1_IN10 only.
-  2. **Re-route INLA1** off the sense area (ISC1, ISA2, ISB2's via), towards U21 from pad 45. That depends on how
-     BoardCOM1 is settled east of U20.
+  2. **Re-route INLA1** off the sense area (ISC1, ISA2, ISB2's via), towards U21 from pad 45. The link is settled now
+     (both nets leave pads 43/44 within 1.3 mm and head east), so this can be taken on by itself.
   3. Nothing cheap and clearly safe was found that would be worth doing on its own. The timing argument above covers
      the PWM edges in normal running.
 - **M2b on board 3 at 37 V** (drive off, sync on: 13.2 counts against 6.6-10 on the others; board 2 had 4.9-5.5). The
@@ -510,15 +547,18 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
   - **The reference (GND side) is the problem.**
     - The PGAs measure against VSSA (U20 pad 27). VSSA reaches the shunts' pad 2 (GND, x -23.06) only through the
       general GND copper.
-    - That copper comes to about 10 mΩ between VSSA and the six pads: v1.0 10.6, v1.1 10.5, v1.2 so far 12.3. That is
-      twice the 5 mΩ shunt.
+    - That copper comes to 11.0 mΩ between VSSA and the six pads on v1.0, 18.9 on v1.1 and 14.9 on v1.2: two to four
+      times the 5 mΩ shunt (`v1.2_gnddrop.py`'s window `WIN=-46,14,4,78` at 0.15 mm; earlier whole-board runs at
+      0.2-0.3 mm gave 10.6 / 10.5 / 12.3, but those do not converge).
     - Any current that shares this copper reads as phase current.
   - **The common offset.** `tools/v1.2_gnddrop.py` models the whole board's GND copper (F.Cu, In2 and B.Cu, with the
     vias) as a resistor mesh. It takes 1 A of supply return, from the bulk capacitors to the XT60's GND pin:
     - On v1.0 that 1 A moves the shunt pads 0.0-0.3 mV against VSSA. The supply return stays off the copper that joins
       them.
-    - On v1.1 it moves them 2-11 mV, and on v1.2 so far 3-17 mV. The spread is how the grid step (0.2-0.3 mm) resolves
-      narrow necks in the pours.
+    - On the window that converges (`WIN=-46,14,4,78`, 0.15 / 0.125 / 0.1 mm steps), it moves them 11.2-13.0 mV on
+      v1.1 and 8.2-9.9 mV on v1.2 (v1.0: 0.14-0.16). The two link runs east of SA2 alone would have made v1.2 13.7-15.4;
+      the two stitching vias (Layout) more than undo that. Whole-board runs at 0.2-0.3 mm gave 2-17 mV: they do not
+      resolve the narrow pour necks this current takes, and at 0.2 mm even the window gives 3-4 mV on both boards.
     - At 0.4-1 A of supply current that is roughly 0.2-2 A per channel, the size board 3 shows. In the potential maps
       the whole motor-stage region lifts against U20's corner of the pours on v1.1; on v1.0 both sit at one potential.
     - Not resolved: the model puts the stage above VSSA, which with `SENSE_SIGN` = −1 reads as a negative offset, but
@@ -541,11 +581,14 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
       converges at 0.15 / 0.125 / 0.1 mm steps. The whole-board runs at 0.2-0.3 mm do not converge; prefer this
       window.
 
-      | coefficient | v1.0 model | v1.1 model | board 3 |
-      |---|---|---|---|
-      | motor 1 alone → M2 a / b / c | +0.00 / −0.03 / −0.03 | +0.25 / +0.18 / +0.17 | 0.15 / 0.15 / 0.15 |
-      | motor 2 alone → M1 a / b / c | +0.09 / +0.05 / +0.05 | +0.10 / +0.02 / +0.01 | 0.075 / 0.03 / 0.03 |
-      | motor 1 alone, own a / b / c vs their mean | flat | +18 / −7 / −11 % | +11 / +2 / −13 % |
+      | coefficient | v1.0 model | v1.1 model | v1.2 model | board 3 |
+      |---|---|---|---|---|
+      | motor 1 alone → M2 a / b / c | +0.00 / −0.03 / −0.03 | +0.25 / +0.18 / +0.17 | +0.24 / +0.17 / +0.16 | 0.15 / 0.15 / 0.15 |
+      | motor 2 alone → M1 a / b / c | +0.09 / +0.05 / +0.05 | +0.10 / +0.02 / +0.01 | +0.09 / +0.02 / +0.01 | 0.075 / 0.03 / 0.03 |
+      | motor 1 alone, own a / b / c vs their mean | flat | +18 / −7 / −11 % | +17 / −7 / −10 % | +11 / +2 / −13 % |
+
+    - v1.2's link move leaves this coupling and the fitted gains where v1.1 had them (M1 0.859 / 1.008 / 1.133 against
+      0.845 / 1.007 / 1.148 at 0.15 mm). It is not the fix; the proposal below is.
 
     - So the coupling from motor 1 into motor 2 is new in v1.1, and its size and shape come out of the GND copper
       alone. The model runs a little high, as it would if the outer copper is thicker than the 35 µm it assumes
@@ -590,30 +633,40 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
 - The paced transmission can stay; it still keeps TX edges away from samples on older boards. On v1.2 it could go,
   for the 13 % of throughput it costs.
 
-### Checks (as of this commit, BoardCOM1 unrouted)
+### Checks (as of this commit)
 
 - **ERC:** unchanged from v1.1 (42 `pin_not_driven`, 4 `power_pin_not_driven`, 153 library warnings, 130 `pin_to_pin`,
   1 `no_connect_dangling`). The only differences are the two link `pin_to_pin` warnings moving from pins 14/17 to 43/44.
-- **DRC** with schematic parity: 0 errors and parity clean.
-  - 1 unconnected item: BoardCOM1, pad 43 to its kept via.
-  - 193 warnings: v1.1's 192, plus that via, which dangles until BoardCOM1 is routed.
+  The schematic has not changed since.
+- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 192 warnings, the same ones as v1.1's
+  (compared item by item).
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
-- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4612 mm² (v1.1: 4588), because the old link's In2 runs are
-  gone.
-- **Vias:** 583 → 579. BoardCOM1 7 → 3 so far, BoardCOM2 4 → 4, INLA1 2 → 2; no other net changes.
+- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4606 mm² (v1.1: 4588), because the old link's In2 runs are
+  gone. C44's and C49's 3V3 vias land in it. In2's two GND islands are unchanged.
+- **Vias:** 583 → 586, all in GND (131 → 134): C49's new GND via and the two stitching vias. C44 uses v1.1's GND via.
+  BoardCOM1 7 → 7, BoardCOM2 4 → 4, INLA1 2 → 2, 3V3 48 → 48 (C44's and C49's two old vias out, two new in).
+- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm): v1.1 → v1.2:
+  - 1 A of supply return moves the shunt pads 11.2-13.0 → 8.2-9.9 mV against VSSA.
+  - VSSA to the shunt pads: 18.9 → 14.9 mΩ.
+  - Motor-to-motor coupling and the fitted gains are unchanged (table above).
 
 ### Still to do for v1.2
 
-1. Decide how BoardCOM1 gets out (above), then route it, and run DRC, `repair.py --list`, the plane pieces and the via
-   counts again.
-2. Look over BoardCOM2, the INLA1 move and BoardCOM1 in KiCad. They were placed by script, and DRC is the only check
-   so far.
-3. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
-4. The sense ground: a defined connection from VSSA to the shunt column, checked with `v1.2_gnddrop.py` (audit,
+1. Look over the layout in KiCad. Open this worktree's copy,
+   `.claude/worktrees/ucb-36v-v1-2-link-pins-de23cb/Unified Control Board/Unified Control Board.kicad_pro`, not
+   `../FluidNC-g474fw`. Check:
+   - the two link routes from pads 43/44;
+   - the INLA1 move under U20;
+   - C44 at (-20.60, 58.95) and C49, now at (-14.30, 56.40);
+   - the two stitching vias at (-7.75, 58.00) and (-6.25, 56.50).
+
+   They were placed by script; DRC and the checks above are the only review so far.
+2. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
+3. The sense ground: a defined connection from VSSA to the shunt column, checked with `v1.2_gnddrop.py` (audit,
    "Shunt taps and the sense ground"). On v1.1 this is likely the cause of board 3's 25 % gain spread and its
-   offset growing with speed.
-5. Firmware: the USART1 move and the board detection above.
-6. Regenerate `jlcpcb/` only when the board is final.
+   offset growing with speed. v1.2's stitching vias only win back what the link runs cost and a bit more.
+4. Firmware: the USART1 move and the board detection above.
+5. Regenerate `jlcpcb/` only when the board is final.
 
 ## Tools
 
@@ -677,24 +730,28 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
 - v1.2:
   - `v1.2_schematic.py <dir>`: the link move in the schematic, applied to v1.1. It asserts on v1.1, so it won't run
     twice.
-  - `v1.2_link.py <dir> [--dry] [--only NET] [--keep-is MM]`: the v1.2 layout steps, applied to v1.1's board (it
-    asserts on it):
+  - `v1.2_link.py <dir> [--dry] [--keep-is MM]`: the v1.2 layout steps, applied to v1.1's board (it asserts on it; to
+    run it again, put v1.1's board back first, `git show 94d0de994:"Unified Control Board/Unified Control
+    Board.kicad_pcb"`):
     - removes the old link copper near U20;
     - moves INLA1's stretch under the chip;
-    - routes the link nets again.
+    - takes C44 / C49 out;
+    - routes the link nets again;
+    - puts C44 / C49 back at the nearest spots that cut no GND off;
+    - adds the two GND stitching vias.
   - The router is a 45/90 A* (moves on 45/90 only, a cost per bend, no turn sharper than 90 degrees, also where it
     meets the kept route), with each net class's own clearance plus 0.05 mm (Fine to Fine 0.15). It keeps a hard 1 mm
-    keep-out round the IS* nets on every layer and a 2.5× cost within 3 mm of them, never uses In1, and uses In2
-    only east of x -24.8 at 4× the cost.
-  - While it routes one net it holds the other net's via spot as real copper. So far it has been run with
-    `--only BoardCOM2`.
+    keep-out round the IS* nets on every layer and a 2.5× cost within 3 mm of them, and uses F.Cu and B.Cu only.
+  - BoardCOM2 is routed first, with BoardCOM1's way out of the pocket by pad 43 held as real copper.
+  - `gndislands.py`: the cut-off GND island check, shared by `repair.py` and `v1.2_link.py`.
   - `v1.2_audit.py <board> [label] [sense regex]`: how close switching nets come to the sense nets, on the same layer
     and across F.Cu / In1 and In2 / B.Cu, with the length of sense track within 1 mm.
   - `v1.2_gnddrop.py <board> [label] [--step MM]` (window: `WIN=x0,y0,x1,y1`, `WIN=-52,-46,52,78` for the whole
     board): the GND copper as a resistor mesh. It prints:
     - each motor's reading error per amp of phase current, and the gains `#GCAL` would fit;
     - the shift between the shunt pads and VSSA for 1 A of supply return.
-    Grid steps of 0.15-0.3 mm do not fully resolve narrow necks in the pours, so compare more than one step.
+    Grid steps of 0.2-0.3 mm do not resolve narrow necks in the pours. Use `WIN=-46,14,4,78` at 0.15 mm or finer,
+    and compare more than one step.
 
 DRC and ERC as run for this file:
 
