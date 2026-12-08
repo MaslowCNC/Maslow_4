@@ -4487,6 +4487,14 @@
 		(uuid "584ff7c3-3fcd-40d2-a5a5-c48218d63008")
 	)
 	(no_connect
+		(at 119.38 116.84)
+		(uuid "ff34b587-7f80-411d-9b48-118011fd9e17")
+	)
+	(no_connect
+		(at 119.38 119.38)
+		(uuid "b5e17ff9-0c09-4d14-ba22-49c2b574edda")
+	)
+	(no_connect
 		(at 83.82 167.64)
 		(uuid "9c426a56-0b87-4ae6-a3dc-88c21db03515")
 	)
@@ -4541,14 +4549,6 @@
 	(no_connect
 		(at 119.38 132.08)
 		(uuid "f09c9680-1498-466b-a825-0bc9fd918504")
-	)
-	(no_connect
-		(at 119.38 134.62)
-		(uuid "90f92d6e-9eaf-4c20-9dfe-85d46653c852")
-	)
-	(no_connect
-		(at 119.38 137.16)
-		(uuid "8c6bef9d-098f-4d16-a36b-9f0499a4c810")
 	)
 	(no_connect
 		(at 83.82 129.54)
@@ -4764,7 +4764,7 @@
 	)
 	(global_label "BoardCOM1"
 		(shape input)
-		(at 119.38 116.84 0)
+		(at 119.38 134.62 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -4773,7 +4773,7 @@
 		)
 		(uuid "20d1ea65-b3bb-4bdd-afad-a8dfb7493a86")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 119.38 116.84 0)
+			(at 119.38 134.62 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4830,7 +4830,7 @@
 	)
 	(global_label "BoardCOM2"
 		(shape input)
-		(at 119.38 119.38 0)
+		(at 119.38 137.16 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -4839,7 +4839,7 @@
 		)
 		(uuid "b9aae688-a009-44a1-a959-a642c34a7de9")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 119.38 119.38 0)
+			(at 119.38 137.16 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)

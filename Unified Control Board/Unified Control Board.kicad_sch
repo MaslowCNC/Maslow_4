@@ -7,7 +7,7 @@
 	(title_block
 		(title "Unified Control Board 36V")
 		(date "2026-11-21")
-		(rev "1.1")
+		(rev "1.2")
 		(company "Maslow CNC")
 		(comment 1 "STM32G474 spindle drive, 36 V bus")
 	)
