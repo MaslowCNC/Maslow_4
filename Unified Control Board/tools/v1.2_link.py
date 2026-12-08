@@ -21,6 +21,7 @@
 #     sense nets IS[ABC][12] on any layer; cells within 3 mm of them cost 2.5x (within 1 mm of the shunt-side
 #     S[ABC][12] 1.5x).  BoardCOM2 goes first, with BoardCOM1's way out of the pocket by pad 43 held as real copper.
 #  4. C44 / C49 go back at the nearest free spots, each pad tied to a via of its net, without cutting GND off.
+#  4b. Two GND stitching vias over the east runs, for the sense ground (tools/v1.2_gnddrop.py).
 #  5. Zones refilled, board saved.  Then DRC with schematic parity, and tools/repair.py --list for GND islands.
 import sys, os, re, math, heapq, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -713,6 +714,36 @@ assert not cut_off_islands(b)[0], "the new routes cut GND off"
 cap_at = {}
 for ref in ("C44", "C49"):
     cap_at[ref] = place_cap(ref, cap_home[ref][0])
+
+# ------------------------------------------------------------------ 4b. two GND stitching vias over the east runs
+# East of SA2 the link runs on B.Cu along y 59.3 and 59.95 (x -16.6 to -1.7).  They cut the B.Cu pour that tied the
+# GND south of them, U20's VSSA side, to the B.Cu round the shunt column.  tools/v1.2_gnddrop.py (WIN=-46,14,4,78),
+# 1 A of supply return, shunt pad 2 minus VSSA: v1.1 11.2-13.0 mV, v1.2 without these vias 13.7-15.4.  A strip of F.Cu
+# pour runs north-east over the runs at x -8..-6; it touched B.Cu only on the VSSA side.  One GND via from that strip
+# to the B.Cu north of the runs brings it to 8.5-10.3 mV; these two to 8.2-9.9 (8.0-9.8 at a 0.1 mm step).
+STITCH = [(-7.75, 58.0), (-6.25, 56.5)]
+R = kr.Router(b, dru, (-10.0, 54.0, -4.0, 60.5), step=0.05)
+vm = np.zeros((R.grid.ny, R.grid.nx), dtype=bool)
+for ln in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
+    vm |= R.blocked(ln, "GND", 0.2 + VIA_D / 2.0, for_via=True)
+vm |= near_mask(R, IS, ("F.Cu", "In2.Cu", "B.Cu"), KEEP_IS + VIA_D / 2.0)
+holes = [P(t.GetPosition()) for t in b.GetTracks() if t.GetClass() == "PCB_VIA"]
+holes += [P(p.GetPosition()) for fp in b.GetFootprints() for p in fp.Pads() if p.GetDrillSize().x > 0]
+gnd_fill = {ln: [z.GetFilledPolysList(b.GetLayerID(ln)) for z in b.Zones()
+                 if not z.GetIsRuleArea() and z.GetNetname() == "GND" and z.IsOnLayer(b.GetLayerID(ln))] for ln in ("F.Cu", "B.Cu")}
+for x, y in STITCH:
+    i, j = R.grid.ij(x, y)
+    assert not vm[j, i], ((x, y), "stitch spot not clear")
+    assert all(math.dist((x, y), h) >= 1.0 for h in holes), ((x, y), "stitch spot within 1 mm of a hole")
+    for ln, fills in gnd_fill.items():
+        for dx, dy in ((0, 0), (0.35, 0), (-0.35, 0), (0, 0.35), (0, -0.35)):
+            assert any(f.Contains(V((x + dx, y + dy))) for f in fills), ((x, y), ln, "not inside the GND pour")
+    v = pcbnew.PCB_VIA(b)
+    v.SetPosition(V((x, y))); v.SetWidth(MM(VIA_D)); v.SetDrill(MM(VIA_H)); v.SetViaType(pcbnew.VIATYPE_THROUGH)
+    v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu); v.SetNet(b.FindNet("GND"))
+    b.Add(v); KEEP.append(v)
+    holes.append((x, y))
+print("GND stitching vias over the east runs: %s" % ", ".join("(%.2f, %.2f)" % s for s in STITCH))
 
 vias_after = vias_per_net(b)
 print("vias after: BoardCOM1 %d, BoardCOM2 %d, all nets %d" % (vias_after["BoardCOM1"], vias_after["BoardCOM2"], sum(vias_after.values())))
