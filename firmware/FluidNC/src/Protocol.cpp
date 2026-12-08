@@ -350,9 +350,13 @@ void start_polling() {
                                 (1 << SUPPORT_TASK_CORE),  // affinity mask
                                 &pollingTask       // task handle
         );
+        // Maslow: 6144 instead of 16000.  This task only forwards queued lines to
+        // Channel::print_msg(); $Tasks has never shown its stack more than about
+        // 2.2 KB deep, so the rest was 10 KB of internal RAM that nothing used.
+        // Check $Tasks again if a channel's write path gets deeper.
         xTaskCreateAffinitySet(output_loop,  // task
                                 "output",     // name for task
-                                16000,
+                                6144,
                                 // 8192,              // size of task stack
                                 0,                 // parameters
                                 2,                 // priority
