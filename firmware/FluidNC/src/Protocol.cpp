@@ -351,8 +351,10 @@ void start_polling() {
                                 &pollingTask       // task handle
         );
         // Maslow: 6144 instead of 16000.  This task only forwards queued lines to
-        // Channel::print_msg(); $Tasks has never shown its stack more than about
-        // 2.2 KB deep, so the rest was 10 KB of internal RAM that nothing used.
+        // Channel::print_msg().  $Tasks on a 36 V board showed its stack 2.2 KB deep with
+        // telnet clients, and at most 2.5 KB under WebSocket and HTTP load, with clients
+        // that stop reading, during a firmware update, and for $CD dumps to a file on
+        // flash or on the SD card.  The rest was 10 KB of internal RAM that nothing used.
         // Check $Tasks again if a channel's write path gets deeper.
         xTaskCreateAffinitySet(output_loop,  // task
                                 "output",     // name for task
