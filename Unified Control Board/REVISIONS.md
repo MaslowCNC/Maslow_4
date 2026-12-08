@@ -496,6 +496,50 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
   - The test that separates them: `#NOISE` at 37 V with the XY board quiet, then with RX traffic (the `XUUU` lines),
     looking at M2b.
   - v1.2 removes both link paths; the U9_SYNC crossing stays.
+- **Shunt taps and the sense ground** (board 3 at 36 V, `BRINGUP.md` on `ucb-v1.1-bringup`, "Board 3 at 36 V").
+  - What board 3 shows:
+    - `#GCAL` gains of 0.809 / 1.011 / 1.180 (M1 a b c) and 0.746 / 1.103 / 1.152 (M2): phase A reads high and phase C
+      low on both motors. Board 1 (v1.0) was within 11 %.
+    - An offset common to all six channels while the bridges switch, growing with speed. A motor's three currents sum to
+      +2.8 A at 12000 RPM, +3.9 A at 18000 and +5.3 A at 24000. Board 2 (v1.0) stays centred.
+  - **The taps (S* side) are fine on v1.1.** All six sense traces leave from their shunt's own pad 1 (R113-R115,
+    R143-R145, a column of 1206s at x -21.6 on B.Cu).
+    - On v1.0, SB1's trace left from the FET side of its S* pour, about 1.7 mm out from R114's pad. That explains board
+      1's M1b reading about 10 % high (0.906).
+    - v1.1 moved that tap onto R114's pad (change 1), and board 3's M1b is 1.011.
+  - **The reference (GND side) is the problem.**
+    - The PGAs measure against VSSA (U20 pad 27). VSSA reaches the shunts' pad 2 (GND, x -23.06) only through the
+      general GND copper.
+    - That copper comes to about 10 mΩ between VSSA and the six pads: v1.0 10.6, v1.1 10.5, v1.2 so far 12.3. That is
+      twice the 5 mΩ shunt.
+    - Any current that shares this copper reads as phase current.
+  - **The common offset.** `tools/v1.2_gnddrop.py` models the whole board's GND copper (F.Cu, In2 and B.Cu, with the
+    vias) as a resistor mesh. It takes 1 A of supply return, from the bulk capacitors to the XT60's GND pin:
+    - On v1.0 that 1 A moves the shunt pads 0.0-0.3 mV against VSSA. The supply return stays off the copper that joins
+      them.
+    - On v1.1 it moves them 2-11 mV, and on v1.2 so far 3-17 mV. The spread is how the grid step (0.2-0.3 mm) resolves
+      narrow necks in the pours.
+    - At 0.4-1 A of supply current that is roughly 0.2-2 A per channel, the size board 3 shows. In the potential maps
+      the whole motor-stage region lifts against U20's corner of the pours on v1.1; on v1.0 both sit at one potential.
+    - Not resolved: the model puts the stage above VSSA, which with `SENSE_SIGN` = −1 reads as a negative offset, but
+      board 3's sum is positive. Either the return current runs the other way at the sample instant (the capacitors
+      discharging), or the reported sum uses the other sign.
+  - **The per-phase gains.** The same model has each motor's three currents going round its shunts, as in the sampled
+    zero vector, and fits gains the way `#GCAL` does.
+    - It reproduces v1.0's motor 2: 0.87-0.89 / 1.11 / 1.01-1.02, against board 1's 0.889 / 1.076 / 1.035.
+    - For v1.1 it gives errors of the measured size (10-25 %), but the pattern moves with the grid step: M1a comes out
+      0.84 at a 0.15 mm step (board 3: 0.81) and 1.09 at 0.2 mm. The shared path runs through pour necks the model only
+      just resolves, so on v1.1 small copper changes swing the gains.
+    - The two motors show the same pattern because of the column's order. From the top it runs C2 B2 A2 | A1 B1 C1: both
+      A shunts sit in the middle and both C shunts at the ends.
+  - **For v1.2** (proposed, not done):
+    - Give U20's analog ground (VSSA and the sense filter capacitors' ground) a defined, short, wide connection to the
+      shunt column, joining it at one point between R143 and R113, where the two A shunts meet.
+    - Keep the bulk capacitors' return to the XT60 off that connection.
+    - Check it with `v1.2_gnddrop.py`: aim well under 1 mV per amp of supply return, and per-phase errors of a few %.
+    - Firmware can take the common offset out by subtracting each motor's three-sample mean when all three samples are
+      used; the two-shunt rebuild turns it into a phase error instead. `#GCAL` / `#GSAVE` already store per-phase gains
+      per board.
 
 ### Firmware for the v1.2 pinout (not written yet)
 
@@ -542,8 +586,11 @@ all in PGA ×16 with no VINM pin, outputs internal. COMP1/2/4/6/5/7 use IO1, the
 2. Look over BoardCOM2, the INLA1 move and BoardCOM1 in KiCad. They were placed by script, and DRC is the only check
    so far.
 3. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
-4. Firmware: the USART1 move and the board detection above.
-5. Regenerate `jlcpcb/` only when the board is final.
+4. The sense ground: a defined connection from VSSA to the shunt column, checked with `v1.2_gnddrop.py` (audit,
+   "Shunt taps and the sense ground"). On v1.1 this is likely the cause of board 3's 25 % gain spread and its
+   offset growing with speed.
+5. Firmware: the USART1 move and the board detection above.
+6. Regenerate `jlcpcb/` only when the board is final.
 
 ## Tools
 
@@ -620,6 +667,11 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
     `--only BoardCOM2`.
   - `v1.2_audit.py <board> [label] [sense regex]`: how close switching nets come to the sense nets, on the same layer
     and across F.Cu / In1 and In2 / B.Cu, with the length of sense track within 1 mm.
+  - `v1.2_gnddrop.py <board> [label] [--step MM]` (window: `WIN=x0,y0,x1,y1`, `WIN=-52,-46,52,78` for the whole
+    board): the GND copper as a resistor mesh. It prints:
+    - each motor's reading error per amp of phase current, and the gains `#GCAL` would fit;
+    - the shift between the shunt pads and VSSA for 1 A of supply return.
+    Grid steps of 0.15-0.3 mm do not fully resolve narrow necks in the pours, so compare more than one step.
 
 DRC and ERC as run for this file:
 

@@ -1,0 +1,283 @@
+# v1.2_gnddrop.py <board.kicad_pcb> [label] [--step MM] [--png out.png] (window: env WIN=x0,y0,x1,y1, default
+# -42,16,0,74; WIN=-52,-46,52,78 is the whole board): how the ground copper between the six current
+# shunts and U20 turns phase current into sense error.  Run with KiCad 10's Python (it has numpy and scipy).
+#
+# Each phase's current is measured as the voltage from its shunt's top (S*, taken at the shunt's own pad 1 on this
+# board) to U20's VSSA, through the 1k / 31.6k divider and the x16 PGA.  The shunt's bottom (pad 2) is not where
+# VSSA is, so the measurement also contains the drop in the GND copper between that pad and VSSA:
+#     measured_x = i_x - (V(pad2_x) - V(VSSA)) / R_shunt
+# In the sampled zero vector (all low sides on) the three phase currents of a motor go round between its three
+# shunts through that copper, so the drop depends on all three currents.
+#
+# The model: the GND copper of F.Cu, In2 and B.Cu in a window round the shunts and U20, on a square grid (zone fills,
+# GND tracks, GND pads), as a resistor mesh (1 oz outer: 0.49 mOhm/sq; 0.5 oz inner: 0.98 mOhm/sq), joined by the GND
+# vias' barrels (25 um plating; F.Cu-In2 1.4 mm, In2-B.Cu 0.2 mm).  Phase current leaves the copper at its shunt's
+# pad 2 (a positive phase current flows from GND up through the shunt).  For each motor the three phase currents of a
+# balanced set at 24 angles give the readings; the pure-gain corrections c_x are then fitted the way #GCAL does
+# (c . reading = 0 for a star motor, sum of c = 3).  Printed: the 3 x 3 error matrix (drop / R_shunt per amp of each
+# phase), the fitted corrections, and the GND drop for 1 A of DC return from the bulk capacitors to the top edge.
+import sys, os, re, math, collections
+import numpy as np
+import pcbnew
+import scipy.sparse as sp
+import scipy.sparse.linalg as spla
+from scipy.sparse.csgraph import connected_components
+
+TO, MM = pcbnew.ToMM, pcbnew.FromMM
+args = sys.argv[1:]
+PCB = args[0]
+LABEL = args[1] if len(args) > 1 and not args[1].startswith("--") else PCB.split("/")[-1]
+STEP = float(args[args.index("--step") + 1]) if "--step" in args else 0.15
+PNG = args[args.index("--png") + 1] if "--png" in args else None
+X0, Y0, X1, Y1 = [float(v) for v in os.environ.get("WIN", "-42,16,0,74").split(",")]
+RHO = 1.72e-8
+SIG = {"F.Cu": 35e-6 / RHO, "In2.Cu": 17.5e-6 / RHO, "B.Cu": 35e-6 / RHO}   # sheet conductance, S per square
+LAYERS = ["F.Cu", "In2.Cu", "B.Cu"]
+BARREL = RHO / (math.pi * 0.3e-3 * 25e-6)       # ohm per metre of a 0.3 mm via barrel
+R_SHUNT = 0.005
+MOTORS = {"M1": ("R113", "R114", "R115"), "M2": ("R143", "R144", "R145")}   # phases a, b, c
+
+b = pcbnew.LoadBoard(PCB)
+nx = int(round((X1 - X0) / STEP))
+ny = int(round((Y1 - Y0) / STEP))
+
+
+CLIP = pcbnew.SHAPE_POLY_SET()
+CLIP.NewOutline()
+for (cx, cy) in ((X0 - 1, Y0 - 1), (X1 + 1, Y0 - 1), (X1 + 1, Y1 + 1), (X0 - 1, Y1 + 1)):
+    CLIP.Append(MM(cx), MM(cy))
+
+
+def fill_polyset(mask, ps, clip=False):
+    """scanline-fill a SHAPE_POLY_SET (outlines with holes) into mask[j, i], even-odd over all rings"""
+    if clip:
+        ps = pcbnew.SHAPE_POLY_SET(ps)
+        ps.BooleanIntersection(CLIP)
+    for k in range(ps.OutlineCount()):
+        rings = [ps.Outline(k)] + [ps.Hole(k, h) for h in range(ps.HoleCount(k))]
+        xa, ya, xb, yb = [], [], [], []
+        for r in rings:
+            n = r.PointCount()
+            p = np.array([(TO(r.CPoint(i).x), TO(r.CPoint(i).y)) for i in range(n)])
+            q = np.roll(p, -1, axis=0)
+            xa.append(p[:, 0]); ya.append(p[:, 1]); xb.append(q[:, 0]); yb.append(q[:, 1])
+        xa, ya, xb, yb = (np.concatenate(v) for v in (xa, ya, xb, yb))
+        j0 = max(0, int(math.ceil((ya.min() - Y0) / STEP - 0.5)))
+        j1 = min(ny - 1, int(math.floor((ya.max() - Y0) / STEP - 0.5)))
+        for j in range(j0, j1 + 1):
+            y = Y0 + (j + 0.5) * STEP
+            sel = ((ya <= y) & (y < yb)) | ((yb <= y) & (y < ya))
+            if not sel.any():
+                continue
+            xs = np.sort(xa[sel] + (y - ya[sel]) * (xb[sel] - xa[sel]) / (yb[sel] - ya[sel]))
+            for x0_, x1_ in zip(xs[0::2], xs[1::2]):
+                i0 = max(0, int(math.ceil((x0_ - X0) / STEP - 0.5)))
+                i1 = min(nx - 1, int(math.floor((x1_ - X0) / STEP - 0.5)))
+                if i0 <= i1:
+                    mask[j, i0:i1 + 1] = True
+
+
+def shape_of(item, L):
+    ps = pcbnew.SHAPE_POLY_SET()
+    item.TransformShapeToPolygon(ps, L, 0, MM(0.005), pcbnew.ERROR_OUTSIDE)
+    return ps
+
+
+win = pcbnew.BOX2I(pcbnew.VECTOR2I(MM(X0), MM(Y0)), pcbnew.VECTOR2I(MM(X1 - X0), MM(Y1 - Y0)))
+mask = {}
+for ln in LAYERS:
+    L = b.GetLayerID(ln)
+    m = np.zeros((ny, nx), dtype=bool)
+    for z in b.Zones():
+        if not z.GetIsRuleArea() and z.GetNetname() == "GND" and z.IsOnLayer(L):
+            fill_polyset(m, z.GetFilledPolysList(L), clip=True)
+    for t in b.GetTracks():
+        if t.GetNetname() == "GND" and t.GetBoundingBox().Intersects(win) and (t.GetClass() == "PCB_VIA" or t.GetLayer() == L):
+            fill_polyset(m, shape_of(t, L))
+    for fp in b.GetFootprints():
+        for p in fp.Pads():
+            if p.GetNetname() == "GND" and p.IsOnLayer(L) and p.GetBoundingBox().Intersects(win):
+                fill_polyset(m, shape_of(p, L))
+    mask[ln] = m
+
+# nodes
+idx = {}
+offs = 0
+for ln in LAYERS:
+    a = -np.ones((ny, nx), dtype=np.int64)
+    n = int(mask[ln].sum())
+    a[mask[ln]] = np.arange(offs, offs + n)
+    idx[ln] = a
+    offs += n
+N = offs
+rows, cols, vals = [], [], []
+
+
+def link(u, v, g):
+    rows.extend([u, v, u, v]); cols.extend([v, u, u, v]); vals.extend([-g, -g, g, g])
+
+
+for ln in LAYERS:
+    a = idx[ln]
+    g = SIG[ln]
+    for (da, db) in ((a[:, :-1], a[:, 1:]), (a[:-1, :], a[1:, :])):
+        ok = (da >= 0) & (db >= 0)
+        u, v = da[ok], db[ok]
+        rows.extend(np.concatenate([u, v, u, v]).tolist())
+        cols.extend(np.concatenate([v, u, u, v]).tolist())
+        vals.extend(np.concatenate([np.full(len(u), -g), np.full(len(u), -g), np.full(len(u), g), np.full(len(u), g)]).tolist())
+
+
+def cell(x, y):
+    return int((y - Y0) / STEP), int((x - X0) / STEP)
+
+
+nvia = 0
+for t in b.GetTracks():
+    if t.GetClass() != "PCB_VIA" or t.GetNetname() != "GND" or not t.GetBoundingBox().Intersects(win):
+        continue
+    j, i = cell(TO(t.GetPosition().x), TO(t.GetPosition().y))
+    if not (0 <= j < ny and 0 <= i < nx):
+        continue
+    f, m2, bb = idx["F.Cu"][j, i], idx["In2.Cu"][j, i], idx["B.Cu"][j, i]
+    scale = 0.3 / max(TO(t.GetDrill()), 0.1)
+    if m2 >= 0 and f >= 0:
+        link(f, m2, 1.0 / (BARREL * scale * 1.4e-3))
+    if m2 >= 0 and bb >= 0:
+        link(m2, bb, 1.0 / (BARREL * scale * 0.2e-3))
+    if m2 < 0 and f >= 0 and bb >= 0:
+        link(f, bb, 1.0 / (BARREL * scale * 1.6e-3))
+    nvia += 1
+for fp in b.GetFootprints():     # plated through-holes on GND
+    for p in fp.Pads():
+        if p.GetNetname() == "GND" and p.GetAttribute() == pcbnew.PAD_ATTRIB_PTH and p.GetBoundingBox().Intersects(win):
+            j, i = cell(TO(p.GetPosition().x), TO(p.GetPosition().y))
+            if not (0 <= j < ny and 0 <= i < nx):
+                continue
+            f, m2, bb = idx["F.Cu"][j, i], idx["In2.Cu"][j, i], idx["B.Cu"][j, i]
+            scale = 0.3 / max(TO(p.GetDrillSizeX()), 0.1)
+            if f >= 0 and bb >= 0:
+                link(f, bb, 1.0 / (BARREL * scale * 1.6e-3))
+            if m2 >= 0 and bb >= 0:
+                link(m2, bb, 1.0 / (BARREL * scale * 0.2e-3))
+G = sp.csr_matrix((np.array(vals), (np.array(rows), np.array(cols))), shape=(N, N))
+
+
+def pad_nodes(ref, num, ln):
+    fp = b.FindFootprintByReference(ref)
+    p = [q for q in fp.Pads() if q.GetNumber() == num][0]
+    m = np.zeros((ny, nx), dtype=bool)
+    fill_polyset(m, shape_of(p, b.GetLayerID(ln)))
+    n = idx[ln][m & mask[ln]]
+    return n[n >= 0]
+
+
+# keep the component that holds the shunts
+ncomp, lab = connected_components(G, directed=False)
+shunt_nodes = {ref: pad_nodes(ref, "2", "B.Cu") for ms in MOTORS.values() for ref in ms}
+main = collections.Counter(lab[n] for ns in shunt_nodes.values() for n in ns).most_common(1)[0][0]
+keep = np.where(lab == main)[0]
+pos = -np.ones(N, dtype=np.int64)
+pos[keep] = np.arange(len(keep))
+Gm = G[keep][:, keep].tocsc()
+ref_nodes = pos[pad_nodes("U20", "27", "F.Cu")]       # VSSA
+assert (ref_nodes >= 0).all() and len(ref_nodes), "VSSA not on the shunts' GND copper"
+for ref, ns in shunt_nodes.items():
+    assert (pos[ns] >= 0).all() and len(ns), (ref, "pad 2 not on the main GND copper")
+# gauge: tie one node far from everything to 0 V through a large conductance
+gauge = len(keep) - 1
+Gm = Gm + sp.csc_matrix(([1e6], ([gauge], [gauge])), shape=Gm.shape)
+solve = spla.factorized(Gm)
+print("== %s: %d cells (%s), %d GND vias in the window; main GND copper %d of %d nodes" % (
+    LABEL, N, " ".join("%s %d" % (ln, int(mask[ln].sum())) for ln in LAYERS), nvia, len(keep), N))
+
+
+def drops(currents):
+    """currents: {ref: amps leaving the copper at its pad 2}; returns {ref: V(pad2) - V(VSSA)} and the solution"""
+    rhs = np.zeros(len(keep))
+    for ref, amps in currents.items():
+        ns = pos[shunt_nodes[ref]]
+        rhs[ns] -= amps / len(ns)
+    v = solve(rhs)
+    vref = v[ref_nodes].mean()
+    return {ref: v[pos[shunt_nodes[ref]]].mean() - vref for ref in shunt_nodes}, v - vref
+
+
+for mname, refs in MOTORS.items():
+    # error matrix E[x][y]: reading error of phase x (A) per amp of phase y, with phase c taking the return
+    E = np.zeros((3, 3))
+    for y in range(2):
+        cur = {refs[y]: 1.0, refs[2]: -1.0}
+        d, _ = drops(cur)
+        for x in range(3):
+            E[x, y] = -d[refs[x]] / R_SHUNT
+    # phase c column from the constraint i_c = -(i_a + i_b): reading error = E[:,0] i_a + E[:,1] i_b; express in a, b
+    readings = []
+    for k in range(24):
+        th = 2 * math.pi * k / 24
+        i = np.array([math.cos(th), math.cos(th - 2 * math.pi / 3), math.cos(th + 2 * math.pi / 3)])
+        err = E[:, 0] * i[0] + E[:, 1] * i[1]
+        readings.append(i + err)
+    M = np.array(readings)
+    # minimise |M c|^2 subject to sum(c) = 3
+    A = np.block([[2 * M.T @ M, np.ones((3, 1))], [np.ones((1, 3)), np.zeros((1, 1))]])
+    rhs = np.concatenate([np.zeros(3), [3.0]])
+    c = np.linalg.solve(A, rhs)[:3]
+    print("  %s  reading error per amp, rows = phase read (a b c), columns = current in a, b (c returns them):" % mname)
+    for x, ph in enumerate("abc"):
+        print("     %s: %+.3f %+.3f" % (ph, E[x, 0], E[x, 1]))
+    print("  %s  fitted corrections (as #GCAL): a %.3f  b %.3f  c %.3f   (residual %.3f A rms per amp)" % (
+        mname, c[0], c[1], c[2], math.sqrt(np.mean((M @ c) ** 2))))
+# DC return: 1 A from the bulk capacitors' GND pads (C74, C75, C60, C10) to the window's top edge (towards the XT60)
+src = []
+for ref in ("C74", "C75", "C60", "C10"):
+    fp = b.FindFootprintByReference(ref)
+    if fp is None:
+        continue
+    for p in fp.Pads():
+        if p.GetNetname() == "GND":
+            for ln in LAYERS:
+                if p.IsOnLayer(b.GetLayerID(ln)):
+                    ns = pad_nodes(ref, p.GetNumber(), ln)
+                    ns = pos[ns]
+                    src.extend(ns[ns >= 0].tolist())
+# the supply return: the XT60's GND pin (U1 pad 2) if it is in the window, else the window's top edge
+sink_name = "the top edge"
+top = pos[np.concatenate([idx[ln][0, :][idx[ln][0, :] >= 0] for ln in LAYERS])]
+xt = b.FindFootprintByReference("U1")
+if xt is not None:
+    p2 = [p for p in xt.Pads() if p.GetNetname() == "GND"]
+    if p2 and X0 < TO(p2[0].GetPosition().x) < X1 and Y0 < TO(p2[0].GetPosition().y) < Y1:
+        ns = np.concatenate([pad_nodes("U1", p2[0].GetNumber(), ln) for ln in LAYERS if p2[0].IsOnLayer(b.GetLayerID(ln))])
+        top = pos[ns]
+        sink_name = "the XT60's GND pin"
+top = top[top >= 0]
+if src and len(top):
+    rhs = np.zeros(len(keep))
+    rhs[src] += 1.0 / len(src)
+    rhs[top] -= 1.0 / len(top)
+    v = solve(rhs)
+    vref = v[ref_nodes].mean()
+    out = ["%s %+.2f" % (ref, (v[pos[shunt_nodes[ref]]].mean() - vref) * 1e3) for refs in MOTORS.values() for ref in refs]
+    print("  1 A from the bulk capacitors to %s: pad 2 minus VSSA, mV: %s" % (sink_name, ", ".join(out)))
+if PNG:
+    import zlib, struct
+    # potential map on B.Cu for motor 1, current into a, out of c
+    d, v = drops({MOTORS["M1"][0]: 1.0, MOTORS["M1"][2]: -1.0})
+    img = np.full((ny, nx, 3), 255, np.uint8)
+    lay = idx["B.Cu"]
+    vv = np.full((ny, nx), np.nan)
+    ok = lay >= 0
+    pp = pos[lay[ok]]
+    good = pp >= 0
+    tmp = np.full(ok.sum(), np.nan)
+    tmp[good] = v[pp[good]]
+    vv[ok] = tmp
+    lim = np.nanpercentile(np.abs(vv), 99) or 1
+    t = np.clip(vv / lim, -1, 1)
+    img[..., 0] = np.where(np.isnan(t), 255, (128 + 127 * t)).astype(np.uint8)
+    img[..., 2] = np.where(np.isnan(t), 255, (128 - 127 * t)).astype(np.uint8)
+    img[..., 1] = np.where(np.isnan(t), 255, 90).astype(np.uint8)
+    raw = b"".join(b"\x00" + img[r].tobytes() for r in range(ny))
+    ch = lambda tg, dd: struct.pack(">I", len(dd)) + tg + dd + struct.pack(">I", zlib.crc32(tg + dd) & 0xffffffff)
+    open(PNG, "wb").write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", nx, ny, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw, 6)) + ch(b"IEND", b""))
