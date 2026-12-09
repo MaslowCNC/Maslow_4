@@ -1,6 +1,9 @@
 // Copyright (c) 2023 -  Stefan de Bruijn
 // Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file.
 
+#include "Platform.h"
+#if MAX_N_USB_CDC
+
 #include "USBCDCChannel.h"
 
 #include "Machine/MachineConfig.h"  // config
@@ -231,3 +234,5 @@ size_t USBCDCChannel::timedReadBytes(char* buffer, size_t length, TickType_t tim
 
     return length - remlen;
 }
+
+#endif  // MAX_N_USB_CDC

@@ -10,6 +10,13 @@
 #define MAX_N_I2C SOC_I2C_NUM
 #define MAX_N_ETH 1  // W5500 etc. via Arduino-ESP32 core 3.x ETH.h; see Machine/EthPhy.h
 #define MAX_N_USB_HOST 1
+// Maslow: the TinyUSB CDC console (USBCDCChannel) is not built.  The board's USB port
+// stays in USB-Serial/JTAG mode, which flashing without the BOOT button and OpenOCD
+// need, and merely linking the channel pulls in the whole TinyUSB stack: 33 KB of
+// internal RAM in class buffers, plus an event task, even when it is never started.
+// 1 builds it again, with upstream FluidNC's behaviour: the TinyUSB console takes over
+// the USB port at boot unless $USBCDC/Enable is OFF.
+#define MAX_N_USB_CDC 0
 
 // The number that we support, regardless of how many the chip has
 #define MAX_N_DACS 0

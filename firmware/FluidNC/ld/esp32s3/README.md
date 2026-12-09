@@ -72,28 +72,37 @@ the modified esp32.project.ld instead of the stock version.
 
 ### Contents of vtable_in_dram.ld
 
-The section types that must go into RAM are ".rodata" and ".xt.prop".
-vtable_in_dram.ld contains lines like
+The only sections that must go into RAM are the vtables.  The compiler
+puts each one in its own section, named ".rodata._ZTV" followed by the
+mangled class name.  vtable_in_dram.ld contains lines like
 
 ```
-   **Spindle.cpp.o(.rodata .rodata.* .xt.prop .xt.prop.*)
-   *Dynamixel2.cpp.o(.rodata .rodata.* .xt.prop .xt.prop.*)
-   *StepStick.cpp.o(.rodata .rodata.* .xt.prop .xt.prop.*)
+   **Spindle.cpp.o(.rodata._ZTV*)
+   *Dynamixel2.cpp.o(.rodata._ZTV*)
+   *StepStick.cpp.o(.rodata._ZTV*)
 ```
 
 The "*Spindle" line affects all files whose names end with "Spindle.cpp",
-specifying that their .rodata and .xt.prop sections are to be placed
+specifying that their vtables are to be placed
 in RAM (because these lines are included from a dram section in the
 enclosing .ld file).  The "Dynamixel2" and "StepStick" similarly affect
 individual files.  We must list all files that are to be affected,
 either individually or via a pattern.
 
+Maslow: these lines used to match ".rodata .rodata.* .xt.prop .xt.prop.*".
+That also put in RAM every string literal of the listed files, and their
+".xt.prop" sections, which are bookkeeping for the linker and the
+disassembler that nothing reads at run time.  In the wifi_s3 build that
+was 23 KB of RAM (16.5 KB of .xt.prop, 6.7 KB of strings and tables) for
+3 KB of vtables.  The consequence of matching only vtables is that code
+called from an ISR must not read a string literal or a const table
+defined in one of these files, because those are now in FLASH.  None
+did when this was changed: the only non-string data that moved is the
+CRC table in Dynamixel2.cpp.
+
 ### Implications and Possible Improvements
 
-This change increases RAM usage by about 18K.  It might be possible
-to reduce that by segregating the ISR code into separate files from
-the rest of the class code that does not nave to be in RAM, so that
-some of the .rodata could stay in FLASH.
+This change increases RAM usage by about 3K, the size of the vtables.
 
 If new motor types and new spindles are added, their file names
 will need to be added to the list in vtable_in_dram.ld .  Alternatively,
