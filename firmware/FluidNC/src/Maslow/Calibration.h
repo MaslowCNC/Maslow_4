@@ -59,6 +59,8 @@ public:
     void printCurrentState();
     void requireApplyTension();  // READY_TO_CUT -> EXTENDEDOUT after an e-stop is cleared
     bool requestStateChange(int newState);
+    void stopFindingAnchors();    // $STOP during Find Anchors
+    void stopReleasingTension();  // $STOP during Release Tension
     void stopTakingSlack();  // $STOP during Apply Tension
     void stopRetracting();   // $STOP during Retract
     bool stopOnEncoderFailure();  // ends a belt operation whose belt length can't be trusted

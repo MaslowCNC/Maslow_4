@@ -1260,6 +1260,8 @@ static Error maslow_stop(const char* value, AuthenticationLevel auth_level, Chan
     // Saving here guarantees positions are always persisted.
     Maslow.saveZPos();
     Maslow.saveBeltPositions();
+    Maslow.calibration.stopFindingAnchors();    // leave CALIBRATION_IN_PROGRESS for EXTENDEDOUT (anchors unchanged)
+    Maslow.calibration.stopReleasingTension();  // leave RELEASE_TENSION as a finished release would
     Maslow.calibration.stopTakingSlack();  // leave TAKING_SLACK (EXTENDEDOUT saves the belts itself)
     Maslow.calibration.stopRetracting();   // leave RETRACTING (the belt lengths are unknown)
     Maslow.stop();  // Complete cleanup (calibration state, arm reset, etc.)

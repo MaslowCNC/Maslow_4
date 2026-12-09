@@ -9,6 +9,7 @@
 // every connection shows the same thing. On the Mini the tool steps and the spindle-fault screens follow the report's
 // TS field (machine.state.tool); without it (the 4.1, or older firmware) the tool check can only be skipped.
 
+import { stoppedResult } from "../flow/stop.js";
 import { restarted, jobFailed, holding, spindleFault, wrongEncoderTeeth, encoderTeethSaved } from "../flow/incidents.js";
 import { encoderTeethCheck, TEETH_PATH, EXTEND_PATH } from "./encoderteeth.js";
 import { readGcode, boundaryPath } from "../gcode/reader.js";
@@ -103,7 +104,7 @@ export function createMachine({ host = location.host } = {}) {
   let m = null;            // Tristan's machine object, once loaded
   let ws = null;
   let s = {
-    connected: false, everConnected: false, hotspot: false, connectId: 0, closed: null, readOnly: false,
+    connected: false, linkOpen: false, everConnected: false, hotspot: false, connectId: 0, closed: null, readOnly: false,
     incident: null,          // something the user must acknowledge before the flow goes on (flow/incidents.js)
     op: null,                // { action, phase: "starting" | "running" | "failed", detail, maslowAt } for this page's last action
     beltsKnown: 0,           // how many belt lengths the machine knows (BL "?" = unknown)
@@ -280,11 +281,13 @@ export function createMachine({ host = location.host } = {}) {
     };
   }
 
-  // Connected = the socket is open and the machine has been heard recently
+  // Connected = the socket is open and the machine has been heard recently. linkOpen = the socket is open, heard
+  // or not: Stop stays while it is (flow/stop.js, stopActs), since the machine may be moving and the 0x18 still reaches it.
   function health() {
     const h = globalThis.wsCommands ? globalThis.wsCommands.health() : "down";
     const connected = h === "ok" && s.statusSeen;
-    if (connected !== s.connected) set({ connected, everConnected: s.everConnected || connected });
+    const linkOpen = h !== "down";
+    if (connected !== s.connected || linkOpen !== s.linkOpen) set({ connected, linkOpen, everConnected: s.everConnected || connected });
   }
 
   async function readSettings() {
@@ -846,7 +849,7 @@ export function createMachine({ host = location.host } = {}) {
       if (s.statusSeen && s.maslow != null) beforeDrop = s.maslow;
       log(`Disconnected (${e.code}${e.reason ? `: ${e.reason}` : ""})`);
       const notice = CLOSE_NOTICES[e.code];
-      set({ connected: false, statusSeen: false, closed: notice || null });
+      set({ connected: false, linkOpen: false, statusSeen: false, closed: notice || null });
       if (!notice) setTimeout(connect, RECONNECT_MS);
     };
   }
@@ -933,7 +936,7 @@ export function createMachine({ host = location.host } = {}) {
 
   // Run a machine.js action and follow its Operation in state.op. start() returns the Operation.
   function run(action, start) {
-    s = { ...s, op: { action, phase: "starting", maslowAt: s.maslow } };
+    s = { ...s, op: { action, phase: "starting", maslowAt: s.maslow }, result: null };   // a new action replaces the last result
     log(`${action}: sent`);
     emit();
     const op = typeof start === "string" ? m[start]() : start();
@@ -1016,7 +1019,8 @@ export function createMachine({ host = location.host } = {}) {
     }
     if (action === "stop") {
       macros.abortMacro();
-      s = { ...s, op: null };
+      // Stop during Extend or Find Anchors ends in EXTENDEDOUT with the belt lengths kept: say it was stopped, not finished
+      s = { ...s, op: null, result: stoppedResult(s.maslow) || s.result };
       m.stop().catch(err => { log(`Stop: ${err.detail || err.reason}`); emit(); });
       return;
     }

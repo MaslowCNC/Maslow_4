@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { jobFit, jobDepth, jobHeight, stickoutInUse, Z_TRAVEL } from "./fit.js";
 import { SEAT_TO_WORK, helperZ } from "./screens.js";
+import { stopActs } from "./stop.js";
 import { editText, editedMm, fmtU, fmtProse, numMode, unitName } from "../units.js";
 import { matchSuggestion, stickoutSuggestions } from "../device/tools.js";
 import { QueueLine } from "../ui/queue.jsx";
@@ -87,7 +88,9 @@ const LOST_NAMES = { TL: "top left", TR: "top right", BL: "bottom left", BR: "bo
 export const JOG_ENDS = { top: "Top of travel: Z stops at the light beam. Higher would push the bit out; to take it out, use Remove tool.",
   bottom: "Bottom of travel: Z can't go lower." };
 export function ask(k, ctx) {
-  const q = askFor(k, ctx);
+  const q0 = askFor(k, ctx);
+  // A step's own Stop button shows only while Stop would act (flow/stop.js)
+  const q = stopActs(ctx.d) ? q0 : { ...q0, buttons: q0.buttons.filter(b => b.style !== "stopping") };
   const op = ctx.d.op;
   if (!op) return q;
   if (op.phase === "starting") {
@@ -159,6 +162,9 @@ function askFor(k, ctx) {
       buttons: [B("Find anchors", () => { mark(3); send("findAnchors"); }), B("Apply tension again", () => send("tension"), "ghost")],
       input: <SpoilInput value={d.workArea?.spoil} send={send} unit={u} /> };
     case "anchors": return { text: "Measuring the frame to find each anchor point. Keep clear of the sled and belts.", buttons: [stop("Stop finding anchors")] };
+    case "anchstopped": return { text: "Find anchors stopped. The belt lengths are kept and the anchors weren't changed. Run it again, or retract.",
+      input: <SpoilInput value={d.workArea?.spoil} send={send} unit={u} />,
+      buttons: [B("Find anchors again", () => { mark(3); send("findAnchors"); }), B("Retract belts", () => { setA({ retractChecked: false }); send("retract"); }, "ghost")] };
     case "noanchors": return { text: "Check each belt is hooked to its anchor, then try again.",
       input: <SpoilInput value={d.workArea?.spoil} send={send} unit={u} />,
       buttons: [B("Find anchors again", () => send("findAnchors")), B("Retract belts", () => { setA({ retractChecked: false }); send("retract"); }, "ghost")] };
@@ -166,8 +172,8 @@ function askFor(k, ctx) {
     case "tcheck": return d.toolSteps === false
       ? { text: "This machine doesn't report whether a bit is loaded (a Maslow 4.1, or older firmware on a Mini). Skip the tool check, and set Z the way you do today.",
           buttons: [{ ...B("Skip the tool check", () => { mark(4); setA({ zDone: true }); }),
-            temp: "only for machines that don't report the tool state" }, stop()] }
-      : { text: "Checking for a tool. The spindle rises through the light beam.", buttons: [stop()] };
+            temp: "only for machines that don't report the tool state" }] }
+      : { text: "Checking for a tool. The spindle rises through the light beam.", buttons: [] };
     // A bit is loaded. Name it and Set Z from its saved stick-out in one click, or type a stick-out (a bit not in the
     // library), or jog it down to the work and Set Z here, or take it out. Picking never moves anything by itself: the
     // remembered bit may not be the one in the spindle, so the button names the bit. The step is done once the report's
@@ -179,10 +185,10 @@ function askFor(k, ctx) {
       buttons: [...(a.bitPick ? [back({ bitPick: null, zTarget: null })] : [B("Set Z manually", () => { setA({ zTarget: d.pos.z }); send("setZ"); }, "ghost")]),
         B("Remove tool", () => { setA({ zTarget: null, bitPick: null }); send("removeTool"); }, "ghost")],
       input: <SetZFromBit ctx={ctx} /> };
-    case "toolfreeing": return { text: "Raising the spindle so the bit can come out. Take it out once the spindle stops.", buttons: [stop()] };
+    case "toolfreeing": return { text: "Raising the spindle so the bit can come out. Take it out once the spindle stops.", buttons: [] };
     case "toolload": return { text: "No bit loaded. Put a bit in and push it up into the light beam: the device pulls it in and seats it. Or continue with no tool.",
       buttons: [B("Continue with no tool", () => { mark(4); setA({ zDone: true }); }, "ghost")] };
-    case "toolseating": return { text: "Bit detected. Let go once the spindle starts pulling it in; it stops when the bit is seated.", buttons: [stop()] };
+    case "toolseating": return { text: "Bit detected. Let go once the spindle starts pulling it in; it stops when the bit is seated.", buttons: [] };
     // No stock thickness here: it lives in Settings, and the expanded help says to set it before cutting (REWRITE.md, Setup steps)
     case "secure": return { text: "Is your work piece set up and secure?",
       buttons: [B("Release tension", () => { setA({ securing: true }); send("release"); }, "ghost"),
@@ -210,7 +216,9 @@ function askFor(k, ctx) {
     }
     case "othertab": return { text: "Only one tab per browser can be connected.", buttons: [B("Use this tab", () => send("reconnect"))] };
     case "toomany": return { text: "Close tabs or devices you aren't using.", buttons: [B("Reconnect", () => send("reconnect"))] };
-    case "lost": return { text: "Reconnecting automatically. If it doesn't come back, reboot the device or turn it off and on.", buttons: [B("Reboot device", () => send("reboot"), "ghost")] };
+    case "lost": return { text: d.linkOpen
+        ? "No reports for a few seconds, but the connection is still open, so Stop still reaches the machine."
+        : "Reconnecting automatically. Until it does, nothing can reach the machine: if it's moving, turn it off. If it doesn't come back, reboot the device or turn it off and on.", buttons: [B("Reboot device", () => send("reboot"), "ghost")] };
     // Ready to cut says when the job doesn't fit: outside the work area is a warning, past the frame blocks Run, and
     // deeper than the bit reaches or higher than Z goes is a warning
     case "ready": {
