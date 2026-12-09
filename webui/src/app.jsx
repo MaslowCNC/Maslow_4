@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { createSimulator } from "./device/simulator.js";
 import { createMachine } from "./device/machine.js";
-import { derive, freshAnswers, isSetup, SCREENS } from "./flow/screens.js";
+import { derive, freshAnswers, isSetup, SCREENS, zLost, afterToolChange } from "./flow/screens.js";
 import { Desktop } from "./ui/desktop.jsx";
 import { load as loadLayout, save as saveLayout, DEFAULT as DEFAULT_LAYOUT } from "./ui/layout.js";
 import { Phone } from "./ui/phone.jsx";
@@ -152,8 +152,7 @@ export function App() {
   const mark = (step) => setAnswers(prev => prev.ran.includes(step) ? prev : { ...prev, ran: [...prev.ran, step] });
   // Reset Z (rehomeZ) clears the work Z offset (the firmware zeroes Z at the seated bit), so the page asks for Set Z again.
   // The other answers (work piece, file) stay. A bit already in the beam homes at once, so the report may never show
-  // homing: this page's own Reset Z counts too, from any button.
-  const zLost = { zDone: false, zTarget: null, bitPick: null };
+  // homing: this page's own Reset Z counts too, from any button. It forgets the Z answers (zLost, screens.js).
   // On the Set Z step, Set Z from the jog pad counts too (on a phone the jog pad is on its own tab), once the report shows it
   const send = (action, payload) => {
     // A Z jog on the Mini stops at the top of travel (the beam: higher pushes the bit out) and Z_TRAVEL below it
@@ -277,6 +276,8 @@ export function App() {
   }, [d.wco.z, d.pos.z, a.zTarget]);
   // Reset Z from another connection, when the report shows it homing (TS 2)
   useEffect(() => { if (d.tool === "checking" && a.zDone) setA(zLost); }, [d.tool]);
+  // A bit taken out or put in after Set Z, from any button or connection (screens.js afterToolChange)
+  useEffect(() => { const patch = afterToolChange(d.tool, a); if (patch) setA(patch); }, [d.tool]);
   // A new retract, from whichever button, needs a new check by eye
   useEffect(() => { if (d.maslow === 1) setA({ retractChecked: false }); }, [d.maslow]);
   // Tension is back on after releasing it to secure the work piece

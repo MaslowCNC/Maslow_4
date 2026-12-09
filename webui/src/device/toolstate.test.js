@@ -65,7 +65,8 @@ test("Set Z while a bit is loaded; removing the bit leads to Load the tool", () 
   assert.equal(derive(mini(6), answers()), "toolfreeing");
   assert.equal(derive(mini(4), answers()), "toolload");                     // no bit: nothing to set Z for
   assert.equal(derive(mini(5), answers()), "toolseating");
-  assert.equal(derive(mini(4), answers({ zDone: true })), "secure");      // Continue with no tool
+  assert.equal(derive(mini(4), answers({ zDone: true })), "toolload");    // no bit after Set Z: back to Load the tool
+  assert.equal(derive(mini(4), answers({ zDone: true, noTool: true })), "secure");   // Continue with no tool
 });
 
 test("the helper's work Z 0: the seated socket face 20 mm above the work, less the stick-out", () => {
