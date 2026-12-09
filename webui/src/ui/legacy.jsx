@@ -191,7 +191,7 @@ function Bounds({ k, ctx, main }) {
 // While the spindle board moves Z (Home Z, Remove tool, a bit being pulled in) the Z answer is left out, so derive()
 // shows that step as moving: jogging, Park and Run stay locked until it's done.
 const Z_MOVING = ["checking", "removing", "loading"];
-export const legacyAnswers = (a, d) => ({ ...a, retractChecked: true, zDone: !Z_MOVING.includes(d.tool), secured: true });
+export const legacyAnswers = (a, d) => ({ ...a, retractChecked: true, zDone: !Z_MOVING.includes(d.tool), noTool: true, secured: true });
 
 // The old page's state label: the firmware's Maslow state, with its colours (maslow.js)
 const BLUE = "#cfe2ff", GREEN = "#d1e7dd", YELLOW = "#fff3cd", RED = "#f8d7da", GREY = "#e9ecef";
