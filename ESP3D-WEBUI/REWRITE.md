@@ -336,7 +336,7 @@ arrives. The full table of states, subheaders and actions is the UI modes map.
   show as skipped, not done.
 - **Extend distance** is in Settings › Frame and belts. It defaults to **0, meaning "extend until
   the user presses Done extending"**. A set length is for a machine standing vertically, where the
-  belts can't be pulled out by hand. **Built 2026-12-02** (`$EXTDONE`, not yet tried on the Mini):
+  belts can't be pulled out by hand. **Built 2026-12-02** (`$EXTDONE`; on the Mini 2026-12-09, `c8edff7d5`: Extend at 0 paid out until Done extending, then Extended with the lengths kept. Stop during Extend and a set length finished early are still to try):
   - With 0 the firmware pays each belt out as it's pulled, for as long as it takes, until Done extending
     (`$EXTDONE`, `machine.doneExtending()`) or Stop. A belt stops paying out at its axis's `max_travel_mm`
     (4000 mm in the shipped configs) with a log warning; the others carry on.
@@ -680,7 +680,7 @@ sent only while it applies, like `STOPPED`, is preferred):
 | Which machine this is (Maslow Mini or 4.1) | Picking the setup flow | To decide |
 | Find anchors progress, e.g. point n of total | The 11-minute Find anchors step | Tristan |
 | Why an operation failed, and the alarm reason | The message in the top bar and the Error screen | Tristan |
-| Done extending | Belts pay out until the user says they're attached | **Built** (2026-12-02, builds; not yet on the machine): `$EXTDONE`, Extend distance 0 = until Done, Stop during Extend ends in EXTENDEDOUT |
+| Done extending | Belts pay out until the user says they're attached | **Done** (2026-12-02; Done extending tried on the Mini 2026-12-09, Stop and a set length still to try): `$EXTDONE`, Extend distance 0 = until Done, Stop during Extend ends in EXTENDEDOUT |
 | Set Z from the measured stick-out | The Mini's Set Z helper (seat to work set to 31 mm, 2026-11-27, ISSUES-LOG 25) | mo |
 
 ## Open questions
