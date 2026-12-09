@@ -113,20 +113,25 @@ export function frameMap(frameSize = null) {
 // The chosen file's cutting moves (readGcode() moves, work coordinates) as SVG paths, moved by the work offset.
 // Rapids and G53 moves are left out. Moves on lines up to `done` (the running job's line) are drawn as cut, the rest
 // fainter; done = null draws the whole file the same. Points closer than half a drawing unit are merged, so a big
-// file stays a few thousand points.
-export function toolpathSvg(moves, wco, X, Y, done = null, gray = false) {
+// file stays a few thousand points. clip: { w, h }, the drawing's size, to leave out segments wholly off one side of
+// it (the zoomed-in Toolpath view, where most of a big file is outside).
+export function toolpathSvg(moves, wco, X, Y, done = null, gray = false, clip = null) {
   const parts = { cut: [], todo: [] };
-  let last = null, lastKey = null, px = 0, py = 0;
+  let last = null, lastKey = null, px = 0, py = 0, qx = 0, qy = 0, open = false;
+  const off = clip && ((ax, ay, bx, by) => (ax < 0 && bx < 0) || (ay < 0 && by < 0) || (ax > clip.w && bx > clip.w) || (ay > clip.h && by > clip.h));
   for (const mv of moves) {
     if (mv.rapid || mv.machine) { last = null; continue; }
     const key = done != null && mv.line > done ? "todo" : "cut";
     const pts = mv.arc ? arcPoints(mv, 2) : [mv.from, mv.to];
     const d = parts[key];
     // A move that carries on from the previous one in the same style continues its path
-    const goesOn = last && key === lastKey && last.x === mv.from.x && last.y === mv.from.y;
+    const goesOn = open && last && key === lastKey && last.x === mv.from.x && last.y === mv.from.y;
     pts.forEach((p, i) => {
-      const x = X(p.x + wco.x), y = Y(p.y + wco.y);
-      if (i === 0) { if (!goesOn) { d.push(`M${x.toFixed(1)} ${y.toFixed(1)}`); px = x; py = y; } return; }
+      const x = X(p.x + wco.x), y = Y(p.y + wco.y), ax = qx, ay = qy;
+      qx = x; qy = y;
+      if (i === 0) { if (!goesOn) open = false; return; }
+      if (off && off(ax, ay, x, y)) { open = false; return; }
+      if (!open) { d.push(`M${ax.toFixed(1)} ${ay.toFixed(1)}`); px = ax; py = ay; open = true; }
       if (Math.abs(x - px) < 0.5 && Math.abs(y - py) < 0.5) return;
       d.push(`L${x.toFixed(1)} ${y.toFixed(1)}`); px = x; py = y;
     });
@@ -163,17 +168,26 @@ export function visSvg(k, s, pos = { x: 0, y: 0 }, home = { x: 0, y: 0 }, length
     ${lengths ? beltLabels(lengths, unk ? { x: 205, y: 135, onBelt: false } : { x: sledX, y: sledY, onBelt: true }) : ""}</svg>`;
 }
 
+// The Toolpath view's mapping from work coordinates (mm) to drawing units: the file fitted to the drawing, then
+// zoomed view.zoom times about view.cx, view.cy (work coordinates; the file's centre when not given).
+export const TOOLPATH_W = 410, TOOLPATH_H = 270;
+export function toolpathFit(g, view = null) {
+  const W = TOOLPATH_W, H = TOOLPATH_H, M = 22;
+  const e = g.extent, ew = Math.max(e.max.x - e.min.x, 1), eh = Math.max(e.max.y - e.min.y, 1);
+  const k = Math.min((W - 2 * M) / ew, (H - 2 * M) / eh) * (view?.zoom || 1);
+  const cx = view?.cx ?? (e.min.x + e.max.x) / 2, cy = view?.cy ?? (e.min.y + e.max.y) / 2;
+  return { W, H, k, cx, cy, X: (x) => W / 2 + (x - cx) * k, Y: (y) => H / 2 - (y - cy) * k };
+}
+
 // The Toolpath view: the chosen file alone, fitted to the drawing, in work coordinates (its own 0, 0 is the user's
 // home). The bit is a small circle at the work position; when it's outside the file's area it sits on the edge,
 // hollow and dashed, so it's still found. g: readGcode() result with its extent; work: { x, y } or null when the
-// position isn't known; done: the running job's line, or null.
-export function toolpathView(g, work, done = null, unit = "mm") {
-  const W = 410, H = 270, M = 22;
+// position isn't known; done: the running job's line, or null; view: the zoom, as toolpathFit takes it.
+export function toolpathView(g, work, done = null, unit = "mm", view = null) {
+  const { W, H, X, Y } = toolpathFit(g, view);
   const e = g.extent, ew = Math.max(e.max.x - e.min.x, 1), eh = Math.max(e.max.y - e.min.y, 1);
-  const k = Math.min((W - 2 * M) / ew, (H - 2 * M) / eh);
-  const cx = (e.min.x + e.max.x) / 2, cy = (e.min.y + e.max.y) / 2;
-  const X = (x) => W / 2 + (x - cx) * k, Y = (y) => H / 2 - (y - cy) * k;
-  const box = `<rect x="${X(e.min.x).toFixed(1)}" y="${Y(e.max.y).toFixed(1)}" width="${(ew * k).toFixed(1)}" height="${(eh * k).toFixed(1)}" ` +
+  const zoomed = (view?.zoom || 1) > 1;
+  const box = `<rect x="${X(e.min.x).toFixed(1)}" y="${Y(e.max.y).toFixed(1)}" width="${(X(e.min.x + ew) - X(e.min.x)).toFixed(1)}" height="${(Y(e.max.y - eh) - Y(e.max.y)).toFixed(1)}" ` +
     `fill="none" stroke="var(--line2)" stroke-dasharray="3 5"><title>The file's extent: ${fmt(ew, unit, "size")} × ${fmtU(eh, unit, "size")}</title></rect>`;
   const hx = X(0), hy = Y(0), home = hx >= 0 && hx <= W && hy >= 0 && hy <= H
     ? `<g stroke="var(--ready)" stroke-width="1.4"><title>Your home (work 0, 0)</title><line x1="${hx - 10}" y1="${hy}" x2="${hx + 10}" y2="${hy}"/><line x1="${hx}" y1="${hy - 10}" x2="${hx}" y2="${hy + 10}"/></g>` : "";
@@ -181,8 +195,23 @@ export function toolpathView(g, work, done = null, unit = "mm") {
   if (work) {
     const bx = X(work.x), by = Y(work.y), cxB = Math.max(6, Math.min(W - 6, bx)), cyB = Math.max(6, Math.min(H - 6, by));
     const off = cxB !== bx || cyB !== by;
-    bit = `<g><title>The bit: X ${fmt(work.x, unit, "fine")} Y ${fmtU(work.y, unit, "fine")}${off ? " (outside the file's area)" : ""}</title>` +
+    bit = `<g><title>The bit: X ${fmt(work.x, unit, "fine")} Y ${fmtU(work.y, unit, "fine")}${off ? (zoomed ? " (outside the view)" : " (outside the file's area)") : ""}</title>` +
       `<circle cx="${cxB.toFixed(1)}" cy="${cyB.toFixed(1)}" r="4.5" fill="${off ? "none" : "var(--lilac)"}" stroke="var(--lilac)" stroke-width="1.5"${off ? ' stroke-dasharray="2 2"' : ""}/></g>`;
   }
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="The chosen file's toolpath and the bit">${box}${toolpathSvg(g.moves, { x: 0, y: 0 }, X, Y, done)}${home}${bit}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="The chosen file's toolpath and the bit">${box}${toolpathSvg(g.moves, { x: 0, y: 0 }, X, Y, done, false, zoomed ? { w: W, h: H } : null)}${home}${bit}</svg>`;
+}
+
+// The red trace over the Toolpath view (flow/jobtrace.js): where the encoders say the sled went during the job, as
+// its own SVG the same size as toolpathView's, so it can redraw while the job runs without redrawing the file.
+// points: machine coordinates; wco: the work offset, to put them in the view's work coordinates.
+export function traceSvg(g, points, wco, view = null) {
+  const { W, H, X, Y } = toolpathFit(g, view);
+  const d = [];
+  let px = null, py = null;
+  for (const p of points) {
+    const x = X(p.x - wco.x), y = Y(p.y - wco.y);
+    if (px != null && Math.abs(x - px) < 0.5 && Math.abs(y - py) < 0.5) continue;
+    d.push(`${px == null ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`); px = x; py = y;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${d.length > 1 ? `<path d="${d.join("")}" fill="none" stroke="#e53935" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"/>` : ""}</svg>`;
 }

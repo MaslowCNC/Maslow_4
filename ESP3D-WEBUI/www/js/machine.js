@@ -425,7 +425,12 @@ const machine = (() => {
 
 	// Belts and calibration
 	const retractBelts = () =>
-		maslowOperation("retract belts", "$ALL", { start: MASLOW.RETRACTING, success: MASLOW.RETRACTED });
+		maslowOperation("retract belts", "$ALL", {
+			start: MASLOW.RETRACTING,
+			success: MASLOW.RETRACTED,
+			// UNKNOWN: a belt wasn't zeroed because its encoder failed reads
+			failure: [MASLOW.UNKNOWN],
+		});
 	const extendBelts = () =>
 		maslowOperation("extend belts", "$EXT", {
 			start: MASLOW.EXTENDING,
@@ -462,7 +467,8 @@ const machine = (() => {
 		maslowOperation("calibrate", "$CAL", {
 			start: MASLOW.CALIBRATION_IN_PROGRESS,
 			success: MASLOW.READY_TO_CUT,
-			failure: [MASLOW.EXTENDEDOUT],
+			// UNKNOWN: stopped because a belt's encoder failed reads
+			failure: [MASLOW.EXTENDEDOUT, MASLOW.UNKNOWN],
 		});
 	const releaseTension = () =>
 		maslowOperation("release tension", "$CMP", { start: MASLOW.RELEASE_TENSION, success: MASLOW.EXTENDEDOUT });
@@ -793,11 +799,64 @@ const machine = (() => {
 			resolve(hit.slice(prefix.length));
 		});
 
+	// Why the firmware refused a setting write, in plain words (firmware Error.h codes).
+	const SETTING_REFUSALS = {
+		2: "the value isn't valid for this setting (wrong format or length)",
+		3: "the machine doesn't know this setting",
+		8: "can't change settings while the machine is moving or busy. Wait until it's idle",
+		80: "the number is out of range for this setting",
+		81: "the value isn't valid for this setting",
+		100: "the board couldn't store it",
+		110: "not allowed (authentication failed)",
+		120: "another connection is running a job. Wait until it has finished",
+		152: "the machine refused the value as invalid (see the log for why)",
+	};
+	const SETTING_FAILURES = {
+		"not-sent": "not connected to the machine",
+		disconnected: "the connection dropped before the machine answered; refresh to see whether it was saved",
+		timeout: "the machine didn't answer; refresh to see whether it was saved",
+	};
+
+	/** Send a setting write; a failure's detail says why in plain words. */
+	const settingOperation = (name, line) =>
+		operation(name, async ({ resolve }) => {
+			try {
+				await sendLine(line);
+			} catch (err) {
+				const why =
+					err.reason === "rejected"
+						? (SETTING_REFUSALS[err.code] ?? `the machine refused it (error ${err.code})`)
+						: SETTING_FAILURES[err.reason];
+				if (why) {
+					err.detail = why;
+					err.message = `${name}: ${why}`;
+				}
+				throw err;
+			}
+			resolve();
+		});
+
+	const hasLineBreak = (value) => /[\r\n]/.test(String(value));
+
 	/** Set a config value (in memory; saveConfig() writes the config file). */
-	const setSetting = (path, value) => simpleOperation(`set ${path}`, `$/${path}=${value}`);
+	const setSetting = (path, value) =>
+		hasLineBreak(value)
+			? notReady(`set ${path}`, "a value can't contain a line break")
+			: settingOperation(`set ${path}`, `$/${path}=${value}`);
+
+	/**
+	 * Set a flash (NVS) setting by name, e.g. setFlashSetting("Sta/SSID", "My Network"). The
+	 * firmware stores it at once; network settings take effect after a restart. The value runs
+	 * to the end of the line, so spaces and backslashes arrive as typed; the firmware %-decodes
+	 * these values, so a literal % is sent as %25.
+	 */
+	const setFlashSetting = (name, value) =>
+		hasLineBreak(value)
+			? notReady(`set ${name}`, "a value can't contain a line break")
+			: settingOperation(`set ${name}`, `$${name}=${String(value).replaceAll("%", "%25")}`);
 
 	/** Write the running config to the config file. */
-	const saveConfig = () => simpleOperation("save config", "$CO");
+	const saveConfig = () => settingOperation("save config", "$CO");
 
 	/** Ask for a fresh status report (which carries the Maslow state), MINFO and G-code modes. */
 	const refreshStatus = () =>
@@ -1075,6 +1134,7 @@ const machine = (() => {
 		// settings and status
 		getSetting,
 		setSetting,
+		setFlashSetting,
 		saveConfig,
 		refreshStatus,
 		// for building more actions and for tests

@@ -17,9 +17,10 @@ if gitFail:
     rev = " (noGit)"
     url = " (noGit)"
 else:
+    # The rolling "nightly" tag (nightly.yml) is not a version: never describe a build by it.
     try:
         tag = (
-            subprocess.check_output(["git", "describe", "--tags", "--abbrev=0"], stderr=DEVNULL)
+            subprocess.check_output(["git", "describe", "--tags", "--abbrev=0", "--exclude", "nightly"], stderr=DEVNULL)
             .strip()
             .decode("utf-8")
         )
@@ -36,7 +37,7 @@ else:
     # Check to see if the head commit exactly matches a tag.
     # If so, the revision is "release", otherwise it is BRANCH-COMMIT
     try:
-        subprocess.check_call(["git", "describe", "--tags", "--exact"], stdout=DEVNULL, stderr=DEVNULL)
+        subprocess.check_call(["git", "describe", "--tags", "--exact", "--exclude", "nightly"], stdout=DEVNULL, stderr=DEVNULL)
         rev = dirty
     except:
         branchname = (
@@ -72,7 +73,7 @@ compile_warning = ""
 if not gitFail:
     try:
         VERSION_NUMBER = (
-            subprocess.check_output(["git", "describe", "--tags", "--always", "--dirty"], stderr=DEVNULL)
+            subprocess.check_output(["git", "describe", "--tags", "--always", "--dirty", "--exclude", "nightly"], stderr=DEVNULL)
             .strip()
             .decode("utf-8")
         )

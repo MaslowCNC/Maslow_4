@@ -1,12 +1,16 @@
 import { useState } from "preact/hooks";
 import { SCREENS, isSetup } from "../flow/screens.js";
-import { ask, mainActions, fitFor } from "../flow/asks.jsx";
+import { stopActs } from "../flow/stop.js";
+import { ask, mainActions, fitFor, zWarnings } from "../flow/asks.jsx";
 import { Frame, LogView, CommandBox, SaveLogBtn, jogLock, Activity, workPos, mainButtons, adcToMilliamps, useJogStep, JogSteps } from "./parts.jsx";
 import { fmt, fmtU, prose, numMode, unitName } from "../units.js";
 import { available } from "./modals.jsx";
 import { SettingsList } from "./advanced.jsx";
 import { currentColour, MAX_CURRENT_MA } from "../art.js";
 import "./legacy.css";
+
+// The Stop tiles' tooltip while Stop would do nothing (flow/stop.js): the old page's Play/Stop row stays in place
+const STOP_OFFLINE = "Nothing to stop";
 
 // The legacy UI (Settings › Display › Interface): the old page's Maslow tab, drawn over the new UI's logic. Same
 // derive() screen (with the page-only answers given, as the old page never asked them), same actions through ctx.send, same state from the report. What it doesn't
@@ -59,9 +63,9 @@ function SetupPopup({ k, ctx, close }) {
     <div class="cl-pop" role="dialog" aria-modal="true" aria-label="Setup">
       <h3>State: {s.sub || s.mode}</h3><hr />
       {POP.map(row => <div class="cl-poprow">{row.map(([id, label]) => {
-        const ok = id === "stop" || (on.includes(id) && !d.notYet?.[id]);
+        const ok = id === "stop" ? stopActs(d) : on.includes(id) && !d.notYet?.[id];
         return <button type="button" class={`cl-pbtn ${id === "stop" ? "red" : "green"}`} disabled={!ok}
-          title={ok ? "" : d.notYet?.[id] || "Not available in this state"} onClick={() => { close(); send(id); }}>{label}</button>;
+          title={ok ? "" : id === "stop" ? STOP_OFFLINE : d.notYet?.[id] || "Not available in this state"} onClick={() => { close(); send(id); }}>{label}</button>;
       })}</div>)}
       <hr />
       <div class="cl-poprow">
@@ -148,7 +152,7 @@ function Playback({ k, ctx, q, main }) {
     : { disabled: true, title: d.job ? "The job is running" : d.maslow !== 7 ? "Apply tension first" : !a.file ? "Choose a file first" : "Not available now" };
   const stateText = !d.connected ? "Offline" : d.job && d.job.total > 0 ? `Run ${Math.min(100, Math.round(100 * d.job.line / d.job.total))}%` : d.fluid || "–";
   const bad = !d.connected || d.fluid === "Alarm" || s.mode === "Error";
-  const stopBtn = <button type="button" class="cl-tile red cl-stop" disabled={!d.connected} aria-label="Stop" title="Stop: ends the job and keeps its line, spindle off"
+  const stopBtn = <button type="button" class="cl-tile red cl-stop" disabled={!stopActs(d)} aria-label="Stop" title={stopActs(d) ? "Stop: ends the job and keeps its line, spindle off" : STOP_OFFLINE}
     onClick={() => send("stop")}><svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><rect x="4" y="4" width="16" height="16" fill="#fff" /></svg></button>;
   if (k === "stopped") {
     const cont = main.find(b => b.style === "go"), discard = q.buttons.find(b => b.label === "Discard");
@@ -171,13 +175,14 @@ function Bounds({ k, ctx, main }) {
   const { d, a } = ctx;
   if (!a.file) return null;
   const g = d.gcode?.file === a.file ? d.gcode : null, e = g?.status === "ready" && g.extent;
-  const u = ctx.units, fit = fitFor(d, a, u), c = (v) => fmt(v, u, "fine");
+  const u = ctx.units, fit = fitFor(d, a, u), zw = zWarnings(d, a, u), c = (v) => fmt(v, u, "fine");
   const trace = main.find(b => b.label === "Trace boundary") || { disabled: true, title: "Only when ready to cut" };
   return <div class="cl-bounds">
     <Tile b={trace} class="cream">Trace Boundary</Tile>
     <div class="cl-boundsinfo"><b>Job Bounds:</b><br />{g?.status === "reading" ? "Reading the file…" : g?.status === "failed" ? `Couldn't read the file: ${g.detail || ""}`
       : e ? `X ${c(e.min.x)} to ${c(e.max.x)}, Y ${c(e.min.y)} to ${c(e.max.y)} ${u}, ${fmtU(Math.max(0, -e.min.z), u, "fine")} deep` : "No file loaded"}
-      {fit?.text && <span class={fit.level === "outside" || fit.level === "pastFrame" ? "cl-warn" : ""}><br />{fit.text}</span>}</div>
+      {fit?.text && <span class={fit.level === "outside" || fit.level === "pastFrame" ? "cl-warn" : ""}><br />{fit.text}</span>}
+      {zw && <span class="cl-warn"><br />{zw}</span>}</div>
   </div>;
 }
 

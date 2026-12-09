@@ -9,10 +9,11 @@
 // every connection shows the same thing. On the Mini the tool steps and the spindle-fault screens follow the report's
 // TS field (machine.state.tool); without it (the 4.1, or older firmware) the tool check can only be skipped.
 
+import { stoppedResult } from "../flow/stop.js";
 import { restarted, jobFailed, holding, spindleFault, wrongEncoderTeeth, encoderTeethSaved } from "../flow/incidents.js";
 import { encoderTeethCheck, TEETH_PATH, EXTEND_PATH } from "./encoderteeth.js";
 import { readGcode, boundaryPath } from "../gcode/reader.js";
-import { MACHINE_SETTINGS, settingError } from "./settings.js";
+import { MACHINE_SETTINGS, settingError, BELT_PID_PATHS, parseBeltPidPreset, beltPidError, beltPidWrites } from "./settings.js";
 import { parseSettingsList, valueError, espSetCommand, withValues } from "./settingslist.js";
 import { FLASH_IDLE, flashActions, filesQuery, fileUrl, parentPath, parseFileList, statusFailed } from "./flashfiles.js";
 import { TOOLS_IDLE, toolActions } from "./tools.js";
@@ -103,7 +104,7 @@ export function createMachine({ host = location.host } = {}) {
   let m = null;            // Tristan's machine object, once loaded
   let ws = null;
   let s = {
-    connected: false, everConnected: false, hotspot: false, connectId: 0, closed: null, readOnly: false,
+    connected: false, linkOpen: false, everConnected: false, hotspot: false, connectId: 0, closed: null, readOnly: false,
     incident: null,          // something the user must acknowledge before the flow goes on (flow/incidents.js)
     op: null,                // { action, phase: "starting" | "running" | "failed", detail, maslowAt } for this page's last action
     beltsKnown: 0,           // how many belt lengths the machine knows (BL "?" = unknown)
@@ -130,6 +131,7 @@ export function createMachine({ host = location.host } = {}) {
     gcode: null,             // the chosen file, read: { file, status: "reading" | "ready" | "failed", detail?, ...readGcode() }
     workArea: { spoil: 0 }, stock: 0, anchorsSaved: true,
     settings: {},            // work area, park, scale, belt limits (device/settings.js); a key is missing until read
+    beltPid: null,           // belt position control: { preset, p, i, v } (device/settings.js BELT_PID), null until read
     settingsList: { status: "idle" },   // Settings › Advanced's raw lists: { status, items, detail, save } (device/settingslist.js)
     frame: null,             // { tl, tr, bl, br: [x, y] mm, z: [tl, tr, bl, br], arm: beltEndExtension + armLength, vertical }
     belts: [0, 0, 0, 0], motorCurrent: null,
@@ -277,11 +279,13 @@ export function createMachine({ host = location.host } = {}) {
     };
   }
 
-  // Connected = the socket is open and the machine has been heard recently
+  // Connected = the socket is open and the machine has been heard recently. linkOpen = the socket is open, heard
+  // or not: Stop stays while it is (flow/stop.js, stopActs), since the machine may be moving and the 0x18 still reaches it.
   function health() {
     const h = globalThis.wsCommands ? globalThis.wsCommands.health() : "down";
     const connected = h === "ok" && s.statusSeen;
-    if (connected !== s.connected) set({ connected, everConnected: s.everConnected || connected });
+    const linkOpen = h !== "down";
+    if (connected !== s.connected || linkOpen !== s.linkOpen) set({ connected, linkOpen, everConnected: s.everConnected || connected });
   }
 
   async function readSettings() {
@@ -291,7 +295,33 @@ export function createMachine({ host = location.host } = {}) {
     const values = await Promise.all(keys.map((k) => read(MACHINE_SETTINGS[k].path)));
     const settings = Object.fromEntries(keys.flatMap((k, i) => (values[i] == null ? [] : [[k, values[i]]])));
     set({ workArea: { spoil: spoil ?? 0 }, stock: stock ?? 0, extendDist: extend, settings });
+    await readBeltPid();
     await readFrame();
+  }
+
+  // The belt PID preset and gains. Firmware from before them doesn't have the items: then it stays null.
+  async function readBeltPid() {
+    const [preset, p, i, v] = await Promise.all(BELT_PID_PATHS.map((path) => m.getSetting(path).catch(() => null)));
+    const n = (x) => (x == null || String(x).trim() === "" ? NaN : Number(x));
+    const pid = { preset: parseBeltPidPreset(preset), p: n(p), i: n(i), v: n(v) };
+    set({ beltPid: pid.preset == null || ![pid.p, pid.i, pid.v].every(Number.isFinite) ? null : pid });
+  }
+
+  // Set the belt PID (a preset, or Custom gains), write the config file, then read all four back: the firmware links
+  // them, so a preset changes the gains and a gain changes the preset.
+  async function saveBeltPid(want) {
+    const bad = beltPidError(want);
+    if (bad) { log(`Not sent: belt PID (${bad})`); emit(); return; }
+    const writes = beltPidWrites(want, s.beltPid);
+    if (!writes.length) return;
+    try {
+      for (const [path, value] of writes) await m.setSetting(path, value);
+      await m.saveConfig();
+      log(`Belt PID saved: ${writes.map(([path, value]) => `${path}=${value}`).join(", ")}`);
+    } catch (err) {
+      log(`Couldn't save the belt PID: ${err.detail || err.reason}`);
+    }
+    await readBeltPid();
   }
 
   // The anchors (the calibrated ones once Find anchors has run) and orientation, for the accuracy overlay. Read on
@@ -439,6 +469,8 @@ export function createMachine({ host = location.host } = {}) {
     }
     // Frame and belts shows some of the same settings: read them again if one of them changed
     if (saved.some((c) => byPath.get(c.path).friendly)) readSettings();
+    // A belt PID item changes the others with it (a preset fills in its gains): show what the firmware did
+    if (saved.some((c) => BELT_PID_PATHS.includes(c.path))) readSettingsList();
   }
 
   // The SD card listing, over HTTP like the current UI (GET /upload?path=/). Read-only.
@@ -815,7 +847,7 @@ export function createMachine({ host = location.host } = {}) {
       if (s.statusSeen && s.maslow != null) beforeDrop = s.maslow;
       log(`Disconnected (${e.code}${e.reason ? `: ${e.reason}` : ""})`);
       const notice = CLOSE_NOTICES[e.code];
-      set({ connected: false, statusSeen: false, closed: notice || null });
+      set({ connected: false, linkOpen: false, statusSeen: false, closed: notice || null });
       if (!notice) setTimeout(connect, RECONNECT_MS);
     };
   }
@@ -960,6 +992,7 @@ export function createMachine({ host = location.host } = {}) {
     if (action === "setStock") { setStock(payload.stock); return; }
     if (action === "setSpoilboard") { saveSetting(SETTINGS.spoil, payload.mm, "Spoil board thickness", { workArea: { ...s.workArea, spoil: payload.mm } }); return; }
     if (action === "setSettings") { saveSettings(payload.values || {}, payload.label || "Settings"); return; }
+    if (action === "setBeltPid") { saveBeltPid(payload); return; }
     if (action === "readSettingsList") { readSettingsList(); return; }
     if (action === "saveSettingsList") { saveSettingsList(payload.changes || []); return; }
     if (action === "setExtendDist") {
@@ -983,8 +1016,8 @@ export function createMachine({ host = location.host } = {}) {
     }
     if (action === "stop") {
       macros.abortMacro();
-      // Stop during Extend ends in EXTENDEDOUT with the belt lengths kept: say it was stopped, not finished
-      s = { ...s, op: null, result: s.maslow === 3 ? { step: "extend", outcome: "stopped" } : s.result };
+      // Stop during Extend or Find Anchors ends in EXTENDEDOUT with the belt lengths kept: say it was stopped, not finished
+      s = { ...s, op: null, result: stoppedResult(s.maslow) || s.result };
       m.stop().catch(err => { log(`Stop: ${err.detail || err.reason}`); emit(); });
       return;
     }

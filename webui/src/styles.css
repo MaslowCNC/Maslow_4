@@ -290,7 +290,7 @@
   .compass { grid-template-columns: 3fr 1fr; gap: 14px; }
   .compass .xy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .compass .zcol { display: grid; grid-template-rows: repeat(3, 1fr) auto; gap: 6px; }
-  .compass .z:disabled { opacity: .4; cursor: not-allowed; }
+  .compass .z:disabled, .compass .z[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
   /* The Z step: its own value, under Z+, Z 0 and Z− */
   .zstep { display: flex; align-items: center; gap: 2px; padding: 0 6px; min-height: 44px; border-radius: 6px; background: var(--input);
     border: 1.5px solid var(--lilac); cursor: text; }
@@ -485,6 +485,17 @@ html, body { margin: 0; }
 @container (min-width: 640px) { .viscards .minis { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); } }
 .framesvg { display: block; min-height: 0; height: 100%; }
 .framesvg svg { width: 100%; height: 100%; display: block; }
+/* The Toolpath view (parts.jsx ToolpathPane): the file and the red trace as two layers, zoom buttons at the right */
+.tpview { position: relative; height: 100%; min-height: 0; overflow: hidden; }
+.tpview.zoomed { cursor: grab; touch-action: none; }
+.tpview.dragging { cursor: grabbing; }
+.tplayers, .tplayers .framesvg { position: absolute; inset: 0; }
+.tptrace { pointer-events: none; }
+.tpzoom { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: grid; gap: 6px; justify-items: center; }
+.tpzoom .tgl { width: 32px; min-height: 32px; padding: 0; font-size: 16px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); }
+.tpzoom .tgl:disabled { opacity: .4; cursor: not-allowed; }
+.tpzoomx { font: 11px var(--font-mono); color: var(--muted); }
 .linkbtn { background: none; border: 0; color: var(--muted); font: 500 11px var(--font-mono); cursor: pointer; padding: 0; }
 .chips button { flex: 1; font: 600 12px var(--font-mono); padding: 6px 0; border-radius: 6px; background: var(--input); color: var(--muted); border: 0; cursor: pointer; }
 .chips button.on { background: var(--lilac); color: var(--on-accent); }
@@ -673,3 +684,11 @@ html, body { margin: 0; }
 .qdrop:hover { color: var(--danger); background: var(--hover); }
 .qline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; }
 .queue .btn, .qline .btn { min-height: 32px; padding: 0 10px; font-size: 13px; }
+
+/* Pressed feedback on every button (2026-12-04): a slight shrink and a darker inset while it's held, so a tap visibly
+   lands. `scale` (not transform) so buttons that already use transform keep it; :where() so buttons with their own
+   transition keep theirs. The jog pad also tints with the accent, since its presses are quick and repeated. */
+:where(button) { transition: scale .08s ease, box-shadow .08s ease, filter .08s ease; }
+button:not(:disabled):active { scale: .96; box-shadow: inset 0 2px 6px rgb(0 0 0 / .35); filter: brightness(.88); }
+.compass button:not(:disabled):hover { border-color: var(--lilac); }
+.compass button:not(:disabled):active { background: color-mix(in srgb, var(--lilac) 22%, var(--input)); border-color: var(--lilac); }

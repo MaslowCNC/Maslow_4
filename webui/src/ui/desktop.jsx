@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from "preact/hooks";
 import { SCREENS, STEP_HELP, isSetup, stepName } from "../flow/screens.js";
+import { stopActs } from "../flow/stop.js";
 import { ask, mainActions } from "../flow/asks.jsx";
 import { prose } from "../units.js";
 import { move, resize, zoneAt, neighbour, minSize, withOptional, GAP, DEFAULT } from "./layout.js";
@@ -20,7 +21,7 @@ function SetupBar({ k, ctx, onSettings }) {
     <span class={`gtext${q.alert ? " alert" : ""}`}>{q.text}</span>
     {q.input}
     <div class="bbtns">{mainButtons(q.buttons).map(b => <Btn b={b} />)}
-      {ctx.d.connected && !q.buttons.some(b => b.style === "stopping") && <StopBtn send={ctx.send} />}</div>
+      {stopActs(ctx.d) && !q.buttons.some(b => b.style === "stopping") && <StopBtn send={ctx.send} />}</div>
     {open && <div class="gmore"><div class="gbig"><StepArt step={step} d={ctx.d} class="" /><span>Placeholder: moving line art showing how to {stepName(k).toLowerCase()}</span></div>
       <div class="ghelp"><b>{stepName(k)}</b><ol>{STEP_HELP[step].map(x => <li>{prose(x, ctx.units)}</li>)}</ol></div></div>}
     <div class="gtoggle"><button type="button" aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} step details`} onClick={() => setOpen(!open)}>
@@ -30,7 +31,7 @@ function SetupBar({ k, ctx, onSettings }) {
 
 function ModeBar({ k, ctx, onSettings }) {
   const s = SCREENS[k], q = ask(k, ctx), main = mainActions(k, ctx);
-  const showStop = ctx.d.connected && k !== "wifi";
+  const showStop = stopActs(ctx.d);   // only while a press does something, on any screen (flow/stop.js)
   return <div class="banner combined" style={`--tone:${s.tone}`}>
     <div class="bstate"><BackArrow buttons={q.buttons} /><ModePill s={s} />{s.sub && <span class="sub">{s.sub}</span>}</div>
     <span class={`bexplain${s.alert || q.alert ? " alert" : ""}`}>{q.text || prose(s.msg, ctx.units)}</span>
@@ -210,7 +211,7 @@ export function Desktop({ k, ctx, onSettings, overlay }) {
         <Toggle on={showWorkspace} set={setShowWorkspace}>Workspace</Toggle></div>
       <div class="visbody">
         {view === "3d" ? <Toolpath3D d={ctx.d} />
-          : <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />}
+          : <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} trace={ctx.trace} />}
         {view !== "frame" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
         <span class="viscap">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>
         <div class="inset" style={logOpen ? "" : "bottom:auto"}><div class="ph"><span class="logtitle"><LogSwitch tab={logTab} setTab={setLogTab} />{logTab === "log" && <SaveLogBtn d={ctx.d} />}</span><button type="button" class="linkbtn" onClick={() => setLogOpen(!logOpen)}>{logOpen ? "collapse ▾" : "expand ▸"}</button></div>
