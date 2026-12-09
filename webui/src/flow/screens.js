@@ -26,7 +26,10 @@ export const T = { setup: "var(--setup)", ready: "var(--ready)", job: "var(--job
 // nopos: no trustworthy position yet. moving: the device is moving, so jogging is locked.
 export const SCREENS = {
   connecting: { mode: "Connecting", tone: T.wait, sub: "", msg: "Waiting for the device to report its state", stale: true },
-  lost: { mode: "Error", tone: T.error, sub: "Not responding", alert: true, stale: true, msg: "No reply from the device. Values shown are out of date." },
+  lost: { mode: "Error", tone: T.error, sub: "Not responding", alert: true, stale: true, msg: "No reply from the device. Values shown are out of date" },
+  // A Z jog stopped at an end of travel (app.jsx): a warning of its own for a few seconds, then back to where the page was.
+  // Not an error, so jogging stays on (a jog the other way is the way out).
+  ztravel: { mode: "Warning", tone: T.error, sub: "End of Z travel", alert: true, msg: "Z is at the end of its travel" },
   incident: { mode: "Error", tone: T.error, sub: "Needs your attention", alert: true, nopos: true, msg: "Something happened that you need to know about" },
   othertab: { mode: "Error", tone: T.error, sub: "Connected in another tab", alert: true, stale: true, msg: "This machine is now connected in another tab of this browser. Only one tab per browser can be connected" },
   toomany: { mode: "Error", tone: T.error, sub: "Too many connections", alert: true, stale: true, msg: "The machine has 4 connections, and a newer one took this tab's place. Close tabs or devices you aren't using, then reconnect" },

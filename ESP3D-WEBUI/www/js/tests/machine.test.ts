@@ -142,6 +142,24 @@ describe("belt operations", () => {
     await op;
   });
 
+  test("retract ending in UNKNOWN (a belt wasn't zeroed) fails it", async () => {
+    reply(idle(4));
+    const op = g.machine.retractBelts();
+    reply("ok", home(1));
+    await tick();
+    reply("[MSG:ERR: Retract stopped: the Bottom Left belt was not zeroed because its encoder failed 9 of 812 reads while the belt was pulled in. Check its encoder cable, then Retract All again]", idle(0));
+    await expect(op).rejects.toMatchObject({ reason: "failed", detail: "retract belts failed: now UNKNOWN" });
+  });
+
+  test("calibrate stopped by a failing encoder (UNKNOWN) fails it", async () => {
+    reply(idle(4));
+    const op = g.machine.calibrate();
+    reply("ok", home(6));
+    await tick();
+    reply(idle(0));
+    await expect(op).rejects.toMatchObject({ reason: "failed", detail: "calibrate failed: now UNKNOWN" });
+  });
+
   test("a refused request fails after two fresh reports show no change", async () => {
     reply(idle(0));
     const op = g.machine.extendBelts();
@@ -373,6 +391,35 @@ describe("settings and failures", () => {
     expect(lastSent()).toBe("$/Maslow_Park_Z=2\n");
     reply("ok");
     await op;
+  });
+
+  test("setFlashSetting keeps spaces and backslashes, and escapes % for the firmware's decode", async () => {
+    const op = g.machine.setFlashSetting("Sta/SSID", "My Home\\Net 5G");
+    expect(lastSent()).toBe("$Sta/SSID=My Home\\Net 5G\n");
+    reply("ok");
+    await op;
+    const pw = g.machine.setFlashSetting("Sta/Password", "100% sure pass");
+    expect(lastSent()).toBe("$Sta/Password=100%25 sure pass\n");
+    reply("ok");
+    await pw;
+  });
+
+  test("a refused setting says why in plain words", async () => {
+    const op = g.machine.setFlashSetting("Hostname", "maslow2");
+    reply("error:8");
+    await expect(op).rejects.toMatchObject({
+      reason: "rejected",
+      code: 8,
+      detail: expect.stringContaining("can't change settings while the machine is moving"),
+    });
+    const cfg = g.machine.setSetting("Maslow_Park_Z", 2);
+    reply("error:999");
+    await expect(cfg).rejects.toMatchObject({ code: 999, detail: "the machine refused it (error 999)" });
+  });
+
+  test("a value with a line break is refused without sending", async () => {
+    await expect(g.machine.setFlashSetting("AP/SSID", "a\nb")).rejects.toMatchObject({ reason: "not-ready" });
+    expect(g.ws_source.sent.length).toBe(0);
   });
 
   test("not-sent when the socket is closed", async () => {

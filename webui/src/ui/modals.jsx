@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { SCREENS } from "../flow/screens.js";
 import { stopActs } from "../flow/stop.js";
 import { ModePill, Conn, SpindleBtn, spindleLock } from "./parts.jsx";
-import { MACHINE_SETTINGS, settingError, effectiveWorkArea } from "../device/settings.js";
+import { MACHINE_SETTINGS, settingError, effectiveWorkArea, BELT_PID_PRESETS, BELT_PID_CUSTOM, beltPidPresetOf, beltPidError } from "../device/settings.js";
 import { AdvancedSection } from "./advanced.jsx";
 import { fmt, fmtU, fmtProse, prose, editText, editedMm, numMode, unitName } from "../units.js";
 import { JobsSection } from "./jobs.jsx";
@@ -208,6 +208,7 @@ function FrameSection({ ctx, busy }) {
       hint="How hard the motors pull before a belt counts as tight, when retracting and measuring. Default 1300." />
     <SettingGroup ctx={ctx} busy={busy} label="Scale" name="Scale" keys={[["scaleX", "X"], ["scaleY", "Y"]]}
       hint="Corrects cuts that come out a little too big or small. 1 is no change; 1.01 cuts 1 % larger. 0.8 to 1.2." />
+    <BeltPidRow ctx={ctx} busy={busy} />
     <Row label="Workspace tolerance" hint="The Workspace overlay shows where cuts should land within this, and whether the job stays inside. Remembered in this browser.">
       <select value={String(ctx.tolerance)} onChange={e => ctx.setTolerance(parseFloat(e.currentTarget.value))}>
         {[0.5, 1, 2, 3, 5].map(v => <option value={String(v)}>±{u === "in" ? fmtU(v, u, 2) : `${v} mm`}</option>)}</select></Row>
@@ -249,6 +250,47 @@ function SettingGroup({ ctx, busy, label, name, hint, keys }) {
     <button class="btn ghost" type="button" disabled={busy || errors.length > 0 || !changed} onClick={save}>Save</button>
     {changed && errors.length > 0 && <span class="note" style="flex-basis:100%;color:var(--danger)">
       {errors.map(([sub, e]) => (sub ? `${sub}: ${e}` : e)).join(" · ")}</span>}
+  </Row>;
+}
+
+// Belt position control (device/settings.js BELT_PID): a preset, or Custom with P, I and V. As on the machine,
+// choosing a preset fills in its gains and typing a gain makes it Custom. Save sends the preset alone, or for Custom the
+// gains that changed; the device reads all four back, since the firmware links them. Hidden on firmware without them.
+const PID_HINTS = {
+  p: "Belt motor PWM per mm of belt error.",
+  i: "Belt motor PWM per mm·s of belt error, learned separately for paying out and reeling in.",
+  v: "Belt motor PWM per mm/s of belt speed (feed-forward)."
+};
+function BeltPidRow({ ctx, busy }) {
+  const { d, send } = ctx, have = d.beltPid;
+  const [draft, setDraft] = useState({});
+  if (!have) return null;
+  const preset = draft.preset ?? have.preset;
+  const text = (k) => draft[k] ?? String(have[k]);
+  const num = (k) => (text(k).trim() === "" ? NaN : Number(text(k)));
+  const want = { preset, p: num("p"), i: num("i"), v: num("v") };
+  const error = beltPidError(want);
+  const changed = preset !== have.preset || (preset === BELT_PID_CUSTOM && ["p", "i", "v"].some((k) => want[k] !== have[k]));
+  const pick = (id) => {
+    const gains = BELT_PID_PRESETS.find((x) => x.id === id).gains;
+    // A preset shows its own gains; Custom starts from what the boxes hold
+    setDraft(gains ? { preset: id, ...Object.fromEntries(Object.entries(gains).map(([k, v]) => [k, String(v)])) } : { ...draft, preset: id });
+  };
+  const type = (k, value) => {
+    const next = { ...draft, [k]: value };
+    const gains = Object.fromEntries(["p", "i", "v"].map((g) => [g, Number(next[g] ?? have[g])]));
+    // Typing a preset's own gains back shows that preset again, as the machine would read it
+    setDraft({ ...next, preset: beltPidPresetOf(gains) });
+  };
+  const save = () => { send("setBeltPid", want); setDraft({}); };
+  return <Row label="Belt PID" hint="How the belt motors follow their targets. Legacy is the original P-only control; M4 Recommended adds a learned drive (I) and feed-forward on belt speed (V). Typing a gain makes it Custom. Takes effect at once; not while a job or jog runs.">
+    <select value={String(preset)} aria-label="Belt PID preset" onChange={e => pick(Number(e.currentTarget.value))}>
+      {BELT_PID_PRESETS.map((x) => <option value={String(x.id)}>{x.name}</option>)}</select>
+    {["p", "i", "v"].map((k) => <label class="setfield" title={PID_HINTS[k]}><span>{k.toUpperCase()}</span>
+      <input type="text" inputmode="decimal" class="mono" value={text(k)} aria-label={`Belt PID ${k.toUpperCase()}`}
+        onInput={e => type(k, e.currentTarget.value)} style="width:64px" /></label>)}
+    <button class="btn ghost" type="button" disabled={busy || !!error || !changed} onClick={save}>Save</button>
+    {changed && error && <span class="note" style="flex-basis:100%;color:var(--danger)">{error}</span>}
   </Row>;
 }
 

@@ -211,7 +211,7 @@ export function Desktop({ k, ctx, onSettings, overlay }) {
         <Toggle on={showWorkspace} set={setShowWorkspace}>Workspace</Toggle></div>
       <div class="visbody">
         {view === "3d" ? <Toolpath3D d={ctx.d} />
-          : <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />}
+          : <Frame k={k} d={ctx.d} view={view} showLengths={showBelts} showCurrents={showMotors} showWorkspace={showWorkspace} tolerance={ctx.tolerance} sledMass={ctx.sledMass} trace={ctx.trace} />}
         {view !== "frame" && <VisReadouts d={ctx.d} belts={showBelts} motors={showMotors} />}
         <span class="viscap">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>
         <div class="inset" style={logOpen ? "" : "bottom:auto"}><div class="ph"><span class="logtitle"><LogSwitch tab={logTab} setTab={setLogTab} />{logTab === "log" && <SaveLogBtn d={ctx.d} />}</span><button type="button" class="linkbtn" onClick={() => setLogOpen(!logOpen)}>{logOpen ? "collapse ▾" : "expand ▸"}</button></div>

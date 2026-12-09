@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { jobFit } from "./fit.js";
+import { jobFit, jobDepth, jobHeight, stickoutInUse, Z_TRAVEL } from "./fit.js";
 import { SEAT_TO_WORK, helperZ } from "./screens.js";
 import { stopActs } from "./stop.js";
 import { editText, editedMm, fmtU, fmtProse, numMode, unitName } from "../units.js";
@@ -85,6 +85,8 @@ const LOST_NAMES = { TL: "top left", TR: "top right", BL: "bottom left", BR: "bo
 
 // What this page's last action is doing (d.op, from the real machine; the simulator has none). While it starts,
 // its buttons are disabled so it can't be sent twice; Stop stays live. If it failed, the reason leads the text.
+export const JOG_ENDS = { top: "Top of travel: Z stops at the light beam. Higher would push the bit out; to take it out, use Remove tool.",
+  bottom: "Bottom of travel: Z can't go lower." };
 export function ask(k, ctx) {
   const q0 = askFor(k, ctx);
   // A step's own Stop button shows only while Stop would act (flow/stop.js)
@@ -106,9 +108,19 @@ function LineInput({ value, onChange }) {
 }
 
 // The chosen job against the work area and the frame (fit.js), once the file has been read
+const readFile = (d, a) => d.gcode?.status === "ready" && d.gcode.file === a.file ? d.gcode : null;
 export function fitFor(d, a, unit = "mm") {
-  const g = d.gcode?.status === "ready" && d.gcode.file === a.file ? d.gcode : null;
+  const g = readFile(d, a);
   return g ? jobFit(g.extent, d.wco, d.settings, d.frame, unit) : null;
+}
+// The chosen job's depth against the loaded bit and Z travel (fit.js), and its height against the top of travel. Mini only (it reports the tool state): the
+// stick-out comes from its Set Z step, and its machine Z 0 is the top of travel. A warning only: Run stays on.
+// With it, the file's highest Z against the top of travel. Returns the warnings' text, "" when there are none.
+export function zWarnings(d, a, unit = "mm") {
+  const g = readFile(d, a);
+  if (!g || d.toolSteps === false) return "";
+  return [jobDepth(g.extent, stickoutInUse(a.stickout, d.wco), Z_TRAVEL, d.wco, unit)?.text,
+    jobHeight(g.travelExtent, d.wco, unit)?.text].filter(Boolean).join(" ");
 }
 
 function askFor(k, ctx) {
@@ -189,6 +201,7 @@ function askFor(k, ctx) {
     case "error": return { text: d.error?.reason || "", buttons: [B("Clear error ($X)", () => send("clearError"))] };
     case "recovery": return { text: "Z lost its position (the spindle board needs homing). Reset Z, then the tool check runs again.",
       buttons: [B("Reset Z", () => { setA({ zDone: false, zTarget: null, bitPick: null }); send("rehomeZ"); })] };
+    case "ztravel": return { text: JOG_ENDS[ctx.jogEnd] || "", buttons: [B("Got it", () => ctx.clearJogEnd())] };
     case "incident": {
       const i = d.incident;
       return { text: `${i.title}. ${i.detail} ${i.next}`,
@@ -206,14 +219,17 @@ function askFor(k, ctx) {
     case "lost": return { text: d.linkOpen
         ? "No reports for a few seconds, but the connection is still open, so Stop still reaches the machine."
         : "Reconnecting automatically. Until it does, nothing can reach the machine: if it's moving, turn it off. If it doesn't come back, reboot the device or turn it off and on.", buttons: [B("Reboot device", () => send("reboot"), "ghost")] };
-    // Ready to cut says when the job doesn't fit: outside the work area is a warning, past the frame blocks Run
+    // Ready to cut says when the job doesn't fit: outside the work area is a warning, past the frame blocks Run, and
+    // deeper than the bit reaches or higher than Z goes is a warning
     case "ready": {
       const fit = fitFor(d, a, u);
       // Back to setup: the last setup step (the job file) asks again, and its Back goes further
       const toSetup = { ...back({ file: null }), label: "Back to setup" };
       // A job queue from Abundance: which sheet this is, done and left (ui/queue.jsx)
       const input = <QueueLine ctx={ctx} />;
-      return fit && (fit.level === "outside" || fit.level === "pastFrame") ? { text: fit.text, alert: true, input, buttons: [toSetup] } : { text: "", input, buttons: [toSetup] };
+      // The depth and height warnings go beside it (not a block)
+      const text = [fit && (fit.level === "outside" || fit.level === "pastFrame") && fit.text, zWarnings(d, a, u)].filter(Boolean).join(" ");
+      return { text, alert: !!text, input, buttons: [toSetup] };
     }
     // Continue from the stopped line, or one the user types; Discard forgets the stopped job ($SD/Discard)
     case "stopped": {
