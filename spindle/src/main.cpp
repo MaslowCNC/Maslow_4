@@ -658,6 +658,12 @@ static float        g_z_load_start_phase   = 0.0f;  // phase at the start of a t
 static bool         g_beam_prev_blocked    = false; // previous beam state, for edge detection
 static bool         g_tool_load_confirming = false; // beam has cleared; timing the load confirm window
 static uint32_t     g_tool_load_clear_since = 0;  // millis() when the beam last became clear (loading)
+static float        g_tool_load_clear_phase = 0.0f; // phase when the beam last became clear (loading)
+// LoadingTool runs in three steps, all reported as loading (TS 5): lower until the beam stays clear,
+// raise a little to check the bit is really there (Z_TOOL_CHECK_MARGIN_MM), then lower back to the seat.
+enum class LoadStep : uint8_t { Lowering, Checking, Returning };
+static LoadStep     g_tool_load_step  = LoadStep::Lowering;
+static float        g_tool_seat_phase = 0.0f;  // where the beam stayed clear: the bit's seat, if it's there
 static bool         g_tool_remove_confirming = false; // beam has cleared; timing the confirm window
 static uint32_t     g_tool_remove_clear_since = 0;  // millis() when the beam last became clear
 static bool         g_tool_remove_seen_blocked = false; // beam has been interrupted during this removal
@@ -717,6 +723,7 @@ static void beginHoming() {
         g_z_load_start_phase   = phase_offset.current;
         phase_offset.target    = phase_offset.current - Z_HOMING_PHASE_DIR * Z_TOOL_LOAD_MAX_RAD;
         g_tool_load_confirming = false;
+        g_tool_load_step       = LoadStep::Lowering;
         enableZMotors();
         g_tool_state = MachineState::LoadingTool;
         reportEvent("MSG", "Z homing: beam already interrupted, lowering Z until the beam clears");
@@ -827,6 +834,7 @@ static void updateToolStateMachine() {
                 g_z_load_start_phase = phase_offset.current;
                 phase_offset.target  = phase_offset.current - Z_HOMING_PHASE_DIR * Z_TOOL_LOAD_MAX_RAD;
                 g_tool_load_confirming = false;  // no clearance confirmation window open yet
+                g_tool_load_step       = LoadStep::Lowering;
                 enableZMotors();
                 g_tool_state = MachineState::LoadingTool;
                 reportEvent("MSG", "Tool loading: beam interrupted, lowering Z until the beam clears");
@@ -836,6 +844,34 @@ static void updateToolStateMachine() {
         }
 
         case MachineState::LoadingTool: {
+            // After the beam stayed clear: is the bit really there, or was it pulled back out?
+            if (g_tool_load_step == LoadStep::Checking) {
+                if (beamBlocked()) {
+                    // The bit broke the beam on the way up: it's in. Lower back to where it seated,
+                    // so the Z zero is where a load has always put it.
+                    phase_offset.target = g_tool_seat_phase;
+                    g_tool_load_step    = LoadStep::Returning;
+                    reportEvent("MSG", "Tool loading: bit found above the seat, lowering back to it");
+                } else if (fabsf(phase_offset.target - phase_offset.current) < 0.0001f) {
+                    // Raised past where a seated bit would break the beam and it stayed clear: the
+                    // bit was pulled back out before it seated. No tool; watch the beam for the next one.
+                    g_tool_loaded = false;
+                    g_tool_state  = MachineState::IdleToolUnloaded;
+                    reportEvent("WARN", "Tool loading: no bit above the beam - it was pulled out before it seated; no tool loaded");
+                    finishZMove();
+                }
+                break;
+            }
+            if (g_tool_load_step == LoadStep::Returning) {
+                // The beam breaks and clears again on the way down: only the position matters now
+                if (fabsf(phase_offset.target - phase_offset.current) < 0.0001f) {
+                    g_tool_loaded = true;
+                    g_tool_state  = MachineState::IdleToolLoaded;
+                    reportEvent("MSG", "Tool loaded: beam clear for %ums", (unsigned)Z_TOOL_LOAD_CONFIRM_MS);
+                    finishZMove();
+                }
+                break;
+            }
             // Keep lowering until the beam has stayed clear for Z_TOOL_LOAD_CONFIRM_MS.  As the
             // operator inserts the tool the beam can flicker; completing on the first momentary
             // clear would report the tool loaded before the motors have actually pulled it down
@@ -863,15 +899,20 @@ static void updateToolStateMachine() {
                 if (!g_tool_load_confirming) {
                     g_tool_load_confirming  = true;
                     g_tool_load_clear_since = millis();
+                    g_tool_load_clear_phase = phase_offset.current;
                 }
                 if ((millis() - g_tool_load_clear_since) >= Z_TOOL_LOAD_CONFIRM_MS || hit_limit) {
-                    // Beam stayed clear for the full window (or we ran out of travel while
-                    // clear): the tool has seated.  Stop here; a tool is now loaded.
-                    phase_offset.target = phase_offset.current;
-                    g_tool_loaded = true;
-                    g_tool_state  = MachineState::IdleToolLoaded;
-                    reportEvent("MSG", "Tool loaded: beam clear for %ums", (unsigned)Z_TOOL_LOAD_CONFIRM_MS);
-                    finishZMove();
+                    // Beam stayed clear for the full window (or we ran out of travel while clear):
+                    // the tool has seated, or it was pulled back out, which clears the beam too.
+                    // Raise by the distance lowered since the beam cleared, plus a margin: a seated
+                    // bit breaks the beam again within that (LoadStep::Checking above).
+                    float back = fabsf(phase_offset.current - g_tool_load_clear_phase) +
+                                 Z_TOOL_CHECK_MARGIN_MM * PHASE_DEG_PER_MM * PI / 180.0f;
+                    g_tool_seat_phase   = phase_offset.current;
+                    phase_offset.target = phase_offset.current + Z_HOMING_PHASE_DIR * back;
+                    g_tool_load_step    = LoadStep::Checking;
+                    reportEvent("MSG", "Tool loading: beam clear, raising %.1fmm to check the bit is in",
+                                back * 180.0f / PI / PHASE_DEG_PER_MM);
                 }
             }
             break;

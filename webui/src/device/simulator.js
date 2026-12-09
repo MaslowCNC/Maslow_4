@@ -406,9 +406,17 @@ export function createSimulator() {
       ask("Waiting for the bit", "The board watches the beam. When an inserted bit breaks it, the board lowers Z until the beam is clear for 400 ms.",
         [["Bit inserted: it breaks the beam", () => { log("[MSG:INFO: SpindleBoard: Tool loading: beam interrupted, lowering Z until the beam clears]");
           set({ tool: "loading" });
-          ask("Loading the tool", "Z lowers until the beam has been clear for 400 ms. About 13 s on the machine.",
-            [["Bit seated", () => { log("[MSG:INFO: SpindleBoard: Tool loaded: beam clear for 400ms]", "[MSG:INFO: SpindleBoard: spindle re-homed Z - reset XY Z position to 0]");
-              set({ tool: "loaded", pos: { ...s.pos, z: 0 }, pending: null }); }]]); }]]);
+          // Once the beam is clear the board raises Z a few mm to check the bit is really in: a bit pulled back out
+          // by hand clears the beam too
+          ask("Loading the tool", "Z lowers until the beam has been clear for 400 ms, then rises a few mm to check the bit is in. About 14 s on the machine.",
+            [["Bit seated", () => { log("[MSG:INFO: SpindleBoard: Tool loading: beam clear, raising 6.6mm to check the bit is in]",
+              "[MSG:INFO: SpindleBoard: Tool loading: bit found above the seat, lowering back to it]",
+              "[MSG:INFO: SpindleBoard: Tool loaded: beam clear for 400ms]", "[MSG:INFO: SpindleBoard: spindle re-homed Z - reset XY Z position to 0]");
+              set({ tool: "loaded", pos: { ...s.pos, z: 0 }, pending: null }); }],
+             ["Bit pulled back out before it seated", () => { log("[MSG:INFO: SpindleBoard: Tool loading: beam clear, raising 6.6mm to check the bit is in]",
+              "[MSG:WARN: SpindleBoard: Tool loading: no bit above the beam - it was pulled out before it seated; no tool loaded]",
+              "[MSG:INFO: SpindleBoard: spindle re-homed Z - reset XY Z position to 0]");
+              set({ tool: "none", pos: { ...s.pos, z: 0 }, pending: null }); actions.watchForTool(); }, "bad"]]); }]]);
     },
     setZFromStickout({ stickout }) {
       log(`(planned) Set Z from a ${stickout} mm stick-out`);
