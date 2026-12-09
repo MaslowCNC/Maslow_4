@@ -336,8 +336,22 @@ arrives. The full table of states, subheaders and actions is the UI modes map.
   show as skipped, not done.
 - **Extend distance** is in Settings › Frame and belts. It defaults to **0, meaning "extend until
   the user presses Done extending"**. A set length is for a machine standing vertically, where the
-  belts can't be pulled out by hand. Until the Done extending firmware change exists, the real
-  machine can't take 0 (it would extend 0 mm), so the page refuses to save it and says why.
+  belts can't be pulled out by hand. **Built 2026-12-02** (`$EXTDONE`; on the Mini 2026-12-09, `c8edff7d5`: Extend at 0 paid out until Done extending, then Extended with the lengths kept. Stop during Extend and a set length finished early are still to try):
+  - With 0 the firmware pays each belt out as it's pulled, for as long as it takes, until Done extending
+    (`$EXTDONE`, `machine.doneExtending()`) or Stop. A belt stops paying out at its axis's `max_travel_mm`
+    (4000 mm in the shipped configs) with a log warning; the others carry on.
+  - With a set length Extend still ends by itself; Done extending finishes it early.
+  - Both end in EXTENDEDOUT (4) with the belt positions saved, as a finished extend always has.
+  - **Stop during Extend ends in EXTENDEDOUT too** (`Calibration::stopExtending`): the belts were measured
+    from the retract, so their lengths are known. The page shows "Extending stopped" (Extend again, or
+    Retract) when its own Stop ended it; a Stop from elsewhere shows as Extended.
+  - **Find anchors keeps 0** (decided 2026-12-02): it used to write a computed `Maslow_Extend_Dist`, which
+    would quietly switch Extend back to stopping by itself. It now does that only when a length is set,
+    and logs `Find Anchors kept Maslow_Extend_Dist=0 …` otherwise.
+  - 0 is the default in `maslow-m4.yaml`, `maslow-mini.yaml` and the firmware. Machines keep the value in
+    their own `maslow.yaml`.
+  - The old UI has no Done extending button: with 0, its Extend All runs until its Stop, which now ends
+    in Extended, so it still works.
 - **Setup starts from the Maslow state:**
 
 | Maslow state | Setup starts at |
@@ -351,8 +365,8 @@ arrives. The full table of states, subheaders and actions is the UI modes map.
 
 - **After a reboot, Apply tension always runs:** the machine comes back as `RETRACTED` or
   `EXTENDEDOUT`, never `READY_TO_CUT` or `TENSIONED`.
-- **Extend ends when the user says the belts are attached** (Done extending; needs firmware).
-  Today it ends by itself at `extendDist`.
+- **Extend ends when the user says the belts are attached** (Done extending, `$EXTDONE`, built
+  2026-12-02), or by itself at a set Extend distance.
 - **Spoil board thickness** raises the sled above the frame, so the firmware adds it to every
   anchor's height when it works out belt lengths. A wrong value costs accuracy, most near the
   anchors. It's set in Settings › Frame and belts.
@@ -666,7 +680,7 @@ sent only while it applies, like `STOPPED`, is preferred):
 | Which machine this is (Maslow Mini or 4.1) | Picking the setup flow | To decide |
 | Find anchors progress, e.g. point n of total | The 11-minute Find anchors step | Tristan |
 | Why an operation failed, and the alarm reason | The message in the top bar and the Error screen | Tristan |
-| Done extending | Belts pay out until the user says they're attached | Tristan |
+| Done extending | Belts pay out until the user says they're attached | **Done** (2026-12-02; Done extending tried on the Mini 2026-12-09, Stop and a set length still to try): `$EXTDONE`, Extend distance 0 = until Done, Stop during Extend ends in EXTENDEDOUT |
 | Set Z from the measured stick-out | The Mini's Set Z helper (seat to work set to 31 mm, 2026-11-27, ISSUES-LOG 25) | mo |
 
 ## Open questions

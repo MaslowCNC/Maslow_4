@@ -343,13 +343,20 @@ export function createSimulator() {
       ask("Retracting belts", "Each belt winds in until it meets resistance. About 16 s on the machine.",
         [["Retract finished", () => { log("[MSG:INFO: Belts pulled tight with offsets …]"); set({ maslow: state(2), fluid: "Idle", belts: [0, 0, 0, 0], pending: null }); }]]);
     },
+    // Extend distance 0: the belts pay out until Done extending. A set distance also ends by itself, as the firmware does.
     extend() {
       log("[MSG:INFO: Extending all belts]");
       set({ maslow: state(3), fluid: "Home", result: null, lastJob: null, pending: null });
+      if (s.extendDist > 0) {
+        ask("Extending belts", `They stop by themselves at ${s.extendDist} mm, or when you press Done extending.`,
+          [[`Belts reached ${s.extendDist} mm`, () => { log(`[MSG:INFO: All belts extended to ${s.extendDist}mm]`);
+            set({ maslow: state(4), fluid: "Idle", belts: [0, 0, 0, 0].map(() => s.extendDist), pending: null }); }]]);
+      }
     },
     doneExtending() {
-      log("(planned) Done extending");
-      set({ maslow: state(4), fluid: "Idle", belts: [790, 790, 790, 790], result: null });
+      if (s.maslow !== 3) { log("$EXTDONE", "[MSG:INFO: Done extending ignored: the belts aren't extending]", "error:3"); set({}); return; }
+      log("$EXTDONE", "[MSG:INFO: Done extending: belts at TL:790 TR:790 BL:790 BR:790]");
+      set({ maslow: state(4), fluid: "Idle", belts: [790, 790, 790, 790], result: null, pending: null });
     },
     tension() {
       tensionRecovering = s.maslow === 0;

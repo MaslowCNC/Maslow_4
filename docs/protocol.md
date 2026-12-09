@@ -309,7 +309,8 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
 | [`$ALL`][ALL] | `Maslow/retract` | retract all belts (state 1 → 2) | yes |
-| [`$EXT`][EXT] | `Maslow/extend` | extend all belts (3 → 4) | yes |
+| [`$EXT`][EXT] | `Maslow/extend` | extend all belts (3 → 4). With `Maslow_Extend_Dist` set, each belt pays out to that length and Extend ends by itself. With `Maslow_Extend_Dist` 0 (the default), the belts pay out as they're pulled by hand until `$EXTDONE` or `$STOP`; a belt stops paying out at its axis's `max_travel_mm` (log warning `The XX belt reached its longest …`) | yes |
+| [`$EXTDONE`][EXTDONE] | `Maslow/extendDone` | Done extending: the user has attached all four belts. Ends Extend where the belts are, as reaching the distance does: EXTENDEDOUT (4), belt positions saved, Idle. Log line `Done extending: belts at TL:… TR:… BL:… BR:…`. Also finishes a set distance early. `ok` if Extend already ended (state 4); `error:3` in any other state | yes (new UI) |
 | [`$TKSLK`][TKSLK] | `Maslow/takeSlack` | take up slack and find the frame (5); from UNKNOWN, pull the belts not restored at boot tight and restore them from their saved lengths (`error:9` if no belt is known) | yes |
 | [`$CMP`][CMP] | `Maslow/comply` | release tension (8) | yes |
 | [`$CAL`][CAL] | `Maslow/calibrate` | run calibration (6); resets Z the way `$SETZSTOP` does at the start, except on a Mini | yes |
@@ -321,7 +322,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
-| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts; during Retract, in UNKNOWN (0), the belt lengths unknown. During Find Anchors it ends in EXTENDEDOUT (4) with the anchors unchanged; during Release Tension, where a finished release would (EXTENDEDOUT, or UNKNOWN when it started from UNKNOWN). Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
+| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts; during Retract, in UNKNOWN (0), the belt lengths unknown; during Extend, in EXTENDEDOUT (4), the belt lengths kept (log line `Extend stopped: belt lengths kept`). During Find Anchors it ends in EXTENDEDOUT (4) with the anchors unchanged; during Release Tension, where a finished release would (EXTENDEDOUT, or UNKNOWN when it started from UNKNOWN). Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
 | [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off; the machine ignores further commands until power-cycled | no |
 
 **State and diagnostics (read-only):**
@@ -349,6 +350,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 [MADC]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1184
 [ALL]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1210
 [EXT]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1222
+[EXTDONE]: https://github.com/MaslowCNC/Maslow_4/blob/firmwareRewrite/firmware/FluidNC/src/ProcessSettings.cpp
 [STOP]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1234
 [TELEMDUMP]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1263
 [TELEM]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1271

@@ -34,7 +34,7 @@ const MACHINES = { maslow41: "Maslow 4.1", unified: "Maslow Mini", unified36v: "
 
 // UI action → machine.js action, for the actions this page sends so far
 const ACTIONS = {
-  retract: "retractBelts", extend: "extendBelts", tension: "applyTension",
+  retract: "retractBelts", extend: "extendBelts", doneExtending: "doneExtending", tension: "applyTension",
   release: "releaseTension", findAnchors: "calibrate",
   park: "park", clearError: "clearAlarm",
   rehomeZ: "homeSpindleZ", removeTool: "removeTool",
@@ -118,9 +118,7 @@ export function createMachine({ host = location.host } = {}) {
       removeTool: "Waiting to learn which machine this is",
       spindleOn: "Waiting to learn which machine this is",
       spindleOff: "Waiting to learn which machine this is",
-      setZFromStickout: NO_STICKOUT_Z,
-      // Extend distance 0 means "until Done extending", which today's firmware doesn't support: it would extend 0 mm
-      extendUntilDone: "0 needs the Done extending firmware change. Until then, Extend stops at the distance set here."
+      setZFromStickout: NO_STICKOUT_Z
     },
     machine: null,           // the machine's name from [ESP800], e.g. "Maslow Mini"; null until known
     fwVersion: null,         // the firmware version from [ESP800], e.g. "v1.28.0-exp.1"; null until known
@@ -998,7 +996,6 @@ export function createMachine({ host = location.host } = {}) {
     if (action === "readSettingsList") { readSettingsList(); return; }
     if (action === "saveSettingsList") { saveSettingsList(payload.changes || []); return; }
     if (action === "setExtendDist") {
-      if (payload.mm === 0) { log(`Not sent: extend distance 0 (${s.notYet.extendUntilDone})`); emit(); return; }
       saveSetting(SETTINGS.extend, payload.mm, "Extend distance", { extendDist: payload.mm });
       return;
     }
@@ -1062,11 +1059,6 @@ export function createMachine({ host = location.host } = {}) {
       return;
     }
     if (ACTIONS[action]) { run(action, ACTIONS[action]); return; }
-    if (action === "doneExtending") {
-      log("Done extending needs a firmware change. Today Extend ends by itself when the belts reach their length.");
-      emit();
-      return;
-    }
     // Everything else comes in the next steps
     if (["toolCheck", "watchForTool", "setZFromStickout"].includes(action)) return;   // automatic, not a user press
     log(`Not sent: ${action} (${s.notYet[action] || "not connected yet"})`);
