@@ -1556,6 +1556,40 @@ static Error maslow_BRO(const char* value, AuthenticationLevel auth_level, Chann
     Maslow.calibration.BRO();
     return Error::Ok;
 }
+
+// $TPR=<TLBR|TRBL>[,key=value...]: slacken one diagonal and pull the other in at a series of motor-current
+// levels, to measure belt + arm give with the sled on the board.  See PairTensionTest.h and docs/protocol.md.
+static Error maslow_pair_tension_test(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (Maslow.using_default_config) {
+        return Error::ConfigurationInvalid;
+    }
+    if (maslow_motion_blocked(out)) {
+        return Error::SystemGcLock;
+    }
+    if (Maslow.pairTensionTest.active()) {
+        log_error("TPR refused: a test is already running ($STOP ends it)");
+        return Error::IdleError;
+    }
+    if (sys.state() != State::Idle || Job::active()) {
+        log_error("TPR refused: the machine must be Idle with no job running");
+        return Error::IdleError;
+    }
+    if (Maslow.calibration.getCurrentState() != READY_TO_CUT) {
+        log_error("TPR refused: Maslow state " << Maslow.calibration.getCurrentState() << "; apply tension first (state must be 7)");
+        return Error::IdleError;
+    }
+    PairTensionTest::Params p;
+    std::string             why;
+    if (!PairTensionTest::parse(value, p, why)) {
+        log_error("TPR refused: " << why.c_str());
+        return Error::InvalidValue;
+    }
+    Maslow.resetUpdateWatchdog();
+    sys.set_state(State::Homing);
+    Maslow.pairTensionTest.start(p);
+    return Error::Ok;
+}
+
 static Error maslow_TLI(const char* value, AuthenticationLevel auth_level, Channel& out) {
     if (Maslow.using_default_config) {
         return Error::ConfigurationInvalid;
@@ -1778,6 +1812,7 @@ void make_user_commands() {
     new UserCommand("CMP", "Maslow/comply", maslow_set_comply, anyState);
     new UserCommand("CAL", "Maslow/calibrate", maslow_start_calibration, anyState);
 
+    new UserCommand("TPR", "Maslow/pairTensionRamp", maslow_pair_tension_test, anyState);
     new UserCommand("TLI", "Maslow/calibrateTLI", maslow_TLI, anyState);
     new UserCommand("TRI", "Maslow/calibrateTRI", maslow_TRI, anyState);
     new UserCommand("BRI", "Maslow/calibrateBRI", maslow_BRI, anyState);

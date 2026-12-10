@@ -8,6 +8,7 @@
 #include "MaslowEnums.h"
 #include "MotorUnit.h"
 #include "Calibration.h"
+#include "PairTensionTest.h"
 #include "../System.h"  // sys.*
 #include "../Planner.h"
 #include <nvs.h>
@@ -183,7 +184,8 @@ public:
 
     bool safetyOn = true;
 
-    Calibration calibration;
+    Calibration     calibration;
+    PairTensionTest pairTensionTest;  // $TPR
 
     void getInfo();
     bool telemetry_enabled = false;
