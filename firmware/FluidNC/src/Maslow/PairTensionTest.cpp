@@ -20,7 +20,8 @@ static constexpr float MAX_SLACK_CAP = 30;
 static constexpr unsigned long TICK_MS     = 20;   // controller period
 static constexpr unsigned long BASELINE_MS = 500;  // motors off, to record the zero-current readings
 static constexpr unsigned long PAYOUT_MS   = 15000;  // a pay-out that takes longer than this is stuck
-static constexpr unsigned long REST_MS     = 1000;   // motors off after the relax, before the next pass
+static constexpr unsigned long REST_MS     = 1000;   // motors off after each pay-out, so the belts unwind before the pull
+static constexpr float         SLACK_DRIFT_MM = 8;   // a slack belt more than this past its pay-out is piling up
 static constexpr double        PWM_MAX     = 1023;
 // The current loop is $TCT's (TensionTest.cpp): the PWM rises slowly and not at all while the belt
 // moves, since a moving motor draws less current and a loop that kept raising the PWM would
@@ -95,8 +96,8 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         }
         if (key == "slack") {
             p.slackMm = v;
-        } else if (key == "relax") {
-            p.relaxMm = v;
+        } else if (key == "back") {
+            p.backMm = v;
         } else if (key == "passes") {
             p.passes = int(v);
         } else if (key == "from") {
@@ -118,7 +119,7 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         } else if (key == "pwm") {
             p.outPwm = int(v);
         } else {
-            why = "unknown key '" + key + "' (slack, relax, passes, from, to, step, hold, settle, move, max, time, pwm)";
+            why = "unknown key '" + key + "' (slack, back, passes, from, to, step, hold, settle, move, max, time, pwm)";
             return false;
         }
     }
@@ -139,8 +140,8 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         why = "hold must be 0.5-60 s and settle 0.5-30 s";
         return false;
     }
-    if (p.slackMm < 0 || p.slackMm > MAX_SLACK_CAP || p.relaxMm < 0 || p.relaxMm > MAX_SLACK_CAP) {
-        why = "slack and relax must be 0-" + std::to_string(int(MAX_SLACK_CAP)) + " mm";
+    if (p.slackMm < 0 || p.slackMm > MAX_SLACK_CAP || p.backMm < 0 || p.backMm > MAX_SLACK_CAP) {
+        why = "slack and back must be 0-" + std::to_string(int(MAX_SLACK_CAP)) + " mm";
         return false;
     }
     if (p.passes < 1 || p.passes > 5) {
@@ -160,9 +161,9 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         return false;
     }
     int   levels = int((p.to - p.from) / p.step + 1e-3) + 1;
-    float needed = BASELINE_MS / 1000.0f + p.passes * levels * (p.settleS + p.holdS);
+    float needed = BASELINE_MS / 1000.0f + p.passes * levels * (REST_MS / 1000.0f + p.settleS + p.holdS);
     if (needed > p.maxS) {
-        why = std::to_string(p.passes * levels) + " levels need " + std::to_string(int(needed + 1)) + " s, more than time=" +
+        why = std::to_string(p.passes * levels) + " readings need " + std::to_string(int(needed + 1)) + " s, more than time=" +
               std::to_string(int(p.maxS)) + "; raise time or use fewer levels";
         return false;
     }
@@ -201,14 +202,14 @@ void PairTensionTest::start(const Params& p) {
     char buf[300];
     snprintf(buf,
              sizeof(buf),
-             "TPR start ramp=%s,%s slack=%s,%s slack_mm=%.1f relax_mm=%.1f passes=%d from=%.0f to=%.0f step=%.0f levels=%d "
+             "TPR start ramp=%s,%s slack=%s,%s slack_mm=%.1f back_mm=%.1f passes=%d from=%.0f to=%.0f step=%.0f levels=%d "
              "hold_s=%.1f settle_s=%.1f move_mm=%.1f max_adc=%.0f max_s=%.0f",
              ARM_NAMES[p.ramp[0]],
              ARM_NAMES[p.ramp[1]],
              ARM_NAMES[_slack[0]],
              ARM_NAMES[_slack[1]],
              p.slackMm,
-             p.relaxMm,
+             p.backMm,
              p.passes,
              p.from,
              p.to,
@@ -253,6 +254,12 @@ void PairTensionTest::update() {
             return;
         }
     }
+    for (int i = 0; i < 2; i++) {
+        if (Maslow.axis[_slack[i]].getPosition() - _testStartPos[_slack[i]] > _p.slackMm + SLACK_DRIFT_MM) {
+            halt("slack_belt_moved");
+            return;
+        }
+    }
 
     switch (_phase) {
         case Phase::Baseline:
@@ -282,37 +289,35 @@ void PairTensionTest::update() {
             return;
 
         case Phase::Slack:
-        case Phase::Relax:
+        case Phase::Back:
             if (!payOut()) {
                 return;
             }
-            {
+            if (_phase == Phase::Slack) {
                 char buf[160];
                 snprintf(buf,
                          sizeof(buf),
-                         "TPR %s pass=%d %s_out=%.3f %s_out=%.3f",
-                         _phase == Phase::Slack ? "slack" : "relax",
-                         _pass + 1,
+                         "TPR slack %s_out=%.3f %s_out=%.3f",
                          ARM_NAMES[_outArms[0]],
                          Maslow.axis[_outArms[0]].getPosition() - _outFrom[0],
                          ARM_NAMES[_outArms[1]],
                          Maslow.axis[_outArms[1]].getPosition() - _outFrom[1]);
                 log_info(buf);
-            }
-            if (_phase == Phase::Relax) {
-                _phase      = Phase::Rest;
-                _phaseStart = now;
+                _pass  = 0;
+                _level = 0;
+                beginPayOut(Phase::Back, _p.ramp, _p.backMm);
                 return;
             }
-            break;  // after the slack, start the first pass
+            _phase      = Phase::Rest;
+            _phaseStart = now;
+            return;
 
         case Phase::Rest:
             Maslow.stopMotors();
-            if (now - _phaseStart < REST_MS) {
-                return;
+            if (now - _phaseStart >= REST_MS) {
+                beginReading();
             }
-            _pass++;
-            break;  // start the next pass
+            return;
 
         case Phase::Settle:
         case Phase::Hold: {
@@ -349,11 +354,12 @@ void PairTensionTest::update() {
                 return;
             }
             logStep();
-            _level++;
-            if (_level < _levelCount) {
-                beginLevel();
-            } else if (_pass + 1 < _p.passes) {
-                beginPayOut(Phase::Relax, _p.ramp, _p.relaxMm);
+            if (++_level == _levelCount) {
+                _level = 0;
+                _pass++;
+            }
+            if (_pass < _p.passes) {
+                beginPayOut(Phase::Back, _p.ramp, _p.backMm);
             } else {
                 finish();
             }
@@ -363,16 +369,6 @@ void PairTensionTest::update() {
         default:
             return;
     }
-
-    // Start a pass: from the lowest level, reel-in measured from here
-    for (int i = 0; i < 2; i++) {
-        _passStartPos[i] = Maslow.axis[_belt[i].arm].getPosition();
-        _belt[i].pwm     = 0;
-        _belt[i].lastPos = _passStartPos[i];
-        _belt[i].speed   = 0;
-    }
-    _level = 0;
-    beginLevel();
 }
 
 // Integral control of one belt's PWM on its measured current, pulling the belt in.  False if it halted.
@@ -438,10 +434,17 @@ bool PairTensionTest::checkSafety(Belt& b, unsigned long now) {
     return true;
 }
 
-void PairTensionTest::beginLevel() {
+// After the pay-out and rest: pull both ramp belts in to this level, reel-in measured from here
+void PairTensionTest::beginReading() {
     _phase      = Phase::Settle;
     _phaseStart = millis();
     for (int i = 0; i < 2; i++) {
+        double pos              = Maslow.axis[_belt[i].arm].getPosition();
+        _backMm[i]              = pos - _outFrom[i];
+        _readStartPos[i]        = pos;
+        _belt[i].pwm            = 0;
+        _belt[i].lastPos        = pos;
+        _belt[i].speed          = 0;
         _belt[i].stableSince    = 0;
         _belt[i].saturatedSince = 0;
     }
@@ -487,8 +490,9 @@ bool PairTensionTest::onTarget(double current, double target) {
     return std::fabs(current - target) <= std::max(10.0, 0.05 * target);
 }
 
-// One line per level: for each ramp belt the mean current and how far it has reeled in this pass
-// (in_mm, + is in) and since the start; then where the slack pair's belts are
+// One line per reading: for each ramp belt the mean current, how far the pay-out and rest before it
+// let the belt out (back_mm), how far it then reeled in (in_mm, + is in) and where it is against the
+// start (total_in_mm); then where the slack pair's belts are
 void PairTensionTest::logStep() {
     char buf[420];
     int  len = snprintf(buf,
@@ -506,14 +510,15 @@ void PairTensionTest::logStep() {
         double      pos  = Maslow.axis[b.arm].getPosition();
         len += snprintf(buf + len,
                         sizeof(buf) - len,
-                        " | %s adc=%.1f sd=%.1f pwm=%.0f settled=%d pos=%.3f in_mm=%.3f total_in_mm=%.3f",
+                        " | %s adc=%.1f sd=%.1f pwm=%.0f settled=%d pos=%.3f back_mm=%.3f in_mm=%.3f total_in_mm=%.3f",
                         ARM_NAMES[b.arm],
                         mean,
                         var > 0 ? std::sqrt(var) : 0,
                         b.n ? b.sumPwm / b.n : b.pwm,
                         onTarget(mean, _levels[_level]) ? 1 : 0,
                         pos,
-                        _passStartPos[i] - pos,
+                        _backMm[i],
+                        _readStartPos[i] - pos,
                         _testStartPos[b.arm] - pos);
     }
     for (int i = 0; i < 2 && len < int(sizeof(buf)); i++) {

@@ -1578,6 +1578,16 @@ static Error maslow_pair_tension_test(const char* value, AuthenticationLevel aut
         log_error("TPR refused: Maslow state " << Maslow.calibration.getCurrentState() << "; apply tension first (state must be 7)");
         return Error::IdleError;
     }
+    // A slack belt can only be pushed out a few mm before it piles up behind the encoder, so every
+    // belt must start tensioned on its target (a previous $TPR leaves them off it)
+    static const char* const names[ARM_COUNT] = { "TL", "TR", "BL", "BR" };
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        if (std::fabs(Maslow.axis[arm].getPositionError()) > 2) {
+            log_error("TPR refused: " << names[arm] << " is " << Maslow.axis[arm].getPositionError()
+                                      << " mm off its target; run Apply Tension first");
+            return Error::IdleError;
+        }
+    }
     PairTensionTest::Params p;
     std::string             why;
     if (!PairTensionTest::parse(value, p, why)) {
