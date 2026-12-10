@@ -1,0 +1,31 @@
+{
+  "tag_name": "nightly",
+  "commit": "f811073f4054021c54b6ff02a640446c986a180d",
+  "published_at": "2026-12-10T20:50:21Z",
+  "files": {
+    "boot_app0.bin": {
+      "sha256": "f94c5d786a7a8fab06ac5d10e33bf37711a6697636dc037559ea19cc410a17f0",
+      "size_bytes": 8192
+    },
+    "bootloader.bin": {
+      "sha256": "3a06e81d78e928687d7acd8abcd069543a4413de4398e2e2940a97b3fc739fd8",
+      "size_bytes": 19984
+    },
+    "firmware.bin": {
+      "sha256": "ae8896c5bd88aee6ad3e088d10f4c729dc46e34dace5acf16954aab1a78a63a8",
+      "size_bytes": 2869072
+    },
+    "index.html.gz": {
+      "sha256": "0411f5cd65293c7440523eab4e4de1791fae75685460ee9d418fa6bc937e459e",
+      "size_bytes": 161123
+    },
+    "littlefs.bin": {
+      "sha256": "427996fc75f4536eef443b1813e4cc0fb9c5bf2ed12a07dbc835228aa1f9eff6",
+      "size_bytes": 2097152
+    },
+    "partitions.bin": {
+      "sha256": "f4b243596d46dce408c9a1417152f6c0303dd014c420382661d50c1a73a9e645",
+      "size_bytes": 3072
+    }
+  }
+}
