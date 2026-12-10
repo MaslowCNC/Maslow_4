@@ -25,18 +25,22 @@ namespace BeltLog {
         uint8_t  arm;       // 0..3: TL, TR, BL, BR
     };
 
-    // Each belt is read ~250 times a second
-    constexpr float  SAMPLES_PER_SECOND = 1000;
-    constexpr size_t PSRAM_RESERVE      = 256 * 1024;  // left free for everything else
+    // Reads of all four belts in a second, for sizing the buffer: each is read every 2 ms or so
+    // (ENCODER_READ_INTERVAL_US in Maslow.cpp)
+    constexpr float  READS_PER_SECOND = 2000;
+    constexpr size_t PSRAM_RESERVE    = 256 * 1024;  // left free for everything else
 
-    static Sample*  samples   = nullptr;
-    static size_t   _capacity = 0;
-    static size_t   _count    = 0;
-    static uint32_t startUs   = 0;
+    static Sample*  samples     = nullptr;
+    static size_t   _capacity   = 0;
+    static size_t   _count      = 0;
+    static uint32_t startUs     = 0;
+    static uint8_t  _every      = DEFAULT_EVERY;
+    static uint8_t  _skipped[4] = {};  // reads of each belt since the last one kept
 
-    bool start(float seconds, std::string& why) {
+    bool start(float seconds, int every, std::string& why) {
         stop();
-        size_t wanted = size_t(seconds * SAMPLES_PER_SECOND);
+        every         = std::clamp(every, 1, 255);
+        size_t wanted = size_t(seconds * READS_PER_SECOND / every);
         size_t free   = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
         size_t room   = free > PSRAM_RESERVE ? (free - PSRAM_RESERVE) / sizeof(Sample) : 0;
         if (wanted == 0 || room == 0) {
@@ -51,6 +55,10 @@ namespace BeltLog {
             return false;
         }
         _count = 0;
+        _every = every;
+        for (uint8_t& skipped : _skipped) {
+            skipped = every - 1;  // so that the first read of each belt is kept
+        }
         return true;
     }
 
@@ -67,6 +75,11 @@ namespace BeltLog {
         if (!recording()) {
             return;
         }
+        uint8_t& skipped = _skipped[arm & 3];
+        if (++skipped < _every) {
+            return;
+        }
+        skipped      = 0;
         uint32_t now = micros();
         if (_count == 0) {
             startUs = now;
@@ -80,6 +93,7 @@ namespace BeltLog {
 
     size_t count() { return _count; }
     size_t capacity() { return _capacity; }
+    int    every() { return _every; }
 
     // Writes v (mm) with three decimals using integer formatting: %f is slow enough that a full
     // buffer took longer than the task watchdog allows

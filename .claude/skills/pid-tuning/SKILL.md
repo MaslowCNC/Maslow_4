@@ -22,8 +22,8 @@ logs `Belt PID: …`; `error:3` means the firmware is too old: flash a newer one
   (other motion, calibration, other settings, flashing) needs the user's OK first.
 - **Ask before each run** unless the user has said you may start runs and move home yourself.
   Cutting runs always need the user to say the router is on and Z is zeroed on the stock.
-- **Stop and report** on any alarm, servo (motor driver) fault, 3 or more failed encoder reads in a
-  second, error reply or unexpected motion. `tune_run.mjs` does this itself (soft reset, exit 2).
+- **Stop and report** on any alarm, servo (motor driver) fault, failing encoder (3 or more failed
+  reads in a second that are over 2% of that second's reads), error reply or unexpected motion. `tune_run.mjs` does this itself (soft reset, exit 2).
   Don't clear an alarm (`$X`) or restart without the user's OK.
 - Never flash except through `/flash-maslow` when the user asks. Read-only queries (`?`, `$BPID`
   without a value, `$/…` reads, `$SD/List`, `$#`) are always fine.
@@ -31,10 +31,14 @@ logs `Belt PID: …`; `error:3` means the firmware is too old: flash a newer one
 
 ## How the loop works (enough to read the numbers)
 
-Every ~9 ms per belt the firmware compares the belt's encoder with its target (the planner's step
-counter) and drives the motor: `out = P*error + V*target_speed + I-term - B`, clamped to ±1023 and
+Every 2 or 3 ms the firmware reads all four belts' encoders, compares each with its target (the
+planner's step counter) and drives the motor: `out = P*error + V*target_speed + I-term - B`, clamped to ±1023 and
 mapped to PWM `F`..1023 (the floor `F`, 75, is what an output of 0 drives). Nothing waits for the
 belts, so any error shows up as lag along a stroke and, when belts differ, as an offset across it.
+`$MDIAG` logs how many times each encoder was read in the last second.
+
+The results below were measured while each belt was read about every 9 ms. They have not been
+measured again at the faster rate.
 
 - **P only (Legacy, P300):** a moving belt needs ~20 PWM per mm/s plus a constant that depends on
   its load and on whether it pays out or reels in. P-only control only gets that drive from an error,
@@ -69,7 +73,8 @@ learned (PWM paying out / reeling in): …`).
    - **Cut run:** `--cut-z -0.25 --high none --ccw-dy 3` puts the CCW lap on its own rectangle in fresh
      material. Shift `--x0` for each gain setting so cuts don't overlap.
    - Fit the rectangles to the frame (`--x0 --width --low --high`) and keep a job under ~190 s:
-     that's what `$BLOG` holds at 2 ms (check the `Belt log: 0 of N samples` line).
+     `$BLOG` holds at least that at its default, one read in four of each belt (check the
+     `Belt log: 0 of N samples` line). `--blog-every 1` keeps every read and holds a quarter as long.
    - Upload: `curl -F "path=/" -F "/NAME.gcodeS=SIZE" -F "myfile[]=@NAME.gcode;filename=/NAME.gcode" http://HOST/upload`,
      then check `$SD/List` shows the same size.
 
@@ -88,6 +93,10 @@ If the WebSocket drops mid-job it reconnects. Run it in the background and wait 
 don't poll. Always pass every gain in `--bpid` so a run doesn't inherit the last one's.
 
 If it stops early, read the end of `NAME.log` before anything else, and check the machine with `?`.
+
+It prints any `encoder jumped` warning without stopping: an encoder read that was further from the
+one before than a belt can travel, which is what a wrong read that came with no I2C error looks
+like. `$MDIAG` gives each encoder's totals since boot (reads, failed, jumps).
 
 ## Scoring
 

@@ -99,6 +99,8 @@ public:
     // An arm whose encoder failed reads recently enough that its belt length can't be trusted,
     // or -1.  `why` names the belt and says how many reads failed, for the error message.
     int    failingEncoder(std::string& why) const;
+    // How many times that arm's encoder was read in the latest one-second window
+    uint32_t encoderReadsPerSecond(int arm) const { return encoderReadsLastSecond[arm]; }
     void   setTargets(float xTarget, float yTarget, float zTarget, bool tl = true, bool tr = true, bool bl = true, bool br = true);
     void   setEncoderGeometry(float beltToothSpacing, float encoderTeeth);
     double getTargetX();
@@ -275,6 +277,7 @@ private:
 
     // Encoder read failures are counted in one-second windows (updateEncoderPositions).  The last
     // window with trouble in it is kept for failingEncoder().
+    uint16_t      encoderReadsLastSecond[ARM_COUNT] = { 0, 0, 0, 0 };  // reads in the latest window, for $MDIAG
     uint32_t      encoderTroubleReads[ARM_COUNT]    = { 0, 0, 0, 0 };
     uint32_t      encoderTroubleFailures[ARM_COUNT] = { 0, 0, 0, 0 };
     unsigned long encoderTroubleMs[ARM_COUNT]       = { 0, 0, 0, 0 };
