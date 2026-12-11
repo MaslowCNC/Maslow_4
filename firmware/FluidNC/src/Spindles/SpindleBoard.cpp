@@ -2,6 +2,7 @@
 // Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file.
 
 #include "SpindleBoard.h"
+#include "FaultStop.h"
 #include "G474Flasher.h"
 
 #include "../Machine/MachineConfig.h"  // config->_uarts
@@ -486,14 +487,16 @@ namespace Spindles {
             return;
         }
         switch (_recovery) {
-            case FaultRecovery::WaitForHold:
+            case FaultRecovery::WaitForHold: {
                 // The belts have stopped (or nothing was moving): end the job like the Stop button.
-                if ((st == State::Hold && sys.suspend().bit.holdComplete) || st == State::Idle) {
+                // Not before the fault's feed hold has been acted on (see faultStopStep).
+                FaultStop step = faultStopStep(st, sys.suspend().bit.holdComplete, protocol_feedhold_pending());
+                if (step != FaultStop::Wait) {
                     log_info(name() << ": machine stopped after the spindle fault - ending the job ($STOP)");
                     // In a hold the main loop is suspended inside it, so ask the hold itself to end
                     // the job; it then runs $STOP, which raises the Z and saves the positions as the
                     // Stop button does.  When already Idle, run $STOP directly.
-                    if (st == State::Hold) {
+                    if (step == FaultStop::StopFromHold) {
                         rtStopFromHold = true;
                     } else {
                         rtMaslowStop = true;
@@ -502,6 +505,7 @@ namespace Spindles {
                     _recovery_since_ms = now;
                 }
                 break;
+            }
             case FaultRecovery::WaitForIdle: {
                 static uint32_t idle_since = 0;
                 if (st != State::Idle || _belt_motion_active) {
