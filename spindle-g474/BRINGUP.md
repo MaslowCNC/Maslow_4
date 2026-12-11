@@ -785,11 +785,19 @@ with two.
   a job.
 - **A vacuum ran in all of these tests:** board 3 has one on CN10, and `updateFan` runs it whenever the drive is on
   (`Maslow_Dust_Fan_Speed` 10: VAC_CONTROL chopped at 25 kHz, ~38 % duty, unsynchronised with the 20 kHz sampling).
-  Earlier board 3 tests were without it. It is the likely source of the spread in the raw phase sum at speed, the same
-  with either build (12000 RPM: mean +2.7 A, sd 5.0 / 6.1 A, peaks -13 / +10 A): the spread is the same at 18000 RPM,
-  absent at rest (sd 0.2 / 0.3 A, vacuum off) and was 0.29 / 0.44 A at 12000 RPM on 12-07 without the vacuum. Still
-  to confirm with the fan at 0. The mean (+2.7 A) is the separate speed-dependent offset seen on 12-07 too. Part of the
-  old build's current ripple above is this signal doubled by the rebuild.
+  Earlier board 3 tests were without it. **It is the source of the spread in the raw phase sum at speed** (the same with
+  either build). New build, 12000 RPM, `Maslow_Dust_Fan_Speed` 10 then 0:
+
+  | vacuum | phase sum mean / sd, M1 | M2 | raw channel sd (counts) | angle err sd | speed est sd | iq sd | id sd |
+  |---|---|---|---|---|---|---|---|
+  | on (10) | +2.70 / 5.03 A | +2.86 / 6.09 A | 136-223 | 0.81 / 0.33 deg | 5 / 8 RPM | 0.39 / 0.50 A | 0.40 / 0.48 A |
+  | off (0) | +2.63 / 0.22 A | +2.77 / 0.23 A | 8-26 | 0.32 / 0.10 deg | 4 / 3 RPM | 0.05 / 0.06 A | 0.09 / 0.11 A |
+
+  The mean (+2.7 A) stays: it is the separate speed-dependent offset seen on 12-07 too. Part of the old build's current
+  ripple above is the vacuum's signal doubled by the rebuild, and even with the fix the vacuum adds ~0.4 A of ripple (it
+  is not purely common to the three channels). v1.1's route review had put VAC_CONTROL on B.Cu west of the shunts; the
+  v1.2 layout routes it away from them again (e441707cd on `36V-board-v1.2`). For v1.1 boards: keep VAC_CONTROL's
+  edges away from the samples (synchronise its PWM to TIM1, as the U9 clock is).
 
 ## Verified without hardware
 
