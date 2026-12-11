@@ -1557,8 +1557,8 @@ static Error maslow_BRO(const char* value, AuthenticationLevel auth_level, Chann
     return Error::Ok;
 }
 
-// $TPR=<TLBR|TRBL>[,key=value...]: slacken one diagonal and pull the other in at a series of motor-current
-// levels, to measure belt + arm give with the sled on the board.  See PairTensionTest.h and docs/protocol.md.
+// $TPR=<TLBR|TRBL>[,key=value...]: pull one diagonal in at a series of motor-current levels (the other
+// slack, held at a current, or probed), to measure belt + arm give with the sled on the board.  See PairTensionTest.h and docs/protocol.md.
 static Error maslow_pair_tension_test(const char* value, AuthenticationLevel auth_level, Channel& out) {
     if (Maslow.using_default_config) {
         return Error::ConfigurationInvalid;

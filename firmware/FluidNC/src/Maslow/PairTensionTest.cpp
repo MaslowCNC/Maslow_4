@@ -21,7 +21,12 @@ static constexpr unsigned long TICK_MS     = 20;   // controller period
 static constexpr unsigned long BASELINE_MS = 500;  // motors off, to record the zero-current readings
 static constexpr unsigned long PAYOUT_MS   = 15000;  // a pay-out that takes longer than this is stuck
 static constexpr unsigned long REST_MS     = 1000;   // motors off after each pay-out, so the belts unwind before the pull
-static constexpr float         SLACK_DRIFT_MM = 8;   // a slack belt more than this past its pay-out is piling up
+// A paying-out belt has stopped once its encoder hasn't moved STALL_MM in STALL_MS.  A stopped slack
+// belt that goes RESTART_MM further out is paid out again.
+static constexpr double        STALL_MM   = 0.05;
+static constexpr unsigned long STALL_MS   = 500;
+static constexpr double        RESTART_MM = 0.5;
+static constexpr float         HOLD_CROSS_ADC = 700;  // cross=hold's default current
 static constexpr double        PWM_MAX     = 1023;
 // The current loop is $TCT's (TensionTest.cpp): the PWM rises slowly and not at all while the belt
 // moves, since a moving motor draws less current and a loop that kept raising the PWM would
@@ -88,13 +93,28 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         }
         std::string key = tok.substr(0, eq);
         std::string val = tok.substr(eq + 1);
-        char*       end = nullptr;
+        if (key == "cross") {
+            if (strcasecmp(val.c_str(), "slack") == 0) {
+                p.cross = Cross::Slack;
+            } else if (strcasecmp(val.c_str(), "hold") == 0) {
+                p.cross = Cross::Hold;
+            } else if (strcasecmp(val.c_str(), "probe") == 0) {
+                p.cross = Cross::Probe;
+            } else {
+                why = "cross must be slack, hold or probe";
+                return false;
+            }
+            continue;
+        }
+        char* end = nullptr;
         float       v   = strtof(val.c_str(), &end);
         if (val.empty() || *end != '\0' || !std::isfinite(v)) {
             why = "bad number for " + key + ": '" + val + "'";
             return false;
         }
-        if (key == "slack") {
+        if (key == "cross_adc") {
+            p.crossAdc = v;
+        } else if (key == "slack") {
             p.slackMm = v;
         } else if (key == "back") {
             p.backMm = v;
@@ -119,7 +139,7 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         } else if (key == "pwm") {
             p.outPwm = int(v);
         } else {
-            why = "unknown key '" + key + "' (slack, back, passes, from, to, step, hold, settle, move, max, time, pwm)";
+            why = "unknown key '" + key + "' (cross, cross_adc, slack, back, passes, from, to, step, hold, settle, move, max, time, pwm)";
             return false;
         }
     }
@@ -140,8 +160,12 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         why = "hold must be 0.5-60 s and settle 0.5-30 s";
         return false;
     }
-    if (p.slackMm < 0 || p.slackMm > MAX_SLACK_CAP || p.backMm < 0 || p.backMm > MAX_SLACK_CAP) {
-        why = "slack and back must be 0-" + std::to_string(int(MAX_SLACK_CAP)) + " mm";
+    if (p.slackMm < 1 || p.slackMm > MAX_SLACK_CAP || p.backMm < 0 || p.backMm > MAX_SLACK_CAP) {
+        why = "slack must be 1-" + std::to_string(int(MAX_SLACK_CAP)) + " mm and back 0-" + std::to_string(int(MAX_SLACK_CAP)) + " mm";
+        return false;
+    }
+    if (p.crossAdc != 0 && (p.crossAdc < 300 || p.crossAdc > p.maxAdc)) {
+        why = "cross_adc must be 300 to max (max=" + std::to_string(int(p.maxAdc)) + ")";
         return false;
     }
     if (p.passes < 1 || p.passes > 5) {
@@ -161,7 +185,8 @@ bool PairTensionTest::parse(const char* value, Params& p, std::string& why) {
         return false;
     }
     int   levels = int((p.to - p.from) / p.step + 1e-3) + 1;
-    float needed = BASELINE_MS / 1000.0f + p.passes * levels * (REST_MS / 1000.0f + p.settleS + p.holdS);
+    float probe  = p.cross == Cross::Probe ? p.settleS + 1 : 0;  // reeling the cross pair in and out again
+    float needed = BASELINE_MS / 1000.0f + p.passes * levels * (REST_MS / 1000.0f + p.settleS + p.holdS + probe);
     if (needed > p.maxS) {
         why = std::to_string(p.passes * levels) + " readings need " + std::to_string(int(needed + 1)) + " s, more than time=" +
               std::to_string(int(p.maxS)) + "; raise time or use fewer levels";
@@ -176,10 +201,19 @@ void PairTensionTest::start(const Params& p) {
     for (int i = 0; i < _levelCount; i++) {
         _levels[i] = p.from + i * p.step;
     }
+    _crossAdc = p.crossAdc;
+    if (_crossAdc == 0) {
+        _crossAdc = p.cross == Cross::Hold ? HOLD_CROSS_ADC : float(Maslow.calibration.retractCurrentThreshold);
+    }
+    if (_crossAdc > p.maxAdc) {
+        _crossAdc = p.maxAdc;
+    }
     int k = 0;
     for (int arm = 0; arm < ARM_COUNT; arm++) {
         if (arm != p.ramp[0] && arm != p.ramp[1]) {
-            _slack[k++] = arm;
+            _cross[k]     = Belt {};
+            _cross[k].arm = arm;
+            k++;
         }
     }
 
@@ -199,15 +233,18 @@ void PairTensionTest::start(const Params& p) {
     _lastTick      = _testStart;
     _phase         = Phase::Baseline;
 
-    char buf[300];
+    static const char* const CROSS_NAMES[] = { "slack", "hold", "probe" };
+    char                     buf[340];
     snprintf(buf,
              sizeof(buf),
-             "TPR start ramp=%s,%s slack=%s,%s slack_mm=%.1f back_mm=%.1f passes=%d from=%.0f to=%.0f step=%.0f levels=%d "
-             "hold_s=%.1f settle_s=%.1f move_mm=%.1f max_adc=%.0f max_s=%.0f",
+             "TPR start ramp=%s,%s cross=%s,%s cross_mode=%s cross_adc=%.0f slack_mm=%.1f back_mm=%.1f passes=%d from=%.0f to=%.0f "
+             "step=%.0f levels=%d hold_s=%.1f settle_s=%.1f move_mm=%.1f max_adc=%.0f max_s=%.0f",
              ARM_NAMES[p.ramp[0]],
              ARM_NAMES[p.ramp[1]],
-             ARM_NAMES[_slack[0]],
-             ARM_NAMES[_slack[1]],
+             ARM_NAMES[_cross[0].arm],
+             ARM_NAMES[_cross[1].arm],
+             CROSS_NAMES[int(p.cross)],
+             p.cross == Cross::Slack ? 0.0f : _crossAdc,
              p.slackMm,
              p.backMm,
              p.passes,
@@ -249,15 +286,41 @@ void PairTensionTest::update() {
         halt("time_limit");
         return;
     }
+    // A slack cross belt can be out by up to `slack` mm on top of how far the sled may move
+    double crossMove = _p.cross == Cross::Hold ? _p.moveMm : _p.moveMm + _p.slackMm;
     for (int i = 0; i < 2; i++) {
-        if (!checkSafety(_belt[i], now)) {
+        if (!checkSafety(_belt[i], now, _p.moveMm) || !checkSafety(_cross[i], now, crossMove)) {
             return;
         }
     }
-    for (int i = 0; i < 2; i++) {
-        if (Maslow.axis[_slack[i]].getPosition() - _testStartPos[_slack[i]] > _p.slackMm + SLACK_DRIFT_MM) {
-            halt("slack_belt_moved");
-            return;
+
+    // The cross pair: held at its current, or kept slack (except while baselining and probing)
+    if (_phase != Phase::Baseline) {
+        if (_p.cross == Cross::Hold) {
+            for (int i = 0; i < 2; i++) {
+                if (!drive(_cross[i], _crossAdc, now)) {
+                    return;
+                }
+            }
+        } else if (_phase != Phase::Probe) {
+            bool stopped = crossSlack(now);
+            if (_phase == Phase::Off) {
+                return;  // halted
+            }
+            if (_phase == Phase::Slack || _phase == Phase::Unprobe) {
+                if (!stopped) {
+                    if (now - _phaseStart > PAYOUT_MS) {
+                        halt("payout_timeout");
+                    } else if (_phase == Phase::Unprobe) {
+                        for (int i = 0; i < 2; i++) {
+                            if (!drive(_belt[i], _levels[_level], now)) {
+                                return;
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
         }
     }
 
@@ -284,36 +347,73 @@ void PairTensionTest::update() {
                          ARM_NAMES[_belt[1].arm],
                          _belt[1].baseline);
                 log_info(buf);
-                beginPayOut(Phase::Slack, _slack, _p.slackMm);
+                if (_p.cross == Cross::Hold) {
+                    for (int i = 0; i < 2; i++) {
+                        beginDrive(_cross[i]);
+                    }
+                    _phase      = Phase::Slack;
+                    _phaseStart = now;
+                } else {
+                    beginCrossSlack(Phase::Slack);
+                }
             }
             return;
 
-        case Phase::Slack:
-        case Phase::Back:
-            if (!payOut()) {
-                return;
-            }
-            if (_phase == Phase::Slack) {
-                char buf[160];
+        case Phase::Slack: {
+            // Slack and probe modes only get here once the cross pair has stopped; hold mode waits
+            // for it to settle at its current
+            char buf[200];
+            if (_p.cross == Cross::Hold) {
+                bool ok = settled(_cross, now);
+                if (!ok && now - _phaseStart < (unsigned long)((_p.settleS + SETTLE_EXTRA_S) * 1000)) {
+                    return;
+                }
+                snprintf(buf,
+                         sizeof(buf),
+                         "TPR cross_hold settled=%d %s_in=%.3f %s_adc=%.1f %s_in=%.3f %s_adc=%.1f",
+                         ok ? 1 : 0,
+                         ARM_NAMES[_cross[0].arm],
+                         _testStartPos[_cross[0].arm] - Maslow.axis[_cross[0].arm].getPosition(),
+                         ARM_NAMES[_cross[0].arm],
+                         Maslow.axis[_cross[0].arm].getMotorCurrent(),
+                         ARM_NAMES[_cross[1].arm],
+                         _testStartPos[_cross[1].arm] - Maslow.axis[_cross[1].arm].getPosition(),
+                         ARM_NAMES[_cross[1].arm],
+                         Maslow.axis[_cross[1].arm].getMotorCurrent());
+            } else {
                 snprintf(buf,
                          sizeof(buf),
                          "TPR slack %s_out=%.3f %s_out=%.3f",
-                         ARM_NAMES[_outArms[0]],
-                         Maslow.axis[_outArms[0]].getPosition() - _outFrom[0],
-                         ARM_NAMES[_outArms[1]],
-                         Maslow.axis[_outArms[1]].getPosition() - _outFrom[1]);
-                log_info(buf);
-                _pass  = 0;
-                _level = 0;
-                beginPayOut(Phase::Back, _p.ramp, _p.backMm);
+                         ARM_NAMES[_cross[0].arm],
+                         Maslow.axis[_cross[0].arm].getPosition() - _slackOut[0].from,
+                         ARM_NAMES[_cross[1].arm],
+                         Maslow.axis[_cross[1].arm].getPosition() - _slackOut[1].from);
+            }
+            log_info(buf);
+            _pass  = 0;
+            _level = 0;
+            beginBack();
+            return;
+        }
+
+        case Phase::Back: {
+            bool a = payOut(_back[0], now);
+            bool b = payOut(_back[1], now);
+            if (!(a && b)) {
+                if (now - _phaseStart > PAYOUT_MS) {
+                    halt("payout_timeout");
+                }
                 return;
             }
             _phase      = Phase::Rest;
             _phaseStart = now;
             return;
+        }
 
         case Phase::Rest:
-            Maslow.stopMotors();
+            for (int i = 0; i < 2; i++) {
+                Maslow.axis[_belt[i].arm].stop();
+            }
             if (now - _phaseStart >= REST_MS) {
                 beginReading();
             }
@@ -329,9 +429,7 @@ void PairTensionTest::update() {
             }
             if (_phase == Phase::Settle) {
                 unsigned long waited = now - _phaseStart;
-                bool          still  = _belt[0].stableSince && _belt[1].stableSince && now - _belt[0].stableSince >= STILL_MS &&
-                             now - _belt[1].stableSince >= STILL_MS;
-                bool ready = waited >= (unsigned long)(_p.settleS * 1000) && still;
+                bool          ready  = waited >= (unsigned long)(_p.settleS * 1000) && settled(_belt, now);
                 if (ready || waited >= (unsigned long)((_p.settleS + SETTLE_EXTRA_S) * 1000)) {
                     _phase      = Phase::Hold;
                     _phaseStart = now;
@@ -354,17 +452,39 @@ void PairTensionTest::update() {
                 return;
             }
             logStep();
-            if (++_level == _levelCount) {
-                _level = 0;
-                _pass++;
-            }
-            if (_pass < _p.passes) {
-                beginPayOut(Phase::Back, _p.ramp, _p.backMm);
+            if (_p.cross == Cross::Probe) {
+                // reel the cross pair in, the ramp pair still holding its level
+                for (int i = 0; i < 2; i++) {
+                    _probeStartPos[i] = Maslow.axis[_cross[i].arm].getPosition();
+                    beginDrive(_cross[i]);
+                }
+                _phase      = Phase::Probe;
+                _phaseStart = now;
             } else {
-                finish();
+                nextReading();
             }
             return;
         }
+
+        case Phase::Probe: {
+            for (int i = 0; i < 2; i++) {
+                if (!drive(_belt[i], _levels[_level], now) || !drive(_cross[i], _crossAdc, now)) {
+                    return;
+                }
+            }
+            unsigned long waited = now - _phaseStart;
+            bool          ok     = waited >= (unsigned long)(_p.settleS * 1000) && settled(_cross, now);
+            if (ok || waited >= (unsigned long)((_p.settleS + SETTLE_EXTRA_S) * 1000)) {
+                logProbe(ok);
+                beginCrossSlack(Phase::Unprobe);
+            }
+            return;
+        }
+
+        case Phase::Unprobe:
+            // only reached once the cross pair has stopped (above)
+            nextReading();
+            return;
 
         default:
             return;
@@ -406,10 +526,15 @@ bool PairTensionTest::drive(Belt& b, double target, unsigned long now) {
     return true;
 }
 
-bool PairTensionTest::checkSafety(Belt& b, unsigned long now) {
+bool PairTensionTest::settled(const Belt belts[2], unsigned long now) const {
+    return belts[0].stableSince && belts[1].stableSince && now - belts[0].stableSince >= STILL_MS &&
+           now - belts[1].stableSince >= STILL_MS;
+}
+
+bool PairTensionTest::checkSafety(Belt& b, unsigned long now, double moveLimit) {
     MotorUnit& axis    = Maslow.axis[b.arm];
     double     current = axis.getMotorCurrent();
-    if (std::fabs(axis.getPosition() - _testStartPos[b.arm]) > _p.moveMm) {
+    if (std::fabs(axis.getPosition() - _testStartPos[b.arm]) > moveLimit) {
         halt("move_limit");
         return false;
     }
@@ -440,50 +565,106 @@ void PairTensionTest::beginReading() {
     _phaseStart = millis();
     for (int i = 0; i < 2; i++) {
         double pos              = Maslow.axis[_belt[i].arm].getPosition();
-        _backMm[i]              = pos - _outFrom[i];
+        _backMm[i]              = pos - _back[i].from;
         _readStartPos[i]        = pos;
-        _belt[i].pwm            = 0;
-        _belt[i].lastPos        = pos;
-        _belt[i].speed          = 0;
-        _belt[i].stableSince    = 0;
-        _belt[i].saturatedSince = 0;
+        _crossReadStartPos[i]   = Maslow.axis[_cross[i].arm].getPosition();
+        beginDrive(_belt[i]);
     }
 }
 
-void PairTensionTest::beginPayOut(Phase phase, const int arms[2], float mm) {
-    Maslow.stopMotors();
+void PairTensionTest::beginDrive(Belt& b) {
+    b.pwm            = 0;
+    b.lastPos        = Maslow.axis[b.arm].getPosition();
+    b.speed          = 0;
+    b.stableSince    = 0;
+    b.saturatedSince = 0;
+}
+
+void PairTensionTest::nextReading() {
+    if (++_level == _levelCount) {
+        _level = 0;
+        _pass++;
+    }
+    if (_pass < _p.passes) {
+        beginBack();
+    } else {
+        finish();
+    }
+}
+
+// Stops the belt's motor and starts paying it out from where it is
+static void startPayOut(PairTensionTest::PayOut& o, int arm, float limitMm, bool restart, unsigned long now) {
+    Maslow.axis[arm].stop();
+    double pos = Maslow.axis[arm].getPosition();
+    o          = PairTensionTest::PayOut {};
+    o.arm      = arm;
+    o.from     = pos;
+    o.lastPos  = pos;
+    o.stopPos  = pos;
+    o.lastMove = now;
+    o.limitMm  = limitMm;
+    o.restart  = restart;
+    o.running  = true;
+}
+
+// Pay the ramp pair out `back` mm (or until their encoders stop) before the next reading
+void PairTensionTest::beginBack() {
+    unsigned long now = millis();
     for (int i = 0; i < 2; i++) {
-        _outArms[i] = arms[i];
-        _outFrom[i] = Maslow.axis[arms[i]].getPosition();
-        _outDone[i] = false;
         _belt[i].pwm = 0;
+        startPayOut(_back[i], _belt[i].arm, _p.backMm, false, now);
+        _back[i].running = _p.backMm > 0;
     }
-    _outMm      = mm;
-    _phase      = phase;
-    _phaseStart = millis();
+    _phase      = Phase::Back;
+    _phaseStart = now;
 }
 
-// Pays both belts out until each has gone `_outMm` from where it started, then stops it
-bool PairTensionTest::payOut() {
+// Pay the cross pair out until their encoders stop, then keep watching them
+void PairTensionTest::beginCrossSlack(Phase phase) {
+    unsigned long now = millis();
     for (int i = 0; i < 2; i++) {
-        if (_outDone[i]) {
-            continue;
+        _cross[i].pwm = 0;
+        startPayOut(_slackOut[i], _cross[i].arm, 0, true, now);
+    }
+    _phase      = phase;
+    _phaseStart = now;
+}
+
+bool PairTensionTest::payOut(PayOut& o, unsigned long now) {
+    MotorUnit& axis = Maslow.axis[o.arm];
+    double     pos  = axis.getPosition();
+    if (o.running) {
+        if (std::fabs(pos - o.lastPos) > STALL_MM) {
+            o.lastPos  = pos;
+            o.lastMove = now;
         }
-        MotorUnit& axis = Maslow.axis[_outArms[i]];
-        if (axis.getPosition() - _outFrom[i] >= _outMm) {
+        bool far = o.limitMm > 0 && pos - o.from >= o.limitMm;
+        if (far || now - o.lastMove >= STALL_MS) {
             axis.stop();
-            _outDone[i] = true;
+            o.running = false;
+            o.stopPos = pos;
         } else {
             axis.driveOut(_p.outPwm);
         }
+    } else if (o.restart && pos - o.stopPos > RESTART_MM) {
+        o.running  = true;
+        o.lastPos  = pos;
+        o.lastMove = now;
+        axis.driveOut(_p.outPwm);
     }
-    if (_outDone[0] && _outDone[1]) {
-        return true;
+    return !o.running;
+}
+
+bool PairTensionTest::crossSlack(unsigned long now) {
+    bool stopped = true;
+    for (int i = 0; i < 2; i++) {
+        if (Maslow.axis[_slackOut[i].arm].getPosition() - _slackOut[i].from > _p.slackMm) {
+            halt("slack_belt_moved");
+            return false;
+        }
+        stopped = payOut(_slackOut[i], now) && stopped;
     }
-    if (millis() - _phaseStart > PAYOUT_MS) {
-        halt("payout_timeout");
-    }
-    return false;
+    return stopped;
 }
 
 bool PairTensionTest::onTarget(double current, double target) {
@@ -522,7 +703,55 @@ void PairTensionTest::logStep() {
                         _testStartPos[b.arm] - pos);
     }
     for (int i = 0; i < 2 && len < int(sizeof(buf)); i++) {
-        len += snprintf(buf + len, sizeof(buf) - len, " | %s pos=%.3f", ARM_NAMES[_slack[i]], Maslow.axis[_slack[i]].getPosition());
+        MotorUnit& axis = Maslow.axis[_cross[i].arm];
+        len += snprintf(buf + len,
+                        sizeof(buf) - len,
+                        " | %s pos=%.3f in_mm=%.3f adc=%.1f",
+                        ARM_NAMES[_cross[i].arm],
+                        axis.getPosition(),
+                        _crossReadStartPos[i] - axis.getPosition(),
+                        axis.getMotorCurrent());
+    }
+    log_info(buf);
+    for (int i = 0; i < 2; i++) {
+        _stepEndPos[i] = Maslow.axis[_belt[i].arm].getPosition();
+    }
+}
+
+// cross=probe: one line per reading after the cross pair has reeled in, with all four belts.  For
+// the ramp belts in_mm is how far they went in since the step line; for the cross belts how far
+// they reeled in from slack.
+void PairTensionTest::logProbe(bool ok) {
+    char buf[420];
+    int  len = snprintf(buf,
+                       sizeof(buf),
+                       "TPR probe pass=%d level=%d/%d target_adc=%.0f cross_adc=%.0f settled=%d t_s=%.1f",
+                       _pass + 1,
+                       _level + 1,
+                       _levelCount,
+                       _levels[_level],
+                       _crossAdc,
+                       ok ? 1 : 0,
+                       (millis() - _testStart) / 1000.0);
+    for (int i = 0; i < 2 && len < int(sizeof(buf)); i++) {
+        MotorUnit& axis = Maslow.axis[_belt[i].arm];
+        len += snprintf(buf + len,
+                        sizeof(buf) - len,
+                        " | %s pos=%.3f adc=%.1f in_mm=%.3f",
+                        ARM_NAMES[_belt[i].arm],
+                        axis.getPosition(),
+                        axis.getMotorCurrent(),
+                        _stepEndPos[i] - axis.getPosition());
+    }
+    for (int i = 0; i < 2 && len < int(sizeof(buf)); i++) {
+        MotorUnit& axis = Maslow.axis[_cross[i].arm];
+        len += snprintf(buf + len,
+                        sizeof(buf) - len,
+                        " | %s pos=%.3f adc=%.1f in_mm=%.3f",
+                        ARM_NAMES[_cross[i].arm],
+                        axis.getPosition(),
+                        axis.getMotorCurrent(),
+                        _probeStartPos[i] - axis.getPosition());
     }
     log_info(buf);
 }
