@@ -14,32 +14,40 @@
 // follow setpoints along the path under the machine's position loop (MotorUnit::recomputePID).
 // The two "tensioners" (TR+BR for a move left) have no position target.  Each one drives from a
 // PI loop on the pullers' effort: if the pullers work harder than the target the tensioner pays
-// out more, if less it pays out less or reels in.  Effort is the pullers' commanded reel-in PWM
-// (the P output; with P only that is 300 x their following error), or their measured current.
+// out more, if less it pays out less or reels in.  Effort is the pullers' motor current (fb=adc,
+// the default: a motor whose belt is moving in has overcome its gearbox's stickiness, so its
+// current says how hard the belt pulls), or their commanded reel-in PWM (fb=pwm, the P output,
+// which is 300 x their following error and stays near 0 while the pullers' gearboxes hold).
 // With couple=diag a tensioner follows the puller in the opposite corner (TL-BR, TR-BL), which is
 // the belt it mostly balances near the center; with couple=mean both follow the average.
+// A tensioner keeps its pre-tension drive until its puller has reeled in 0.1 mm: before that the
+// puller's gearbox holds and its current is only its floor drive's.
 //
-// Phases: pre (pullers hold, tensioners take up tension), move, hold, then all motors off, a
-// short settle, and the planner position is set from the four encoders (the sled has moved).
-// Samples (all four belts' position, command and current, plus the tensioners' deviation from
-// the geometric length) are kept in RAM and printed after the run, so logging can't slow the loop.
+// Phases: pre (pullers hold; each tensioner reels in on a slow loop on its own current until it
+// holds `pret` ADC), move, hold, then all motors off, a short settle, and the planner position is
+// set to where the pullers say the sled got to along the path.  Pre-tension stretches belts and
+// flexes the frame without moving the sled, so lengths and the tensioners' deviation from the
+// geometric length are measured from the start of the move.  Samples (all four belts' position,
+// command and current, plus that deviation) are kept in RAM and printed after the run, so
+// logging can't slow the loop.
 // Runs in the Homing state from Ready To Cut, like $TRV runs from Idle.
 class DragTest {
 public:
     struct Params {
         int   dir     = 0;      // 0 left, 1 right, 2 up, 3 down
         float distMm  = 0;
-        float tension = 0;      // target puller effort: PWM (fb=pwm) or ADC (fb=adc)
-        bool  fbAdc   = false;
+        float tension = 0;      // target puller effort: ADC (fb=adc) or PWM (fb=pwm)
+        bool  fbAdc   = true;
+        float preAdc  = -1;     // tensioners' pre-tension current; -1: `tension` (fb=adc) or 1500
         float speed   = 5;      // mm/s
         float kp      = -1;     // -1: default for the feedback kind
         float ki      = -1;     // per second
         bool  diag    = true;
-        float preS    = 1;
+        float preS    = 5;      // longest the pre-tension may take
         float holdS   = 1;
-        bool  floor   = true;   // tensioners through runAtPWM's 75-PWM floor, as the machine drives
+        bool  floor   = false;  // tensioners through runAtPWM's 75-PWM floor (1) or raw PWM (0)
         float pmax    = 600;    // cap on the tensioners' drive
-        float maxAdc  = 2500;   // any motor above this halts
+        float maxAdc  = 2800;   // any motor above this halts
         float ferrMm  = 3;      // puller following error that halts
         float devMm   = 5;      // tensioner length off the geometry that halts (slack or overload)
         float maxS    = 120;
@@ -72,6 +80,7 @@ private:
         int16_t  cmd[4];   // commanded PWM before the floor (+ is out)
         uint16_t adc[4];
         int16_t  dev[2];   // tensioners: encoder minus geometric length at sEst, 0.01 mm
+        uint8_t  phase;    // Phase
     };
     static constexpr int MAX_SAMPLES = 700;  // 25 KB: the heap has ~70 KB free with WiFi up
 
@@ -98,6 +107,9 @@ private:
     double _ux = 0, _uy = 0;      // path direction
     double _x0 = 0, _y0 = 0, _z0 = 0;
     double _len0[4]     = {};     // encoder lengths at the start
+    double _lenMove[4]  = {};     // encoder lengths at the start of the move (pullers' setpoints, deviation)
+    double _preDrive[2] = {};     // tensioners' reel-in PWM during pre-tension
+    unsigned long _preOkSince[2] = {};
     double _geom0[4]    = {};     // kinematic lengths at the start
     double _s           = 0;      // path setpoint, mm
     double _sEst        = 0;

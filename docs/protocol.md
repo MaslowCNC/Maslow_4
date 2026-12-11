@@ -315,7 +315,7 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | [`$CAL`][CAL] | `Maslow/calibrate` | run calibration (6); resets Z the way `$SETZSTOP` does at the start, except on a Mini | yes |
 | [`$TLI`][TLI] [`$TRI`][TRI] [`$BLI`][BLI] [`$BRI`][BRI] | `Maslow/calibrateXXI` | pull that arm's belt in at full power for 200 ms (clears a jam) | no |
 | [`$TLO`][TLO] [`$TRO`][TRO] [`$BLO`][BLO] [`$BRO`][BRO] | `Maslow/calibrateXXO` | push that arm's belt out for 200 ms | no |
-| [`$TDRAG=<dist>,<tension>[,key=value…]`][TDRAG] | `Maslow/dragTest` | test: drag the sled `dist` mm left (`dir=R\|U\|D` for others) with two belts on position control while the other two pay out from a PI loop on the pullers' effort (PWM, or current with `fb=adc`); then motors off and the planner set from the encoders. Ready To Cut and Idle only. Logs `TDRAG …` lines, samples printed after the run (`scripts/tdrag_to_csv.py`) | no |
+| [`$TDRAG=<dist>,<tension>[,key=value…]`][TDRAG] | `Maslow/dragTest` | test: the two belts on the far side reel in to `pret` ADC, then the sled is dragged `dist` mm left (`dir=R\|U\|D` for others) with two belts on position control while the other two pay out from a PI loop on the pullers' current (`tension` ADC; `fb=pwm` uses their P output); then motors off and the planner set to where the pullers got along the path. Ready To Cut and Idle only. Logs `TDRAG …` lines, samples printed after the run (`scripts/tdrag_to_csv.py`) | no |
 | [`$SETZSTOP`][SETZSTOP] | `Maslow/setZStop` | make the current Z the Z stop; on a Mini it changes nothing and answers `error:5` with a log line, since the spindle board sets the Z zero at its homing beam | yes |
 
 **Stopping:**
