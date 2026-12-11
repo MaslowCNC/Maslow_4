@@ -3,6 +3,7 @@
 
 #include "SpindleBoard.h"
 #include "FaultStop.h"
+#include "StatusLine.h"
 #include "G474Flasher.h"
 
 #include "../Machine/MachineConfig.h"  // config->_uarts
@@ -656,10 +657,11 @@ namespace Spindles {
                         log_warn(name() << ": ignoring spindle ZHOMED while machine is busy (state " << (int)st << ")");
                     }
                 }
-                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>"
-                const char* f = strstr(_rx_buf, "F:");
-                if (f) {
-                    uint8_t fault = (uint8_t)strtol(f + 2, nullptr, 10);
+                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>,L:<bits>".  Only a whole, well-formed
+                // status line counts (see statusLineFault): a clipped one once read as F:0 and made
+                // the fault the board still held look new.
+                uint8_t fault;
+                if (statusLineFault(_rx_buf, fault)) {
                     if (fault != 0 && _last_fault == 0) {
                         log_error("SpindleBoard reported fault " << (int)fault);
                         // The spindle has stopped, so the machine must stop too.  Pause it the way
