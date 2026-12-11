@@ -65,6 +65,12 @@ public:
     // Set extended state variables (used when restoring from NVS)
     void setExtendedState(bool tl, bool tr, bool bl, bool br);
 
+    // Apply Tension found this belt's length count wrong (blameBeltCount): its length is reported
+    // unknown until a retract measures it again.
+    bool beltCountWrong(int arm) const { return (wrongCountBelts >> arm) & 1; }
+    void beltCountsZeroed() { countsFromRetract = true; }      // the belts were restored retracted at boot
+    void beltCountsDisturbed() { countsFromRetract = false; }  // an e-stop: a belt may have lost count
+
     //Public Variables
     //hold
     unsigned long holdTimer = millis();
@@ -110,6 +116,13 @@ private:
 
     //Variables used by take slack
     bool takeSlack = false;
+
+    // Telling a belt with a wrong length count from anchors that are off (blameBeltCount).
+    // countsFromRetract: a retract has set every belt's length since the machine was last Ready to
+    // Cut or e-stopped, so the counts can be trusted. wrongCountBelts: a bit per arm.
+    bool    countsFromRetract = false;
+    uint8_t wrongCountBelts   = 0;
+    bool    blameBeltCount(float x, float y);
 
     // Apply Tension from UNKNOWN with some belts restored at boot (recoverBeltsFunc): hold the
     // restored belts, pull the others tight one at a time, then check them against their saved

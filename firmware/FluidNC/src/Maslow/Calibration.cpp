@@ -1,5 +1,6 @@
 #include "Calibration.h"
 #include "Maslow.h"
+#include "BeltFit.h"
 #include "BoardId.h"
 #include "../Kinematics/MaslowKinematics.h"
 #include "../Serial.h"
@@ -406,10 +407,12 @@ bool Calibration::requestStateChange(int newState) {
             break;
         case RETRACTING:  //We can enter retracting from any state
             currentState = RETRACTING;
-            // A retract re-measures every belt: a belt restored at boot is no longer known until it ends.
+            // A retract re-measures every belt: a belt restored at boot is no longer known until it ends,
+            // and one whose count Apply Tension found wrong is measured again.
             for (int arm = _TL; arm < ARM_COUNT; arm++) {
                 Maslow.beltRestored[arm] = false;
             }
+            wrongCountBelts = 0;
 
             retracting[_TL] = true;
             retracting[_TR] = true;
@@ -432,7 +435,8 @@ bool Calibration::requestStateChange(int newState) {
                 sys.set_state(State::Idle);
                 // Explicitly save belt positions now that belts are retracted and tight
                 Maslow.saveBeltPositions();
-                success = true;
+                countsFromRetract = true;  // every belt's length was just set
+                success           = true;
                 break;
             } else {
                 break;
@@ -663,7 +667,10 @@ bool Calibration::requestStateChange(int newState) {
                 sys.set_state(State::Idle);
                 // Explicitly save belt positions now that calibration/take-slack is complete and belts are tight
                 Maslow.saveBeltPositions();
-                success = true;
+                // From here on jobs, jogs and stops can upset a belt's count
+                wrongCountBelts   = 0;
+                countsFromRetract = false;
+                success           = true;
                 break;
             } else {
                 break;
@@ -1455,11 +1462,14 @@ bool Calibration::takeSlackFunc() {
             float y = 0;
             // Returning true alone would leave the state stuck in TAKING_SLACK, so fall back to EXTENDEDOUT
             if (!computeXYfromLengths(calibration_data[0][0], calibration_data[0][1], x, y)) {
-                log_error("Apply Tension failed: the measured belt lengths (TL: " << calibration_data[0][0] << " TR: " << calibration_data[0][1]
-                                                                                 << ") do not fit the anchor locations, maybe try running Find Anchors again?");
+                if (!blameBeltCount(x, y)) {
+                    log_error("Apply Tension failed: the measured belt lengths (TL: "
+                              << calibration_data[0][0] << " TR: " << calibration_data[0][1]
+                              << ") do not fit the anchor locations, maybe try running Find Anchors again?");
+                }
                 takeSlackState               = 0;
                 retractionMonitorInitialized = false;
-                requestStateChange(TENSIONED);  // belts are tight; Find Anchors is the next step
+                requestStateChange(TENSIONED);  // belts are tight; Find Anchors (or a retract, for a wrong count) is next
                 return true;
             }
 
@@ -1496,14 +1506,16 @@ bool Calibration::takeSlackFunc() {
             const double      maxDeviation =
                 std::max(std::max(std::abs(diff[_TL]), std::abs(diff[_TR])), std::max(std::abs(diff[_BL]), std::abs(diff[_BR])));
             if (maxDeviation > warningThreshold) {
-                log_error("Center point deviation over "
-                          << warningThreshold << "mm, your coordinate system is not accurate, maybe try running Find Anchors again?");
+                if (!blameBeltCount(x, y)) {
+                    log_error("Center point deviation over "
+                              << warningThreshold << "mm, your coordinate system is not accurate, maybe try running Find Anchors again?");
+                }
                 //Should we enter an alarm state here to prevent things from going wrong?
 
                 //Reset
                 takeSlackState = 0;
                 retractionMonitorInitialized = false;
-                requestStateChange(TENSIONED);  // belts are tight; Find Anchors is the next step
+                requestStateChange(TENSIONED);  // belts are tight; Find Anchors (or a retract, for a wrong count) is next
                 return true;
             } else {
                 if (maxDeviation > accurateThreshold) {
@@ -1569,6 +1581,71 @@ bool Calibration::takeSlackFunc() {
     }
 
     return false;
+}
+
+/*
+* Apply Tension measured belt lengths that don't fit the saved anchors. Usually the anchors are off
+* and Find Anchors is the fix. But a belt can also lose count of its length (on 2026-12-07 the Top
+* Right one lost about one encoder turn in an emergency stop) while the anchors are fine, and Find
+* Anchors would then fit the anchors to the wrong length. Two belts are enough to place the sled, so
+* if three belts agree on where it is and the fourth doesn't fit, that belt's count is wrong
+* (BeltFit.h). Not after a retract, though: that set every belt's length, so then it is the anchors.
+* That also settles a moved anchor, which looks like a wrong count: after the retract this asks
+* for, Apply Tension puts it down to the anchors.
+* (x, y) is where to start the fit. Returns true if it put the misfit down to a belt count: that
+* belt is then reported unknown (beltCountWrong) and the log says what to do.
+*/
+bool Calibration::blameBeltCount(float x, float y) {
+    wrongCountBelts = 0;
+    auto kinematics = getKinematics();
+    if (!kinematics) {
+        return false;
+    }
+
+    // The belt lengths Apply Tension measured: calibration_data[0] holds them as distances in the XY plane
+    const float z      = get_mpos()[2];
+    const float stackZ = kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+    float       length[ARM_COUNT];
+    for (int arm = _TL; arm < ARM_COUNT; arm++) {
+        length[arm] = measurementFromXYPlane(calibration_data[0][arm], z + kinematics->getAnchorCoord(arm, Coord_Z) + stackZ);
+        if (!(length[arm] > 0)) {
+            return false;
+        }
+    }
+
+    constexpr float agreeMm = 2.0f;   // three belts agree on the sled position within this
+    constexpr float offMm   = 10.0f;  // and the fourth is at least this far from it
+    const auto      odd     = BeltFit::findOddBelt(
+        length, [kinematics, z](int arm, float bx, float by) { return kinematics->compute(arm, bx, by, z); }, x, y, agreeMm, offMm);
+    if (odd.arm < 0) {
+        return false;
+    }
+
+    const String belt  = Maslow.arm_label(odd.arm);
+    const String other = odd.other >= 0 ? Maslow.arm_label(odd.other) : String();
+    const char*  orThe = odd.other >= 0 ? " or the " : "";
+    if (countsFromRetract) {
+        log_info("Apply Tension: the " << belt.c_str() << orThe << other.c_str() << " belt is " << setprecision(1) << std::fabs(odd.offset)
+                                       << "mm off where the other belts put the sled, but the last retract set every belt's length, so "
+                                          "the anchors are off");
+        return false;
+    }
+
+    wrongCountBelts = (1 << odd.arm) | (odd.other >= 0 ? 1 << odd.other : 0);
+    const char* way = odd.offset < 0 ? "shorter" : "longer";
+    if (odd.other < 0) {
+        log_error("Apply Tension: the " << belt.c_str() << " belt measures " << setprecision(1) << std::fabs(odd.offset) << "mm " << way
+                                        << " than the other three belts say it should (they agree within " << setprecision(1) << odd.spread
+                                        << "mm), so its length count is wrong, not the anchors. Retract All, Extend and Apply Tension to "
+                                           "measure it again; don't run Find Anchors, which would fit the anchors to the wrong length.");
+    } else {
+        log_error("Apply Tension: the " << belt.c_str() << orThe << other.c_str() << " belt measures about " << setprecision(0)
+                                        << std::fabs(odd.offset) << "mm " << way
+                                        << " than the other belts say it should (with the sled where it is, the two look the same), so a "
+                                           "length count is wrong, not the anchors. Retract All, Extend and Apply Tension to measure "
+                                           "them again; don't run Find Anchors, which would fit the anchors to the wrong length.");
+    }
+    return true;
 }
 
 /*

@@ -40,4 +40,4 @@ enum CartesianAxis {
 #define CALIBRATION_IN_PROGRESS 6
 #define READY_TO_CUT 7
 #define RELEASE_TENSION 8
-#define TENSIONED 10  // Apply Tension finished, but the belt lengths don't fit the saved anchors: run Find Anchors
+#define TENSIONED 10  // Apply Tension finished, but the belts don't fit the saved anchors: Find Anchors (Retract if a belt is unknown)
