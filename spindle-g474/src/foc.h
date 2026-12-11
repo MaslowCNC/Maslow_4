@@ -26,7 +26,7 @@ namespace foc {
     enum class Mode : uint8_t { Off, Open, Closed };
 
     struct MotorTelemetry {
-        float ia, ib, ic;        // A, last sample (after the two-shunt rebuild)
+        float ia, ib, ic;        // A, last sample, as the control uses it (common part out, or rebuilt: senseCurrents)
         float id, iq;            // A, in the control frame
         float vd, vq;            // V
         float obs_rpm;           // observer speed, signed, motor frame

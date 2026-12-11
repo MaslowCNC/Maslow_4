@@ -39,7 +39,7 @@ the KiCad netlist (needs `kicad-cli`).
 | Commutation | SimpleFOC open loop in a FreeRTOS task, calibrated voltage LUT | FOC in the ADC interrupt at 20 kHz (`foc.cpp`) |
 | Standstill Z hold / moves, spin-up | voltage vector from the LUT, +1 V while the Z moves | current vector (I/f): 2.5 A hold, 3 A spin-up, +1 A while the Z moves, driven as a voltage (R·I + back-EMF feed-forward) with a slow trim onto the current, so the rotors keep the back-EMF damping the ESP32 drive had |
 | Running | open loop | closed loop above 2000 RPM on the MXLEMMING flux observer (ESC1 bench): each rotor's angle is held on its reference by a PID (the Z is the rotors' relative angle), its bandwidth halved at the 1500 RPM hand-back and full from 4000 RPM |
-| Current sense | ESP32 ADC on the MP6541A SOx | 6 shunts → OPAMP1-6 (PGA ×16) → ADC1-5 injected, sampled at the PWM peak, two-shunt rebuild of the highest-duty phase |
+| Current sense | ESP32 ADC on the MP6541A SOx | 6 shunts → OPAMP1-6 (PGA ×16) → ADC1-5 injected, sampled at the PWM peak; all three phases with their common part removed while each low side has been on ≥ 3.5 µs, above that (top duty > 0.86) the highest-duty phase rebuilt from the other two |
 | Over-current | software RMS (6 A), driver OCP via nFAULT | comparators COMP1/2/4 + COMP6/7/5 (DAC3/DAC4 thresholds, 20 A) into the TIM1/TIM8 break inputs; software 15 A × 3 periods per sample; 9 A RMS for 200 ms |
 | Other protection | nFAULT over-temperature | bus voltage 20-44 V, two NTCs (85 °C warn, 100 °C stop), observer lock and speed, rotor slip (angle off its reference: 90° closed loop, 150° open loop above 1000 RPM), independent watchdog |
 | Fault codes (`F:`) | 1 = driver fault, 2 = over-current | 1 = bus voltage / temperature / init failure, 2 = any over-current or lost rotor |
@@ -81,6 +81,8 @@ POS=10,0.12,100 OLKI=12 ./sim                 # try gains
 ASYM=0,0 ./sim                                # equal phases (default 0.032,0.018: board 2's motors)
 CUR2=0 ./sim                                  # without the twice-per-turn current compensation
 TOP=18000 ./sim                               # skip the 24000 RPM stage
+COUPLE=0.155,0.03,0.045 ./sim                 # the v1.1 board's sense coupling between the bridges (board 3)
+ZMOVE=180 ./sim                               # another standstill Z move: moves the motors' common offset
 ./sweep.sh                                    # 75 runs: J 5e-6..2e-5 x R 0.8..1.3 x flux 0.93..1.07
 ```
 
