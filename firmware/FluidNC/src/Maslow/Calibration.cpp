@@ -2,6 +2,7 @@
 #include "Maslow.h"
 #include "BoardId.h"
 #include "../Kinematics/MaslowKinematics.h"
+#include "../Protocol.h"  // rtMaslowSaveConfig
 #include "../Serial.h"
 #include "../Settings.h"
 #include "../System.h"
@@ -1330,11 +1331,10 @@ void Calibration::calibration_loop() {
                 log_error("Find Anchors completed, but failed to update " << M << "_Extend_Dist");
             }
 
-            char saveCommand[] = "$CO";
-            Error saveResult   = execute_line(saveCommand, allChannels, AuthenticationLevel::LEVEL_ADMIN, false);
-            if (saveResult != Error::Ok) {
-                log_error("Find Anchors completed, but saving configuration failed: " << static_cast<int>(saveResult));
-            }
+            // The main loop saves the new anchors and Extend_Dist, and logs whether that worked.  $CO
+            // cannot run here, inside Maslow.update(): it drains the planner first, the drain calls
+            // update() again, and that re-enters this code.
+            rtMaslowSaveConfig = true;
 
             //Reset all of the calibration variables to the defaults so that calibration can be run again
             resetCalibrationState();

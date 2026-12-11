@@ -56,6 +56,10 @@ extern volatile bool rtStopFromHold;
 // stop-from-hold (a $STOP line from another channel is refused while the job is still active)
 // and by the spindle-fault recovery.  Cleared by maslow_stop().
 extern volatile bool rtMaslowStop;
+// Save the configuration ($CO) on the protocol task at the main loop's next top-level pass.  Set
+// when Find Anchors finishes, which happens inside Maslow.update(): $CO cannot run there, because
+// it drains the planner first and the drain calls Maslow.update() again.
+extern volatile bool rtMaslowSaveConfig;
 
 extern volatile bool runLimitLoop;
 

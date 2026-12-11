@@ -76,6 +76,8 @@ static std::atomic<bool> feedHoldPending { false };
 
 volatile bool rtStopFromHold = false;
 volatile bool rtMaslowStop   = false;
+// Set by Find Anchors; the main loop saves the configuration (see Protocol.h)
+volatile bool rtMaslowSaveConfig = false;
 
 static void protocol_exec_rt_suspend();
 static void protocol_do_initiate_cycle();  // Forward declaration for auto cycle start handler
@@ -414,6 +416,17 @@ void protocol_main_loop() {
         if (rtMaslowStop) {
             rtMaslowStop = false;
             execute_line("$STOP", allChannels, AuthenticationLevel::LEVEL_ADMIN, true);
+        }
+        // Before the next command line runs, so nothing the WebUI sends next can come first
+        if (rtMaslowSaveConfig) {
+            rtMaslowSaveConfig = false;
+            Error saveResult   = execute_line("$CO", allChannels, AuthenticationLevel::LEVEL_ADMIN, true);
+            if (saveResult == Error::Ok) {
+                log_info("Configuration saved to " << config_filename->get());
+            } else {
+                const char* reason = errorString(saveResult);
+                log_error("Saving the configuration failed: " << (reason ? reason : "error") << " (" << static_cast<int>(saveResult) << ")");
+            }
         }
         // A line collected by the polling task.  xQueueReceive supplies the
         // barrier that makes item.line fully visible here.
