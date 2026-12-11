@@ -554,6 +554,19 @@ namespace Spindles {
         if (!_uart) {
             return;
         }
+        // Not re-entered.  The ZHOMED handler below runs G-code (G92.1, G10), and a work-offset
+        // change waits in protocol_buffer_synchronize(), which runs update() and so this again.
+        // Re-entered, it appended the next line to the ZHOMED still in _rx_buf and handled that
+        // as a second ZHOMED, whose G10 L20 P0 Z0 wiped the work Z zero the fault recovery had
+        // just restored (2026-12-11).  Lines that arrive meanwhile wait in the UART.
+        if (_in_service_status) {
+            return;
+        }
+        struct Guard {
+            bool& flag;
+            explicit Guard(bool& f) : flag(f) { flag = true; }
+            ~Guard() { flag = false; }
+        } guard(_in_service_status);
         while (_uart->available()) {
             char c = (char)_uart->read();
             if (c == '\r') {
