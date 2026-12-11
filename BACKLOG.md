@@ -134,6 +134,14 @@ Format: **title** — what goes wrong, where, and how we found it.
   updates that two copies of the firmware fit at once: each app slot in `max_littlefs.csv` is
   3,080,192 bytes and the firmware already uses 94.4% of it, so about 170 KB of growth is left
   before WiFi updates stop working. A size check at build time would catch it early.
+- [ ] **A WiFi file upload can be stored truncated while the machine answers success.** On
+  2026-12-11, `flash-maslow.sh wifi maslow.local --fs` uploaded `index.html.gz` (141,703 bytes)
+  right after the firmware reboot: `POST /files` succeeded, but the machine kept 95,662 bytes, and
+  only the script's read-back caught it (exit 6). The same upload a minute later stored the whole
+  file. So the `/files` handler doesn't check the `<name>S` size field against what it wrote. Until
+  that's fixed, a short upload leaves a broken UI in place (the web UI's file page would too). To
+  do: have the handler refuse or delete a short file; in the script, retry an upload once
+  when its read-back doesn't match.
 - [ ] **`flash-maslow.sh usb` is broken with esptool 5.** `pio pkg exec` runs PlatformIO's
   `tool-esptoolpy` 5.3.0 with a Python that lacks `rich_click`, and esptool 5 removed
   `--verify` (it always verifies) and renamed the options (`write-flash`, `--flash-mode`, …).
