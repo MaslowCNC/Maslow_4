@@ -795,9 +795,19 @@ with two.
 
   The mean (+2.7 A) stays: it is the separate speed-dependent offset seen on 12-07 too. Part of the old build's current
   ripple above is the vacuum's signal doubled by the rebuild, and even with the fix the vacuum adds ~0.4 A of ripple (it
-  is not purely common to the three channels). v1.1's route review had put VAC_CONTROL on B.Cu west of the shunts; the
-  v1.2 layout routes it away from them again (e441707cd on `36V-board-v1.2`). For v1.1 boards: keep VAC_CONTROL's
-  edges away from the samples (synchronise its PWM to TIM1, as the U9 clock is).
+  is not purely common to the three channels).
+- **It is the vacuum's own driver, not the VAC_CONTROL signal.** VAC_CONTROL is only a speed command to the
+  vacuum's onboard driver. At `Maslow_Dust_Fan_Speed` 100 the line sits high (`CCR1 = ARR+1`, no edges) while the
+  vacuum runs at full power, and the spread grows: phase sum sd 8.8 / 10.6 A, iq sd 0.61 / 0.67 A at 12000 RPM. A
+  `#DUMP 128` at 10 % (3000 RPM; same sd 5.0 / 6.0 A as at 12000) shows the phase sum switching between about +4 A
+  and spikes to -6..-11 A at the vacuum driver's own rate. It is not locked to our clock: TIM4's 25 kHz and the 20 kHz
+  sampling share one clock, so a VAC_CONTROL edge pattern would repeat every 4 samples, but the autocorrelation is
+  -0.41 at lag 4 and peaks at lags 5 and 13 (+0.77), strongest alias 7.8 kHz. So synchronising VAC_CONTROL to TIM1
+  would not help. The likely paths are the vacuum's current returning through copper the shunts' reference shares,
+  or its pulsed draw on the 36 V bus moving the sense zero (which follows the bus through U9). v1.1's route review
+  had put the VAC_CONTROL trace on B.Cu west of the shunts and v1.2 moves it away (e441707cd on `36V-board-v1.2`),
+  but this result points at the vacuum's power and return path instead. Check that on v1.2 (CN10's GND and 36 V
+  feed against the shunts and U9). Below the threshold the fix keeps most of it out of the control.
 
 ## Verified without hardware
 
