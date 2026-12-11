@@ -492,6 +492,15 @@
           <div class="input-row">
             <input id="spoilboardThickness" type="number" min="0" max="50" step="0.1" class="calibration-modal-input" placeholder="0">
           </div>
+          <div class="input-row">
+            <label for="beltStretchCompensation" class="input-label">Belt stretch compensation</label>
+          </div>
+          <div class="input-row">
+            <input id="beltStretchCompensation" type="checkbox" disabled>
+          </div>
+        </div>
+        <div class="input-row">
+          <div style="text-align: center; font-size: 0.85em; color: #555;">Belts stretch about 0.09 % under tension, so without this parts come out about 0.09 % large. Takes effect at the next Apply Tension, which moves the saved anchors to match: no need to run Find Anchors again.</div>
         </div>
         <hr style="border-top: 1px dashed;">
         <div class="buttons-row">
