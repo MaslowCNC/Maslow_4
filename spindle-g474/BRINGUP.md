@@ -783,9 +783,13 @@ with two.
   fighting currents that were not there. At 18000 RPM the top duty passes 0.86 for part of each turn, so the rebuild
   (and the coupling) is back there part of the time. Not yet run with the fix: 24000 RPM, a spin with a tool loaded,
   a job.
-- **Open:** the raw phase sum at speed is large with either build (12000 RPM: mean +2.7 A, sd 5.0 / 6.1 A, peaks
-  -13 / +10 A; at rest sd 0.2 / 0.3 A): something common to all three channels at the sample instant that grows with
-  speed, which no longer reaches the control below the threshold but is not understood.
+- **A vacuum ran in all of these tests:** board 3 has one on CN10, and `updateFan` runs it whenever the drive is on
+  (`Maslow_Dust_Fan_Speed` 10: VAC_CONTROL chopped at 25 kHz, ~38 % duty, unsynchronised with the 20 kHz sampling).
+  Earlier board 3 tests were without it. It is the likely source of the spread in the raw phase sum at speed, the same
+  with either build (12000 RPM: mean +2.7 A, sd 5.0 / 6.1 A, peaks -13 / +10 A): the spread is the same at 18000 RPM,
+  absent at rest (sd 0.2 / 0.3 A, vacuum off) and was 0.29 / 0.44 A at 12000 RPM on 12-07 without the vacuum. Still
+  to confirm with the fan at 0. The mean (+2.7 A) is the separate speed-dependent offset seen on 12-07 too. Part of the
+  old build's current ripple above is this signal doubled by the rebuild.
 
 ## Verified without hardware
 
