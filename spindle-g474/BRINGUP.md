@@ -749,6 +749,44 @@ with two.
   `S` / `Z` a number that uses the whole rest of the line. **After every flash, check `#STAT` shows `phi 0.0/0.0`
   before any spin**, and `$Spindle/G474=RESET` if it does not.
 
+## Sense coupling between the bridges (v1.1 board 3, 2026-12-11, motors in the spindle, no tool)
+
+- **Symptom:** on the first v1.1 board a job start tripped "a rotor fell 151 deg off its reference angle in open
+  loop" at 1252 RPM, and the restart stopped with "observer did not lock". Bench spins (`#SPIN 3000 3000`) locked at
+  the 2000 RPM hand-over 1 time in 5; motor 2's observer wobbled +-13..25 % once per turn during the hold (motor 1
+  +-5..10 %).
+- **Cause, measured with one motor driven (`g474-bench1`, `#ONLY`):** motor 1's current appears on all three of motor
+  2's sense channels together, about 15 % of it (`#GCAL` with motor 1 alone, +a test, 2.71 A on M1a: motor 2's idle
+  channels read +0.475 / +0.342 / +0.300 A); motor 2's appears on motor 1's, mostly on M1a (+0.225 / +0.072 / +0.055
+  A at 2.80 A). The two-shunt rebuild then made it worse: a shift c common to all three channels became -2c on the
+  rebuilt (highest-duty) phase, an error vector along that phase's axis, which turns with the motor; c follows motor
+  1's current, so their product has a stationary part, a DC offset to motor 2's flux observer. `#GCAL` with both
+  motors driven had measured the coupling too: board 3's stored gains were 25 % off until it was re-run one motor at a
+  time (now M1 0.892 / 0.992 / 1.115, M2 1.002 / 1.027 / 0.971).
+- **Fix (`senseCurrents`, `SENSE_SETTLE_S`):** while every phase's low side has been on for at least 3.5 us at the
+  sample (top duty below 0.86 at 20 kHz), all three samples are used with their common part taken out, which cancels
+  such a shift exactly; above that the highest-duty phase is still rebuilt. +176 bytes of flash.
+- **Simulation** (`COUPLE=0.155,0.03,0.045`, board 3's coupling): the old code reproduces the wobble (motor 2's observer
+  13-20 % off in the hold at all 8 common offsets tried, `ZMOVE` 0-315; 3-5 failed checks per run: twice-per-turn
+  compensation, Z holding); with the fix the coupling changes nothing (2-3 %, only the 15 mNm stiffness check fails, as
+  without coupling). `sweep.sh` without coupling: the same pass/fail picture as before (4 marginal cases at R x 0.8 or
+  flux x 1.07 flip, 2 each way).
+- **Board 3, old image vs new, same day and gains** (`#NOISE 20000` during the hold; angle error, speed estimate, iq and
+  id are sd, M1 / M2):
+
+  | | hand-over locks | 12000 RPM angle err | speed est | iq | id | 18000 RPM angle err | speed est | iq | id |
+  |---|---|---|---|---|---|---|---|---|---|
+  | old | 1 of 3 (1.12 s) | 1.86 / 1.92 deg | 22 / 25 RPM | 2.9 / 3.6 A | 2.2 / 2.6 A | 0.82 / 0.99 deg | 13 / 16 RPM | 3.0 / 3.6 A | 2.5 / 3.0 A |
+  | new | 5 of 5 (0.1 s, the minimum) | 0.81 / 0.33 deg | 5 / 8 RPM | 0.39 / 0.50 A | 0.40 / 0.48 A | 0.58 / 0.66 deg | 10 / 11 RPM | 1.4 / 1.4 A | 0.9 / 0.9 A |
+
+  The mean torque current needed to hold 12000 RPM fell from -1.23 / +1.27 A to +0.15 / -0.21 A: the old loop spent it
+  fighting currents that were not there. At 18000 RPM the top duty passes 0.86 for part of each turn, so the rebuild
+  (and the coupling) is back there part of the time. Not yet run with the fix: 24000 RPM, a spin with a tool loaded,
+  a job.
+- **Open:** the raw phase sum at speed is large with either build (12000 RPM: mean +2.7 A, sd 5.0 / 6.1 A, peaks
+  -13 / +10 A; at rest sd 0.2 / 0.3 A): something common to all three channels at the sample instant that grows with
+  speed, which no longer reaches the control below the threshold but is not understood.
+
 ## Verified without hardware
 
 - `pio run` and `pio run -e g474-bench` build (87 KB of 128 KB flash, 61 KB of 128 KB RAM).
