@@ -241,6 +241,7 @@ void Maslow_::update() {
     // Both LEDs flash together so the pattern is visible from any angle.
     // Recovery: power-cycle the machine.
     if (watchdogFired) {
+        dragTest.abort("watchdog");
         stopMotors();
         static unsigned long wdTimer  = millis();
         static int           wdPhase  = 0;  // 0=on1, 1=off1, 2=on2, 3=pause
@@ -271,6 +272,7 @@ void Maslow_::update() {
     // The machine ignores all movement commands while in this state.
     // Recovery: fix the underlying cause (check console log for details), then $X (clearError).
     if (error) {
+        dragTest.abort("error");
         static unsigned long timer = millis();
         static bool          st    = true;  //This is used to blink the LED
         // Hold FluidNC in Alarm for as long as the latch is set, so nothing can start a job
@@ -379,6 +381,8 @@ void Maslow_::update() {
             axis[arm].update();  //update motor currents and belt speeds like this for now
         }
 
+        dragTest.service();  // $TDRAG settles, resyncs and prints its samples after the run, in any state
+
         if (safetyOn)
             safety_control();
 
@@ -436,10 +440,15 @@ void Maslow_::update() {
         //--------Homing routines
         else if (sys.state() == State::Homing) {
             homeCallCount++;
-            calibration.home();
+            if (dragTest.driving()) {
+                dragTest.update();  // $TDRAG runs instead of the calibration state machine
+            } else {
+                calibration.home();
+            }
         } else {  // Not held (no jog, move or job) and not homing
             // Clear any motor override flags to ensure motors stop
             calibration.clearMotorOverrides();
+            dragTest.abort("stopped");  // 0x18, a feed hold, or anything else that ends Homing
             Maslow.stopMotors();
         }
 
@@ -1277,6 +1286,7 @@ void Maslow_::reset_all_axis() {
 // Stop all motors and reset all state variables
 void Maslow_::stop() {
     stopMotors();
+    dragTest.abort("stop");
     calibration.calibrationInProgress = false;
     test                              = false;
     takeSlack                         = false;

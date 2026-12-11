@@ -1613,6 +1613,42 @@ static Error maslow_BRI(const char* value, AuthenticationLevel auth_level, Chann
     return Error::Ok;
 }
 
+// $TDRAG=<dist mm>,<tension>[,key=value...]: drag the sled in a straight line with two belts while
+// the other two hold tension from the pullers' effort.  See DragTest.h.
+static Error maslow_drag_test(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (Maslow.using_default_config) {
+        return Error::ConfigurationInvalid;
+    }
+    if (maslow_motion_blocked(out)) {
+        return Error::SystemGcLock;
+    }
+    if (Maslow.dragTest.active()) {
+        log_error("TDRAG refused: a drag test is still running or printing ($STOP ends the run)");
+        return Error::IdleError;
+    }
+    if (sys.state() != State::Idle || Job::active()) {
+        log_error("TDRAG refused: the machine must be Idle with no job running");
+        return Error::IdleError;
+    }
+    if (Maslow.calibration.getCurrentState() != READY_TO_CUT) {
+        log_error("TDRAG refused: Maslow state must be Ready To Cut (Apply Tension or Find Anchors first)");
+        return Error::IdleError;
+    }
+    DragTest::Params p;
+    std::string      why;
+    if (!DragTest::parse(value, p, why)) {
+        log_error("TDRAG refused: " << why.c_str());
+        return Error::InvalidValue;
+    }
+    Maslow.resetUpdateWatchdog();
+    sys.set_state(State::Homing);
+    if (!Maslow.dragTest.start(p)) {
+        sys.set_state(State::Idle);
+        return Error::IdleError;
+    }
+    return Error::Ok;
+}
+
 static Error maslow_safety_off(const char* value, AuthenticationLevel auth_level, Channel& out) {
     if (Maslow.using_default_config) {
         return Error::ConfigurationInvalid;
@@ -1808,6 +1844,7 @@ void make_user_commands() {
     new UserCommand("SFOFF", "Maslow/safetyOFF", maslow_safety_off, anyState);
     new UserCommand("TEST", "Maslow/test", maslow_test, anyState);
     new UserCommand("TKSLK", "Maslow/takeSlack", maslow_takeSlack, anyState);
+    new UserCommand("TDRAG", "Maslow/dragTest", maslow_drag_test, anyState);
     new UserCommand("CALRESET", "Maslow/resetCalibration", maslow_reset_calibration, anyState);
     new UserCommand("ESTOP", "Maslow/estop", maslow_estop, anyState);
     new UserCommand("SETZSTOP", "Maslow/setZStop", maslow_set_zStop, anyState);

@@ -218,6 +218,16 @@ Follow-up: try the Find Anchors and Release Tension exits on the Mini (test scri
   updates that two copies of the firmware fit at once: each app slot in `max_littlefs.csv` is
   3,080,192 bytes and the firmware already uses 94.4% of it, so about 170 KB of growth is left
   before WiFi updates stop working. A size check at build time would catch it early.
+- [ ] **A WiFi file upload can be stored truncated while the machine answers success.** On
+  2026-12-11, `flash-maslow.sh wifi maslow.local --fs` uploaded `index.html.gz` (141,703 bytes)
+  right after the firmware reboot: `POST /files` succeeded, but the machine kept 95,662 bytes, and
+  only the script's read-back caught it (exit 6). The same upload a minute later stored the whole
+  file. The handler does compare the `<name>S` size field, but only in `uploadEnd()`, which runs on
+  the final chunk (`WebUIServer.cpp:1056-1061`, `:1416`). So the likely story is a transfer that
+  stopped before its last chunk, with the partial file left in place and a success reply anyway.
+  Not confirmed. A short upload leaves a broken UI on the machine (the web UI's file page would
+  too). To do: find why the reply said success; delete a partial file when an upload doesn't
+  finish; in the script, retry an upload once when its read-back doesn't match.
 - [ ] **`flash-maslow.sh usb` is broken with esptool 5.** `pio pkg exec` runs PlatformIO's
   `tool-esptoolpy` 5.3.0 with a Python that lacks `rich_click`, and esptool 5 removed
   `--verify` (it always verifies) and renamed the options (`write-flash`, `--flash-mode`, …).
