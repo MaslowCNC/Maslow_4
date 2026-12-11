@@ -5,8 +5,8 @@ commanded one. For comparing runs while tuning $BPID gains (/pid-tuning skill).
     score_run.py --config maslow.yaml --blog beltlog.csv [--json out.json] [--gcode job.nc]
     score_run.py --config maslow.yaml --log run.log [--gcode job.nc]
 
---blog  the firmware's $BLOG capture: target, position and PID output of each belt at every
-        encoder read (each belt about every 9 ms). Gives every metric below.
+--blog  the firmware's $BLOG capture: target, position and PID output of each belt at its encoder
+        reads (by default one read in four, each belt every 8 to 12 ms). Gives every metric below.
 --log   a tune_run.mjs .log: 50 ms status reports (MPos, BE, WCO). Coarser: cross-track and
         lag only. With --gcode, cross-track is measured against the G-code path (G0/G1; arcs as
         chords), else against the MPos trail.

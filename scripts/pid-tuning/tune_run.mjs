@@ -3,13 +3,15 @@
 // job, record every status report and log line, then save and download the capture.
 //
 //   node tune_run.mjs <host> --file /test-4.gcode --name run01 [--bpid "P300 V10"] [--blog 600] [--dir .]
-//                    [--home-before] [--home-after]
+//                    [--blog-every 1] [--home-before] [--home-after]
 //
 // Writes <dir>/<name>.log (every line sent and received, with timestamps) and <dir>/<name>-beltlog.csv.
 // Only starts if the machine is Idle and Ready to Cut. The only motion it causes is the job itself and,
 // with --home-before / --home-after, a rapid to work X0 Y0 (Z unchanged, the UI's "Move XY to Home"),
 // which it refuses while Z is below the work Z zero.  It reads $BPID after the job (learned values).
-// On ALARM, a servo (motor driver) fault, 3+ failed encoder reads in a second, an emergency stop or an error reply it soft-resets (0x18, the UI's
+// --blog-every N keeps one sample for every N encoder reads of a belt instead of the firmware's 4
+// (1: every read, which fills the capture four times as fast).
+// On ALARM, a servo (motor driver) fault, a failing encoder (3+ failed reads in a second that are over 2% of them), an emergency stop or an error reply it soft-resets (0x18, the UI's
 // stop) and exits with code 2 without saving anything else. Needs Node 22+ (built-in WebSocket).
 
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -25,10 +27,11 @@ const name = option("name");
 const dir = option("dir", ".");
 const bpid = option("bpid", "");
 const blogSeconds = Number(option("blog", 600));
+const blogEvery = option("blog-every", "");
 const homeBefore = args.includes("--home-before");
 const homeAfter = args.includes("--home-after");
 if (!host || !file || !name) {
-	console.error("usage: tune_run.mjs <host> --file /job.gcode --name run01 [--bpid 'P300 V10'] [--blog 600] [--dir .] [--home-before] [--home-after]");
+	console.error("usage: tune_run.mjs <host> --file /job.gcode --name run01 [--bpid 'P300 V10'] [--blog 600] [--blog-every 1] [--dir .] [--home-before] [--home-after]");
 	process.exit(1);
 }
 const logPath = `${dir}/${name}.log`;
@@ -36,9 +39,14 @@ const csvPath = `${dir}/${name}-beltlog.csv`;
 writeFileSync(logPath, "");
 
 const DANGER = /ALARM|Emergency|failing encoder|Failure on .* encoder|Position error|Motor current|Servo fault!|driver fault/i;
-// A single failed encoder read is only logged; 3 or more in a second is the firmware's own "bad
-// connection" threshold (it then stops the job itself), so stop there too.
-const ENCODER_TROUBLE = /Bad connection on (.*) encoder, failed to read (\d+) of/;
+// A single failed encoder read is only logged. The firmware's own "bad connection" threshold (it
+// then stops the job itself) is 3 or more in a second that are also more than 1 in 50 of that
+// second's reads (ENCODER_TROUBLE_FAILURES and ENCODER_TROUBLE_ONE_IN in Maslow.cpp), so stop there too.
+const ENCODER_TROUBLE = /Bad connection on (.*) encoder, failed to read (\d+) of (\d+)/;
+const encoderTrouble = (line) => {
+	const m = line.match(ENCODER_TROUBLE);
+	return m !== null && Number(m[2]) >= 3 && Number(m[2]) * 50 > Number(m[3]);
+};
 const READY_TO_CUT = 7;
 
 const t0 = performance.now();
@@ -122,9 +130,9 @@ const onLine = (line) => {
 		console.log(`(after the job, not stopping) ${line}`);
 	} else if (DANGER.test(line) || (started && !ended && /^error:/.test(line))) {
 		abort(line);
-	} else if (ENCODER_TROUBLE.test(line) && Number(line.match(ENCODER_TROUBLE)[2]) >= 3) {
+	} else if (encoderTrouble(line)) {
 		abort(line);
-	} else if (/Encoder (I2C error|read failure)|Bad connection on/.test(line)) {
+	} else if (/Encoder (I2C error|read failure)|Bad connection on|encoder jumped/.test(line)) {
 		console.log(`(noted, not stopping) ${line}`);
 	}
 	for (const w of [...waiters]) {
@@ -222,7 +230,7 @@ const main = async () => {
 		}
 		send(bpid ? `$BPID=${bpid}` : "$BPID");
 		console.log(await waitFor(/^\[MSG:INFO: Belt PID:|Belt PID:/));
-		send(`$BLOG=${blogSeconds}`);
+		send(blogEvery ? `$BLOG=${blogSeconds},${blogEvery}` : `$BLOG=${blogSeconds}`);
 		console.log(await waitFor(/Belt log:|Belt log not started/));
 		send(`$SD/Run=${file}`);
 		started = true;

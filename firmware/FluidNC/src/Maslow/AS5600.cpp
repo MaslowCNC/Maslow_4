@@ -523,7 +523,11 @@ uint16_t AS5600::readReg2(uint8_t reg)
   _error = AS5600_OK;
   _wire->beginTransmission(_address);
   _wire->write(reg);
-  if (_wire->endTransmission() != 0)
+  // FLUIDNC CUSTOM MODIFICATION: no STOP after the register address, so it and the two bytes go
+  // out as one transfer with a repeated START (datasheet: "Data Read with Address Pointer
+  // Reload") instead of two.  On the ESP32 nothing is sent until requestFrom(), so a missing
+  // encoder shows up there, as AS5600_ERROR_I2C_READ_3.
+  if (_wire->endTransmission(false) != 0)
   {
     _error = AS5600_ERROR_I2C_READ_2;
     return 0;
