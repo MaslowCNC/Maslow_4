@@ -132,6 +132,11 @@ static void simulateHalf(double half) {
     }
 }
 
+// COUPLE=<k12>,<k21>,<k21a>: sense coupling between the two bridges, as the v1.1 board has it (BRINGUP.md "Board 3 at
+// 36 V"): motor 1's phase A current shifts all three of motor 2's channels by k12 of it (board 3: 0.155), motor 2's
+// shifts all three of motor 1's by k21 (0.03) and motor 1's phase A by k21a more (0.045).  Default 0: independent.
+static double couple[3] = { 0, 0, 0 };
+
 static uint16_t adcFor(double amps) {
     std::normal_distribution<double> noise(0.0, 1.5);   // LSB, as the ESP32 bench's zero-current noise
     double raw = 2010.0 + amps / (SENSE_SIGN * SENSE_A_PER_LSB) + noise(rng);
@@ -150,12 +155,13 @@ static uint16_t ccr_late[2][3];
 
 // One PWM period: sample at the peak, run the ISR, new duties from the update event.
 static void period() {
-    sim_adc[0].JDR1 = adcFor(mot[0].ia);
-    sim_adc[1].JDR1 = adcFor(mot[0].ib);
-    sim_adc[2].JDR1 = adcFor(mot[0].ic());
-    sim_adc[4].JDR1 = adcFor(mot[1].ia);
-    sim_adc[4].JDR2 = adcFor(mot[1].ib);
-    sim_adc[3].JDR1 = adcFor(mot[1].ic());
+    const double c1 = couple[1] * mot[1].ia, c2 = couple[0] * mot[0].ia;   // COUPLE: common shift of motor 1's / 2's channels
+    sim_adc[0].JDR1 = adcFor(mot[0].ia + c1 + couple[2] * mot[1].ia);
+    sim_adc[1].JDR1 = adcFor(mot[0].ib + c1);
+    sim_adc[2].JDR1 = adcFor(mot[0].ic() + c1);
+    sim_adc[4].JDR1 = adcFor(mot[1].ia + c2);
+    sim_adc[4].JDR2 = adcFor(mot[1].ib + c2);
+    sim_adc[3].JDR1 = adcFor(mot[1].ic() + c2);
     if (g_update == 2) memcpy(ccr_active, ccr_pending, sizeof(ccr_active));   // the last interrupt's, from this peak
     ADC5_IRQHandler();
     simulateHalf(PWM_PERIOD_S / 2);
@@ -171,19 +177,35 @@ static void period() {
 
 // ---- the supervisor's hand-over rules (main.cpp superviseSpin), condensed ----
 static double lock_since = -1;
+static double hold_since = -1, hold_took = -1;   // the open-loop hold at the hand-over speed: start, length (s)
+static double hold_err[2];                       // ... and each observer's largest speed error in it (fraction)
 static void supervise() {
     if (foc::enabled() && foc::mode() == foc::Mode::Open && foc::speedTargetRpm() >= CL_ENTER_RPM &&
         foc::speedCommandRpm() >= CL_ENTER_RPM - 1) {
+        if (hold_since < 0) {
+            hold_since  = g_t;
+            hold_err[0] = hold_err[1] = 0;
+        }
+        for (int k = 0; k < 2; k++) {   // the observer speed against the command, in the motor's own sense
+            double want = (k ? -1 : 1) * SPINDLE_DIRECTION * foc::speedCommandRpm();
+            hold_err[k] = fmax(hold_err[k], fabs(foc::take(k).obs_rpm - want) / foc::speedCommandRpm());
+        }
         if (foc::observersTracking(CL_LOCK_TOL)) {
             if (lock_since < 0) lock_since = g_t;
             else if (g_t - lock_since >= CL_LOCK_MS / 1000.0) {
                 foc::requestClosedLoop();
-                printf("%7.3f s  closed loop requested at %.0f RPM\n", g_t, foc::speedCommandRpm());
+                hold_took = g_t - hold_since;
+                printf("%7.3f s  closed loop requested at %.0f RPM, %.2f s into the hold (observer speed error up to "
+                       "M1 %.0f %%, M2 %.0f %%)\n",
+                       g_t, foc::speedCommandRpm(), hold_took, hold_err[0] * 100, hold_err[1] * 100);
                 lock_since = -1;
+                hold_since = -1;
             }
         } else {
             lock_since = -1;
         }
+    } else {
+        hold_since = -1;
     }
     if (foc::enabled() && foc::mode() == foc::Mode::Closed && foc::speedTargetRpm() < CL_EXIT_RPM &&
         foc::speedCommandRpm() <= CL_EXIT_RPM)
@@ -275,8 +297,15 @@ int main(int argc, char** argv) {
         mot[0].kph[x] = x == 0 ? 1 + 2 * asym[0] : 1 - asym[0];
         mot[1].kph[x] = x == 1 ? 1 + 2 * asym[1] : 1 - asym[1];
     }
+    if (const char* c = getenv("COUPLE")) sscanf(c, "%lf,%lf,%lf", &couple[0], &couple[1], &couple[2]);
+    // ZMOVE=<deg>: the standstill Z move of step 2 (default 90).  It sets the common offset of the two motors' drive
+    // references, and with it where in motor 2's turn motor 1's coupled current falls (COUPLE).
+    const double zmove = getenv("ZMOVE") ? atof(getenv("ZMOVE")) : 90;
     printf("model: J %.1e kg m^2, flux %.2f mWb, R %.3f ohm (firmware assumes %.2f mWb, %.3f ohm), backward back-EMF %.1f / %.1f %%\n",
            J, mot[0].psi * 1e3, mot[0].R, FLUX_WB * 1e3, PHASE_R_OHM, asym[0] * 100, asym[1] * 100);
+    if (couple[0] != 0 || couple[1] != 0 || couple[2] != 0)
+        printf("sense coupling: M1 a -> M2 a/b/c %.3f, M2 a -> M1 a/b/c %.3f (+%.3f on M1 a); Z move %.0f deg\n", couple[0],
+               couple[1], couple[2], zmove);
     if (const char* tr = getenv("TRACE")) sscanf(tr, "%lf,%lf", &trace_from, &trace_to);
     if (const char* u = getenv("UPDATE")) g_update = !strcmp(u, "valley") ? 0 : !strcmp(u, "late") ? 1 : 2;
     sim_tim1.CR1 = sim_tim8.CR1 = TIM_CR1_DIR;   // duty writes always before the valley (period() applies them there)
@@ -301,16 +330,16 @@ int main(int argc, char** argv) {
         check(fabs(t.id - HOLD_CURRENT_A) < 0.3 && fabs(t.iq) < 0.3, "hold current on the d axis");
     }
 
-    // 2. Z move at standstill: +90 deg of phase (2 mm).
-    foc::setPhaseTarget(90 * M_PI / 180);
+    // 2. Z move at standstill: +90 deg of phase (2 mm; ZMOVE).
+    foc::setPhaseTarget(zmove * M_PI / 180);
     foc::setZMoving(true);
-    run(0.5);
+    run(0.5 * fmax(1.0, fabs(zmove) / 90));
     foc::setZMoving(false);
     // The model has no Z mechanism friction: loose rotors on a current vector ring at ~7-10 Hz with
     // only the back-EMF damping the ESP32's voltage drive also had (zeta ~0.1-0.2).  Let it settle.
     run(0.6);
-    report("Z +90 at rest");
-    check(fabs(foc::phaseCurrent() - M_PI / 2) < 1e-3, "phase ramp reached its target");
+    report("Z move at rest");
+    check(fabs(foc::phaseCurrent() - zmove * M_PI / 180) < 1e-3, "phase ramp reached its target");
     check(fabs(zErrDeg()) < 3, "rotors followed the standstill Z move");
 
     // 3. Spin up to 6000 RPM: open loop to 2000, hand-over, closed loop on.
@@ -320,14 +349,15 @@ int main(int argc, char** argv) {
     run(2.0);
     report("6000 RPM");
     check(foc::mode() == foc::Mode::Closed, "closed loop engaged");
+    check(hold_took >= 0 && hold_took <= CL_LOCK_TIMEOUT_MS / 1000.0, "observers locked before main.cpp's hand-over timeout");
     check(fabs(mot[0].w * 60 / (2 * M_PI) - (+1 * SPINDLE_DIRECTION) * 6000) < 120 &&
               fabs(mot[1].w * 60 / (2 * M_PI) - (-1 * SPINDLE_DIRECTION) * 6000) < 120,
           "both motors at 6000 RPM in opposite senses");
     check(fabs(zErrDeg()) < 5, "Z unchanged through spin-up and the hand-over");
     if (comp) check(neg_amps[0] < 0.03 && neg_amps[1] < 0.03, "twice-per-turn compensation: backward current < 0.03 A at 6000 RPM");
 
-    // 4. Z move while spinning: -45 deg (1 mm down) and back.
-    foc::setPhaseTarget(45 * M_PI / 180);
+    // 4. Z move while spinning: -45 deg (1 mm down).
+    foc::setPhaseTarget((zmove - 45) * M_PI / 180);
     run(0.5);
     report("Z -45 at 6000");
     check(fabs(zErrDeg()) < 5, "Z followed the move while spinning");
