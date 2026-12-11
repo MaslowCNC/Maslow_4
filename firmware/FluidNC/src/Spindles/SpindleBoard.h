@@ -144,6 +144,7 @@ namespace Spindles {
         char    _rx_buf[400];  // the trip recording's CSV header line is ~330 chars
         size_t  _rx_len     = 0;
         uint8_t _last_fault = 0;
+        bool    _in_service_status = false;  // serviceStatus() is running (it must not re-enter)
 
         // Set when the spindle board reports a fault; cleared only by a deliberate M3/M4.
         // While set, speeds queued by the stepper ISR are dropped: the blocks still in the

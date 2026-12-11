@@ -95,6 +95,14 @@ void Job::abort() {
     JobLock lock;
     // Kill all active jobs
     while (active_nl()) {
+        // Mark the channel closing now rather than when the polling task next drains the kill
+        // queue (which, with cmd_queue full, can be 50 polls later).  The polling task reads one
+        // line ahead into cmd_queue, and protocol_main_loop runs that line unless its channel is
+        // closing: after a stop from a feed hold, which aborts the job without a reset, the next
+        // line of the file ran, and the machine cut on with the spindle stopped (2026-12-11).
+        // Closing also stops the polling task taking a new processing ref on the channel.
+        // unnest() needs none of this: the polling task reaches EOF only once cmd_queue is empty.
+        job.back()->channel()->begin_closing();
         pop();
     }
 }

@@ -2,6 +2,8 @@
 // Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file.
 
 #include "SpindleBoard.h"
+#include "FaultStop.h"
+#include "StatusLine.h"
 #include "G474Flasher.h"
 
 #include "../Machine/MachineConfig.h"  // config->_uarts
@@ -486,14 +488,16 @@ namespace Spindles {
             return;
         }
         switch (_recovery) {
-            case FaultRecovery::WaitForHold:
+            case FaultRecovery::WaitForHold: {
                 // The belts have stopped (or nothing was moving): end the job like the Stop button.
-                if ((st == State::Hold && sys.suspend().bit.holdComplete) || st == State::Idle) {
+                // Not before the fault's feed hold has been acted on (see faultStopStep).
+                FaultStop step = faultStopStep(st, sys.suspend().bit.holdComplete, protocol_feedhold_pending());
+                if (step != FaultStop::Wait) {
                     log_info(name() << ": machine stopped after the spindle fault - ending the job ($STOP)");
                     // In a hold the main loop is suspended inside it, so ask the hold itself to end
                     // the job; it then runs $STOP, which raises the Z and saves the positions as the
                     // Stop button does.  When already Idle, run $STOP directly.
-                    if (st == State::Hold) {
+                    if (step == FaultStop::StopFromHold) {
                         rtStopFromHold = true;
                     } else {
                         rtMaslowStop = true;
@@ -502,6 +506,7 @@ namespace Spindles {
                     _recovery_since_ms = now;
                 }
                 break;
+            }
             case FaultRecovery::WaitForIdle: {
                 static uint32_t idle_since = 0;
                 if (st != State::Idle || _belt_motion_active) {
@@ -550,6 +555,19 @@ namespace Spindles {
         if (!_uart) {
             return;
         }
+        // Not re-entered.  The ZHOMED handler below runs G-code (G92.1, G10), and a work-offset
+        // change waits in protocol_buffer_synchronize(), which runs update() and so this again.
+        // Re-entered, it appended the next line to the ZHOMED still in _rx_buf and handled that
+        // as a second ZHOMED, whose G10 L20 P0 Z0 wiped the work Z zero the fault recovery had
+        // just restored (2026-12-11).  Lines that arrive meanwhile wait in the UART.
+        if (_in_service_status) {
+            return;
+        }
+        struct Guard {
+            bool& flag;
+            explicit Guard(bool& f) : flag(f) { flag = true; }
+            ~Guard() { flag = false; }
+        } guard(_in_service_status);
         while (_uart->available()) {
             char c = (char)_uart->read();
             if (c == '\r') {
@@ -639,10 +657,11 @@ namespace Spindles {
                         log_warn(name() << ": ignoring spindle ZHOMED while machine is busy (state " << (int)st << ")");
                     }
                 }
-                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>"
-                const char* f = strstr(_rx_buf, "F:");
-                if (f) {
-                    uint8_t fault = (uint8_t)strtol(f + 2, nullptr, 10);
+                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>,L:<bits>".  Only a whole, well-formed
+                // status line counts (see statusLineFault): a clipped one once read as F:0 and made
+                // the fault the board still held look new.
+                uint8_t fault;
+                if (statusLineFault(_rx_buf, fault)) {
                     if (fault != 0 && _last_fault == 0) {
                         log_error("SpindleBoard reported fault " << (int)fault);
                         // The spindle has stopped, so the machine must stop too.  Pause it the way

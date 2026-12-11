@@ -111,6 +111,9 @@ struct EventItem {
 
 void protocol_send_event(const Event*, void* arg = 0);
 void protocol_handle_events();
+// True from the moment a feed hold is requested until protocol_do_feedhold() has acted on it.
+// Until then sys.state() is the state before the hold: an Idle machine still reads Idle.
+bool protocol_feedhold_pending();
 
 void send_alarm(ExecAlarm alarm);
 void send_alarm_from_ISR(ExecAlarm alarm);
