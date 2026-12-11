@@ -70,6 +70,14 @@ constexpr float FW_KI           = 3000.0f;   // A per second per unit of demand 
 constexpr float DEADTIME_COMP_NS = 90.0f;
 constexpr float DT_COMP_KNEE_A  = 1.0f;
 
+// Current sense (foc.cpp senseCurrents): the ADCs sample just before the PWM peak, when every low side is on, so a
+// phase's sample comes (1 - duty) x half a switching period after its low side turned on.  While every phase's
+// sample is at least this far from that edge, all three are used with their common part taken out; above it
+// (top duty ~0.86 at 20 kHz: high speed) the highest-duty phase is rebuilt from the other two instead.  The
+// two-shunt rebuild already used the middle phase's sample down to ~1 us (sector boundaries at the voltage limit),
+// so this is a margin, not a measured settling time.
+constexpr float SENSE_SETTLE_S  = 3.5e-6f;   // GUESS
+
 // ---- Sensorless closed loop ----
 constexpr float CL_ENTER_RPM    = 2000.0f;   // BENCH: the observer is not trusted below this
 constexpr float CL_EXIT_RPM     = 1500.0f;   // GUESS: hand back to open loop below this

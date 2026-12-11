@@ -18,14 +18,15 @@ namespace foc {
         constexpr float SQRT3     = 1.7320508f;
         constexpr float INV_SQRT3 = 0.57735027f;
         constexpr float DT        = PWM_PERIOD_S;
-        // The highest duty: the low side then stays on >= 1 us per period (bootstrap refresh).  The
-        // highest-duty phase's sample is never used (two-shunt rebuild).  modulate() fits the three
-        // duties into 0..DUTY_MAX; voltageLimit() keeps the current loops inside that.
+        // The highest duty: the low side then stays on >= 1 us per period (bootstrap refresh).  Above
+        // REBUILD_ABOVE_DUTY the highest-duty phase's sample is not used (senseCurrents).  modulate() fits the
+        // three duties into 0..DUTY_MAX; voltageLimit() keeps the current loops inside that.
         constexpr float DUTY_MAX  = 0.98f;
+        constexpr float REBUILD_ABOVE_DUTY = 1.0f - 2.0f * SENSE_SETTLE_S / PWM_CARRIER_PERIOD_S;   // config.h
         // The duties computed now load at the next peak (hw.cpp alignUpdateToPeak) and hold for the period
         // after it, centred on its valley: 1.5 periods after the sample the angle was measured at.  So the
         // period that ends at a sample ran on the duties computed two interrupts earlier (Motor::duty_prev,
-        // va_prev / vb_prev): the two-shunt rebuild and the observer use those.
+        // va_prev / vb_prev): senseCurrents and the observer use those.
         constexpr float PWM_DELAY_PERIODS = 1.5f;
 
         inline float wrapPi(float a) {
@@ -280,18 +281,30 @@ namespace foc {
             }
         }
 
-        // Measured currents of motor k this period.
-        void senseCurrents(int k, const uint16_t raw[3], bool rebuild) {
+        // Measured currents of motor k this period.  combine: the drive is on, so the three true currents sum to
+        // zero and the samples are combined on that basis (#ALIGN / #GCAL read each channel as it is).
+        void senseCurrents(int k, const uint16_t raw[3], bool combine) {
             Motor& m = mot[k];
             float  i[3];
             for (int p = 0; p < 3; p++) i[p] = SENSE_SIGN * ((float)raw[p] - m.off[p]) * SENSE_A_PER_LSB * m.gain[p];
-            if (rebuild) {
-                // The highest-duty phase has the shortest low-side time, so its sample sits closest to
-                // the switching edge; rebuild it from the other two (they sum to zero).  ESC1 bench.
+            if (combine) {
                 int hi = 0;
                 if (m.duty_prev[1] > m.duty_prev[hi]) hi = 1;
                 if (m.duty_prev[2] > m.duty_prev[hi]) hi = 2;
-                i[hi] = -(i[(hi + 1) % 3] + i[(hi + 2) % 3]);
+                if (m.duty_prev[hi] > REBUILD_ABOVE_DUTY) {
+                    // The highest-duty phase has the shortest low-side time, so its sample sits closest to
+                    // the switching edge; rebuild it from the other two (they sum to zero).  ESC1 bench.
+                    i[hi] = -(i[(hi + 1) % 3] + i[(hi + 2) % 3]);
+                } else {
+                    // All three samples are clear of the edges: take out what they have in common.  A shift of all
+                    // three channels together then cancels - on the v1.1 board ~15 % of motor 1's current appears on
+                    // all of motor 2's channels (BRINGUP.md) - where the rebuild above doubles it onto one phase,
+                    // which turns with the motor: a DC offset to the flux observer and a once-per-turn wobble.
+                    float z = (i[0] + i[1] + i[2]) * (1.0f / 3.0f);
+                    i[0] -= z;
+                    i[1] -= z;
+                    i[2] -= z;
+                }
             }
             m.ia  = i[0];
             m.ib  = i[1];
