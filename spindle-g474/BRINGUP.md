@@ -765,7 +765,8 @@ with two.
   time (now M1 0.892 / 0.992 / 1.115, M2 1.002 / 1.027 / 0.971).
 - **Fix (`senseCurrents`, `SENSE_SETTLE_S`):** while every phase's low side has been on for at least 3.5 us at the
   sample (top duty below 0.86 at 20 kHz), all three samples are used with their common part taken out, which cancels
-  such a shift exactly; above that the highest-duty phase is still rebuilt. +176 bytes of flash.
+  such a shift exactly; above that the highest-duty phase is still rebuilt (replaced since, see the next section).
+  +176 bytes of flash.
 - **Simulation** (`COUPLE=0.155,0.03,0.045`, board 3's coupling): the old code reproduces the wobble (motor 2's observer
   13-20 % off in the hold at all 8 common offsets tried, `ZMOVE` 0-315; 3-5 failed checks per run: twice-per-turn
   compensation, Z holding); with the fix the coupling changes nothing (2-3 %, only the 15 mNm stiffness check fails, as
@@ -808,6 +809,94 @@ with two.
   had put the VAC_CONTROL trace on B.Cu west of the shunts and v1.2 moves it away (e441707cd on `36V-board-v1.2`),
   but this result points at the vacuum's power and return path instead. Check that on v1.2 (CN10's GND and 36 V
   feed against the shunts and U9). Below the threshold the fix keeps most of it out of the control.
+
+## Current sensing above 17250 RPM (v1.1 board 3, 2026-12-11; the fix has only run in the simulation)
+
+**What went wrong.** A job at 20000 RPM failed twice on its deepest pass, once on motor 2's comparators, once with motor 2
+slipping. No-load sweep the same day (vacuum on at 10, 37.2 V, the previous section's firmware), largest phase current per 2 ms:
+
+| RPM | M1 median / max | M2 median / max |
+|---|---|---|
+| 17250 (3 runs) | 1.6 / 2.2 A | 2.0 / 3.6 A |
+| 17500 | 1.4 / 1.9 A | 2.0 / 7.6 A |
+| 18000 | 1.5 / 6.2 A | 5.7 / 7.9 A |
+| 20000 | 7.0 / 9.7 A | 7.9 / 10.7 A |
+
+- **Cause: the rebuild above 0.86 top duty.** It worked the highest-duty phase out as minus the other two, which puts
+  twice the samples' common error on it. In the 20000 RPM recordings all the extra noise is along that phase: the current's sd
+  is 2.4 / 3.9 A along its axis and 0.5 / 0.7 A across it, against 0.4-0.65 A either way at 17250 RPM. The difference of the
+  other two samples is good at any speed.
+- **The common error** is the vacuum driver's bus current (two pulses per cycle, probably at 26 kHz; 4 A high on motor 1's
+  channels, 5 A on motor 2's, 98.6 % correlated between them) and a steady part that grows with the voltage: -1 A per channel
+  at 12000 RPM, -1.8 A at 24000, also without the vacuum. The steady part alone made the rebuild about 3 A wrong.
+- **Load brings the onset down**, because the voltage rises with the current: the top duty passes 0.86 at 18500 RPM unloaded, at
+  17250 with 4 A of torque current, at 15900 with 8 A, and the first spikes come about 6 % before that. **Until the fix is
+  flashed, keep hard cuts at 15000 RPM or less**: in the simulation the old code spikes at 16000 RPM in a 60 mNm cut on motor 2
+  and slips there at 80 mNm.
+
+**The fix** (`config.h` `SENSE_WINDOW_S`, `SENSE_FULL_S`, `SENSE_NONE_S`):
+
+1. `modulate()` holds the top duty at 0.86 for as long as the bottom one can go down with it. All three move together, so the
+   line voltages do not change; it already did this at 0.98. The samples keep the 3.5 us after the low sides' turn-on that the
+   sweep showed clean, up to 0.496 of the bus voltage instead of 0.414. Cost, by calculation: up to 8 % more PWM ripple current
+   (0.59 against 0.55 A rms at 22000 RPM, 0.63 against 0.58 at 24000; the same peaks).
+2. `senseCurrents()` takes the common part out at every speed. Once the top phase's window is under 2 us its sample counts less
+   and less, down to nothing at 1 us, and last period's current, turned with the rotor, stands in for it.
+
+Flash: 440 bytes less than before (`senseCurrents` is no longer compiled into the interrupt twice). The interrupt takes up to
+1.5 us more at high speed, counted from the compiled code, and as much as before below 0.86 top duty.
+
+**How far up.** The top phase's window in us, from board 3's 0.827 V per 1000 RPM on 37.2 V (the old code rebuilt below 3.5):
+
+| RPM | old: no load | 4 A | 8 A | fix: no load | 4 A | 8 A |
+|---|---|---|---|---|---|---|
+| 18000 | 3.7 | 3.1 | 2.5 | 3.7 | 3.5 | 3.5 |
+| 20000 | 2.8 | 2.2 | 1.5 | 3.5 | 3.5 | 3.0 |
+| 22000 | 1.8 | 1.2 | 0.5 | 3.5 | 2.4 | 1.1 |
+| 24000 | 0.9 | 0.5 | 0.5 | 1.7 | 0.5 | 0.5 (out of voltage) |
+
+- At the failed job's 20000 RPM the window is the one the sweep showed clean (3.0 us at the full 8 A): nothing there rests on a guess.
+- It gets shorter than that above 22100 RPM unloaded, 20900 at 4 A and 19500 at 8 A, and shorter than 2 us, where the stand-in
+  starts, above 23700, 22400 and 21000. From there on the fix rests on the datasheets and the simulation. By the datasheets
+  (1k / 100 pF filter, op-amp at gain 16, driver delays) 0.02 % of the current is unsettled after 2 us, 0.2 % after 1.5 and 2.7 %
+  after 1.0; with the slowest op-amp 0.9, 3.4 and 13 %.
+
+**Simulation** (`test/sim`, README.md), with board 3's vacuum, steady part and coupling from its own recordings. It has the old
+code's first spikes at the same speed as the board (motor 2 at 17500 RPM, 7.4 A) and of the same size at 20000 (8.9 / 9.8 A against
+9.7 / 10.7). Error of the current the control works with, A rms, motor 1 / motor 2:
+
+| RPM | no load: old | fix | 25 / 40 mNm cut: old | fix |
+|---|---|---|---|---|
+| 17250 | 0.50 / 0.64 | 0.50 / 0.64 | | |
+| 18000 | 1.9 / 1.4 | 0.50 / 0.64 | 2.9 / 3.7 | 0.52 / 0.64 |
+| 20000 | 4.1 / 4.5 | 0.51 / 0.65 | 4.5 / 5.3 | 0.52 / 0.66 |
+| 22000 | 4.9 / 5.5 | 0.51 / 0.66 | slips | 0.53 / 0.66 |
+| 24000 | 5.0 / 5.7 | 0.50 / 0.66 | slips | 0.52 / 0.64 |
+
+- That cut over 36 combinations of inertia, flux and R errors: the old code slips in 18 at 22000 RPM and in all by 24000. The fix
+  slips in none up to 22000 and in 6 at 24000, the same 6 the old code loses with perfect samples: they run out of voltage.
+- With an op-amp five times slower than typical (1 us) the error stays under 0.75 A to 22000 RPM and 0.82 A at 24000.
+- With perfect samples the default run fails the same one check as before, and the 75-case sweep gives the same result in 72 cases,
+  one better and two worse (borderline cases that also flip with the noise seed). That is with the model no longer charging dead
+  time to a phase at duty 0, which does not switch; before that correction six were worse, five of them motors with 7 % too
+  much flux, which slip near 23500 RPM with either code. Below 0.86 top duty old and new are the same arithmetic.
+
+**To check on the board** (after the flash, `#STAT` first: `phi 0.0/0.0`), no tool:
+
+1. *How long a sample needs.* `#ALIGN 0.8 500`, then `#ALIGN 0.8 500 <top>` with 0.86, 0.92, 0.94, 0.96 and 0.98. The same current flows
+   each time, but phase A's samples come (1 - top) x 25 us after its low side turned on: 3.5, 2, 1.5, 1 and 0.5 us. What `ia` loses
+   against the first run had not settled (the duties come in steps, so it is good to about 1 %): with a typical op-amp nothing at
+   1.5 us, 1 % at 1, 10 % at 0.5. If 2 us already loses more than 2 %, raise `SENSE_FULL_S` and `SENSE_NONE_S` (3.5 and 1.5 us do
+   as well in the simulation). The rotors snap to phase A's axis, so the Z moves by up to 4 mm: start away from its ends and
+   home it afterwards.
+2. *The sweep with the vacuum on* as for the job: 17250, 18000, 19000 ... 24000 RPM. Noise and peaks should stay as they are at
+   17250: spin current sd about 0.5 A, peaks under 4 A (more at 24000 only if field weakening adds real current). 20000 decides
+   for the job. A rise only from 22000 up would mean the samples settle slower than worked out: step 1.
+3. *Without the vacuum* (`Maslow_Dust_Fan_Speed` 0), `#NOISE 20000` at 12000, 20000 and 24000 RPM: iq and id sd 0.05-0.15 A at all
+   three, as the previous section has them at 12000.
+4. `#STAT` at 24000 RPM: the interrupt at most 1.5 us longer than before (38 us), no new overruns.
+5. The job. For the same cut motor 2's torque current should read lower than the 7-9 A it did: part of that was error. Judge
+   `IQ_LIMIT_A` (8 A, GUESS) only after that.
 
 ## Verified without hardware
 
