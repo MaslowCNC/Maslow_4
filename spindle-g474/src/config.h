@@ -70,13 +70,21 @@ constexpr float FW_KI           = 3000.0f;   // A per second per unit of demand 
 constexpr float DEADTIME_COMP_NS = 90.0f;
 constexpr float DT_COMP_KNEE_A  = 1.0f;
 
-// Current sense (foc.cpp senseCurrents): the ADCs sample just before the PWM peak, when every low side is on, so a
-// phase's sample comes (1 - duty) x half a switching period after its low side turned on.  While every phase's
-// sample is at least this far from that edge, all three are used with their common part taken out; above it
-// (top duty ~0.86 at 20 kHz: high speed) the highest-duty phase is rebuilt from the other two instead.  The
-// two-shunt rebuild already used the middle phase's sample down to ~1 us (sector boundaries at the voltage limit),
-// so this is a margin, not a measured settling time.
-constexpr float SENSE_SETTLE_S  = 3.5e-6f;   // GUESS
+// Current sense (foc.cpp senseCurrents, modulate): the ADCs sample at the PWM peak, when every low side is on, so a phase's
+// sample comes (1 - duty) x half a switching period after its low side turned on.  The three currents sum to zero, so what
+// the three samples have in common is error and is taken out, which needs all three.  The one in doubt at high speed is the
+// highest-duty phase's:
+//  - The modulator moves the three duties down together to leave it SENSE_WINDOW_S (top duty 0.86 at 20 kHz) while it can: up to
+//    0.496 of Vbus, about 22000 RPM unloaded on 37 V.  Centred duties passed that from 0.414, about 18500 RPM.  Board 3,
+//    2026-12-11: clean with a window this long (up to 17250 RPM, centred).
+//  - Beyond that the window shrinks (2 us at 0.53 of Vbus, 0.5 us at the voltage limit).  From SENSE_FULL_S on the sample counts
+//    in full, at SENSE_NONE_S and below not at all: last period's current, turned with the rotor, stands in for it.  In between
+//    it counts in proportion.  Worked out from the datasheets (1k / 100 pF filter, op-amp at gain 16, driver delays), not
+//    measured: what is left unsettled is under 0.1 % of the current after 2 us and 1-3 % after 1 us, with the slowest op-amp
+//    1 % and 7-13 %.  In the simulation an op-amp five times slower than typical changes little.
+constexpr float SENSE_WINDOW_S  = 3.5e-6f;   // BENCH
+constexpr float SENSE_FULL_S    = 2.0e-6f;   // GUESS
+constexpr float SENSE_NONE_S    = 1.0e-6f;   // GUESS
 
 // ---- Sensorless closed loop ----
 constexpr float CL_ENTER_RPM    = 2000.0f;   // BENCH: the observer is not trusted below this

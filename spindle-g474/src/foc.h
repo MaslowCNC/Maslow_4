@@ -26,7 +26,7 @@ namespace foc {
     enum class Mode : uint8_t { Off, Open, Closed };
 
     struct MotorTelemetry {
-        float ia, ib, ic;        // A, last sample, as the control uses it (common part out, or rebuilt: senseCurrents)
+        float ia, ib, ic;        // A, last sample, as the control uses it (common part out: senseCurrents)
         float id, iq;            // A, in the control frame
         float vd, vq;            // V
         float obs_rpm;           // observer speed, signed, motor frame
@@ -73,7 +73,7 @@ namespace foc {
     const char* enableFailReason();   // why the last enable() / startAlignTest() returned false
     // Bring-up (#BRKDUMP): the interrupts up to the last fault (i = 0 newest; a comparator break or a software
     // over-current): phase currents
-    // (A, no rebuild) and duties in force, M1 a b c then M2 a b c, and the comparator outputs read at the
+    // (A, each channel as it read) and duties in force, M1 a b c then M2 a b c, and the comparator outputs read at the
     // interrupt's start.  False once the drive has been enabled again, or past the recorded entries.
     bool brkDump(int i, float amps[6], float duty[6], uint8_t* cmp);
 
@@ -150,9 +150,10 @@ namespace foc {
     void background();   // main loop, every 2 ms: what follows the speed slowly and the interrupt need not work out
     void setVbus(float v);
 
-    // Bring-up: hold motor m's current vector at electrical angle 0 (phase A axis) with `amps`,
-    // the other motor off; returns false if refused.  Stop with disable().
-    bool startAlignTest(float amps);
+    // Bring-up: a fixed voltage on both motors' phase A axis; returns false if refused.  Stop with disable().
+    // top > 0: all three duties moved together so that the highest is this, which sets how long before the samples the
+    // low sides turn on ((1 - top) x 25 us for phase A): at the same current, what the readings lose has not settled.
+    bool startAlignTest(float volts, float top = 0);
     // #GCAL: turn the running align test's voltage vector (angle 0 = phase A axis).
     void setAlignVector(float volts, float angle_rad);
     // Per-phase current gain corrections (#GCAL / #GAIN), 1 = nominal.  Not kept across a reboot.
