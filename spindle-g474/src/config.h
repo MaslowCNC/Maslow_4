@@ -75,16 +75,16 @@ constexpr float DT_COMP_KNEE_A  = 1.0f;
 // the three samples have in common is error and is taken out, which needs all three.  The one in doubt at high speed is the
 // highest-duty phase's:
 //  - The modulator moves the three duties down together to leave it SENSE_WINDOW_S (top duty 0.86 at 20 kHz) while it can: up to
-//    0.496 of Vbus, about 22000 RPM unloaded on 37 V.  Centred duties passed that from 0.414, about 18500 RPM.  Board 3,
-//    2026-12-11: clean with a window this long (up to 17250 RPM, centred).
+//    0.496 of Vbus, about 22000 RPM unloaded on 37 V.  Centred duties passed that from 0.414, about 18500 RPM.
 //  - Beyond that the window shrinks (2 us at 0.53 of Vbus, 0.5 us at the voltage limit).  From SENSE_FULL_S on the sample counts
 //    in full, at SENSE_NONE_S and below not at all: last period's current, turned with the rotor, stands in for it.  In between
-//    it counts in proportion.  Worked out from the datasheets (1k / 100 pF filter, op-amp at gain 16, driver delays), not
-//    measured: what is left unsettled is under 0.1 % of the current after 2 us and 1-3 % after 1 us, with the slowest op-amp
-//    1 % and 7-13 %.  In the simulation an op-amp five times slower than typical changes little.
+//    it counts in proportion.
+// Board 3, 2026-12-11 (#ALIGN with the window stepped from 0.5 to 4 us at 2.7 A; BRINGUP.md): with the common part out the top
+// phase reads within 8 % at every window from 0.6 us up.  What moves it is a 1.15 MHz ringing of all six channels after the low
+// sides turn on (0.45 A at 1 us, 0.22 at 2, 0.08 at 3.5); motor 2's phase B, sampled 0.6 us after the rest, sees another point of it.
 constexpr float SENSE_WINDOW_S  = 3.5e-6f;   // BENCH
-constexpr float SENSE_FULL_S    = 2.0e-6f;   // GUESS
-constexpr float SENSE_NONE_S    = 1.0e-6f;   // GUESS
+constexpr float SENSE_FULL_S    = 2.0e-6f;   // BENCH
+constexpr float SENSE_NONE_S    = 1.0e-6f;   // BENCH
 
 // ---- Sensorless closed loop ----
 constexpr float CL_ENTER_RPM    = 2000.0f;   // BENCH: the observer is not trusted below this

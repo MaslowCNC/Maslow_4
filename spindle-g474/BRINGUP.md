@@ -810,7 +810,7 @@ with two.
   but this result points at the vacuum's power and return path instead. Check that on v1.2 (CN10's GND and 36 V
   feed against the shunts and U9). Below the threshold the fix keeps most of it out of the control.
 
-## Current sensing above 17250 RPM (v1.1 board 3, 2026-12-11; the fix has only run in the simulation)
+## Current sensing above 17250 RPM (v1.1 board 3, 2026-12-11, spindle without a tool)
 
 **What went wrong.** A job at 20000 RPM failed twice on its deepest pass, once on motor 2's comparators, once with motor 2
 slipping. No-load sweep the same day (vacuum on at 10, 37.2 V, the previous section's firmware), largest phase current per 2 ms:
@@ -830,9 +830,9 @@ slipping. No-load sweep the same day (vacuum on at 10, 37.2 V, the previous sect
   channels, 5 A on motor 2's, 98.6 % correlated between them) and a steady part that grows with the voltage: -1 A per channel
   at 12000 RPM, -1.8 A at 24000, also without the vacuum. The steady part alone made the rebuild about 3 A wrong.
 - **Load brings the onset down**, because the voltage rises with the current: the top duty passes 0.86 at 18500 RPM unloaded, at
-  17250 with 4 A of torque current, at 15900 with 8 A, and the first spikes come about 6 % before that. **Until the fix is
-  flashed, keep hard cuts at 15000 RPM or less**: in the simulation the old code spikes at 16000 RPM in a 60 mNm cut on motor 2
-  and slips there at 80 mNm.
+  17250 with 4 A of torque current, at 15900 with 8 A, and the first spikes come about 6 % before that. A board without the fix
+  should keep hard cuts at 15000 RPM or less: in the simulation it spikes at 16000 RPM in a 60 mNm cut on motor 2 and slips
+  there at 80 mNm.
 
 **The fix** (`config.h` `SENSE_WINDOW_S`, `SENSE_FULL_S`, `SENSE_NONE_S`):
 
@@ -855,11 +855,64 @@ Flash: 440 bytes less than before (`senseCurrents` is no longer compiled into th
 | 22000 | 1.8 | 1.2 | 0.5 | 3.5 | 2.4 | 1.1 |
 | 24000 | 0.9 | 0.5 | 0.5 | 1.7 | 0.5 | 0.5 (out of voltage) |
 
-- At the failed job's 20000 RPM the window is the one the sweep showed clean (3.0 us at the full 8 A): nothing there rests on a guess.
+- At the failed job's 20000 RPM the window is the one the first sweep showed clean (3.0 us at the full 8 A).
 - It gets shorter than that above 22100 RPM unloaded, 20900 at 4 A and 19500 at 8 A, and shorter than 2 us, where the stand-in
-  starts, above 23700, 22400 and 21000. From there on the fix rests on the datasheets and the simulation. By the datasheets
-  (1k / 100 pF filter, op-amp at gain 16, driver delays) 0.02 % of the current is unsettled after 2 us, 0.2 % after 1.5 and 2.7 %
-  after 1.0; with the slowest op-amp 0.9, 3.4 and 13 %.
+  starts, above 23700, 22400 and 21000.
+
+**How close to the edge a sample is good** (`#ALIGN <V> 300 <top>`, drive at standstill, vacuum off, window stepped from 0.5 to 4 us in
+50 ns steps at 2.7 A and at almost no current; readings repeat within 0.02 A):
+
+- **It is not settling that limits it.** By the datasheets 10-30 % of the current would be missing at 0.5 us; none is. With the common
+  part out, phase A (the one whose low side turns on last) reads within 8 % of its current at every window from 0.6 us up.
+- **It is a ringing of all six channels after the low sides turn on**: 1.15 MHz, 0.45 A at 1 us, 0.22 at 2, 0.11 at 3 and 0.08 at 3.5
+  (decay 1.4 us). It grows with the current: between 1.2 and 3 us it swings 0.11 A peak to peak at almost none and 0.52 at 2.7 A.
+  Most of it is common to a motor's three channels and goes out with the common part. What stays, as an error of the current
+  vector at 2.7 A:
+
+  | window, us | 0.75-1 | 1-1.5 | 1.5-2 | 2-2.5 | 2.5-3 | 3-3.5 |
+  |---|---|---|---|---|---|---|
+  | motor 1, A | 0.20 | 0.15 | 0.15 | 0.14 | 0.09 | 0.06 |
+  | motor 2, A | 0.41 | 0.28 | 0.26 | 0.16 | 0.08 | 0.14 |
+
+- **Motor 2 is worse because its phase B is sampled 0.59 us after the other channels** (ADC5's second conversion), at another
+  point of the ringing, and of the vacuum's pulses. Idea, not tried: let ADC4 convert phase C a second time at that moment and take
+  the difference between C's two readings off B.
+- So `SENSE_FULL_S` 2 us and `SENSE_NONE_S` 1 us stay as they were worked out.
+
+**On the board**, `#NOISE 20000` at odd speeds (at 20000 RPM a trip recording's 2 ms samples land on three rotor angles only), old
+firmware and fix within ten minutes of each other, motor 1 / motor 2 in A:
+
+| RPM | vacuum on, old: iq sd | id sd | fix: iq sd | id sd | vacuum off, fix: iq sd | id sd |
+|---|---|---|---|---|---|---|
+| 12100 | 0.31 / 0.38 | 0.33 / 0.38 | 0.31 / 0.38 | 0.32 / 0.37 | 0.04 / 0.07 | 0.09 / 0.11 |
+| 17270 | 0.33 / 0.37 | 0.40 / 0.46 | 0.33 / 0.37 | 0.39 / 0.46 | 0.08 / 0.09 | 0.23 / 0.26 |
+| 18070 | 1.15 / 0.80 | 0.90 / 0.69 | 0.33 / 0.39 | 0.41 / 0.44 | 0.09 / 0.10 | 0.26 / 0.27 |
+| 20030 | 2.44 / 2.78 | 1.98 / 1.97 | 0.34 / 0.40 | 0.46 / 0.53 | 0.11 / 0.10 | 0.32 / 0.36 |
+| 22070 | | | 0.36 / 0.40 | 0.49 / 0.56 | 0.15 / 0.14 | 0.37 / 0.42 |
+| 23930 | | | 0.38 / 0.42 | 0.56 / 0.63 | 0.21 / 0.21 | 0.47 / 0.51 |
+
+Largest phase current per 2 ms with the vacuum on, median / max in A (2 s of trip recording per speed; from 22070 up 50 readings of
+`#STAT`):
+
+| RPM | old: motor 1 | motor 2 | fix: motor 1 | motor 2 |
+|---|---|---|---|---|
+| 17250 | 1.6 / 2.2 | 2.0 / 3.6 | 1.1 / 1.9 | 1.8 / 3.3 |
+| 18000 | 1.5 / 6.2 | 5.7 / 7.9 | 1.2 / 1.7 | 1.8 / 3.0 |
+| 20000 | 7.0 / 9.7 | 7.9 / 10.7 | 1.2 / 1.9 | 1.8 / 3.0 |
+| 21000 | | | 1.3 / 2.0 | 1.9 / 3.4 |
+| 22070 | | | 1.1 / 1.5 | 1.4 / 2.5 |
+| 23930 | | | 1.1 / 1.8 | 1.4 / 2.8 |
+
+- The raw samples carry the same disturbance with both (phase sum sd 4.5 / 5.4 A at 20030 RPM).
+- **The old firmware's torque command was false**: between 17270 and 20030 RPM it moved by -1.2 A on motor 1 and +1.1 A on motor 2,
+  with nothing to drive. With the fix it moves by less than 0.1 A on both.
+- At 23930 RPM no field weakening, no clipping to speak of (1 of 200000 periods), vacuum on or off. On 12-07 the firmware of the
+  time (rebuild at every speed) needed 2.9 / 1.6 A of it at 24000, clipped 3.1 / 1.5 % of the periods and had 0.91 / 0.63 A of iq
+  sd, without the vacuum.
+- The id sd that is left without the vacuum grows with speed. Most of it was seen before as three times per turn (board 2's captures).
+- Interrupt 38-40 us at every speed (38-39 before), longest 43 (42), no overruns. Six spins to 20000-23930 RPM, no spindle fault.
+- Saving trip recordings while the spindle runs can stop the XY board: after the fifth in a row its belt watchdog tripped
+  ("Update loop stalled for 1040ms") as the file was closed. `#STAT` and `#NOISE` write nothing.
 
 **Simulation** (`test/sim`, README.md), with board 3's vacuum, steady part and coupling from its own recordings. It has the old
 code's first spikes at the same speed as the board (motor 2 at 17500 RPM, 7.4 A) and of the same size at 20000 (8.9 / 9.8 A against
@@ -881,22 +934,8 @@ code's first spikes at the same speed as the board (motor 2 at 17500 RPM, 7.4 A)
   time to a phase at duty 0, which does not switch; before that correction six were worse, five of them motors with 7 % too
   much flux, which slip near 23500 RPM with either code. Below 0.86 top duty old and new are the same arithmetic.
 
-**To check on the board** (after the flash, `#STAT` first: `phi 0.0/0.0`), no tool:
-
-1. *How long a sample needs.* `#ALIGN 0.8 500`, then `#ALIGN 0.8 500 <top>` with 0.86, 0.92, 0.94, 0.96 and 0.98. The same current flows
-   each time, but phase A's samples come (1 - top) x 25 us after its low side turned on: 3.5, 2, 1.5, 1 and 0.5 us. What `ia` loses
-   against the first run had not settled (the duties come in steps, so it is good to about 1 %): with a typical op-amp nothing at
-   1.5 us, 1 % at 1, 10 % at 0.5. If 2 us already loses more than 2 %, raise `SENSE_FULL_S` and `SENSE_NONE_S` (3.5 and 1.5 us do
-   as well in the simulation). The rotors snap to phase A's axis, so the Z moves by up to 4 mm: start away from its ends and
-   home it afterwards.
-2. *The sweep with the vacuum on* as for the job: 17250, 18000, 19000 ... 24000 RPM. Noise and peaks should stay as they are at
-   17250: spin current sd about 0.5 A, peaks under 4 A (more at 24000 only if field weakening adds real current). 20000 decides
-   for the job. A rise only from 22000 up would mean the samples settle slower than worked out: step 1.
-3. *Without the vacuum* (`Maslow_Dust_Fan_Speed` 0), `#NOISE 20000` at 12000, 20000 and 24000 RPM: iq and id sd 0.05-0.15 A at all
-   three, as the previous section has them at 12000.
-4. `#STAT` at 24000 RPM: the interrupt at most 1.5 us longer than before (38 us), no new overruns.
-5. The job. For the same cut motor 2's torque current should read lower than the 7-9 A it did: part of that was error. Judge
-   `IQ_LIMIT_A` (8 A, GUESS) only after that.
+**Not tested yet:** a cut. For the same one motor 2's torque current should read lower than the 7-9 A it did, since part of that was
+error; judge `IQ_LIMIT_A` (8 A, GUESS) only after that. Also not run: a board without the v1.1 coupling, and the 40 kHz build.
 
 ## Verified without hardware
 
