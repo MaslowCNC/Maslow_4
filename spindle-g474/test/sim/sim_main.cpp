@@ -23,6 +23,7 @@
 #include "../../src/config.h"
 #include "../../src/foc.h"
 #include "../../src/hw.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -79,15 +80,20 @@ struct Pmsm {
     // back-EMF: one phase at 1 + 2 s and the other two at 1 - s make it s of the main part, which stays as it was.
     // Board 2's motors: 3.2 % and 1.8 %.
     double kph[3] = { 1, 1, 1 };
-    void step(const double u[3], double dt) {
-        double ic = -ia - ib;
-        double g[3], g0 = 0, k[3] = { 0, 2 * M_PI / 3, -2 * M_PI / 3 }, i[3] = { ia, ib, ic };
+    // d(flux linkage) / d(angle) of each phase.  A star point with no neutral wire: what the three phases have in common
+    // drives no current, makes no torque.
+    void emf(double g[3]) const {
+        const double k[3] = { 0, 2 * M_PI / 3, -2 * M_PI / 3 };
+        double       g0   = 0;
         for (int x = 0; x < 3; x++) {
-            g[x] = -kph[x] * psi * sin(th - k[x]);   // d(flux linkage) / d(angle)
+            g[x] = -kph[x] * psi * sin(th - k[x]);
             g0 += g[x] / 3;
         }
-        // A star point with no neutral wire: what the three phases have in common drives no current, makes no torque.
         for (int x = 0; x < 3; x++) g[x] -= g0;
+    }
+    void step(const double u[3], double dt) {
+        double g[3], i[3] = { ia, ib, -ia - ib };
+        emf(g);
         ia += (u[0] - R * ia - g[0] * w) / L * dt;
         ib += (u[1] - R * ib - g[1] * w) / L * dt;
         double T = 0;
@@ -100,7 +106,7 @@ struct Pmsm {
 };
 
 static Pmsm      mot[2];
-static const double VBUS = 36.0;
+static double VBUS = 36.0;   // VBUS=<V>
 static std::mt19937 rng(1);
 
 static void simulateHalf(double half) {
@@ -114,9 +120,11 @@ static void simulateHalf(double half) {
                 v[x] = (double)ccr_active[k][x] / PWM_ARR * VBUS;
                 vn += v[x] / 3;
             }
-            // Dead time: during it the phase follows its current's diode, which costs vdt against the current.
+            // Dead time: during it the phase follows its current's diode, which costs vdt against the current.  A phase at
+            // duty 0 does not switch (its low side stays on) and loses nothing.
             const double i[3] = { mot[k].ia, mot[k].ib, mot[k].ic() };
-            for (int x = 0; x < 3; x++) v[x] -= (i[x] > 0.05 ? 1 : i[x] < -0.05 ? -1 : i[x] / 0.05) * mot[k].vdt;
+            for (int x = 0; x < 3; x++)
+                if (ccr_active[k][x]) v[x] -= (i[x] > 0.05 ? 1 : i[x] < -0.05 ? -1 : i[x] / 0.05) * mot[k].vdt;
             vn = (v[0] + v[1] + v[2]) / 3;
             for (int x = 0; x < 3; x++) u[x] = v[x] - vn;
             for (int n = 0; n < N; n++) mot[k].step(u, dt);
@@ -137,6 +145,59 @@ static void simulateHalf(double half) {
 // shifts all three of motor 1's by k21 (0.03) and motor 1's phase A by k21a more (0.045).  Default 0: independent.
 static double couple[3] = { 0, 0, 0 };
 
+// ---- what board 3 (v1.1) adds to the samples (BRINGUP.md "Current sensing above 17250 RPM"); all off unless asked for ----
+// SETTLE=<tau us>: a phase's sample settles after its low side turned on, through the 1k / 100 pF filter and the op-amp at
+// gain 16 (tau 0.196 us typical, 0.364 worst case by the datasheet), and is lost if the low side is off again by then.  The
+// sample is the current where the ADC holds it, a little after the peak.
+static double settle_tau = 0;
+static const double T_HELD = 0.226e-6, T_HELD_M2B = 0.814e-6;   // s after the peak; motor 2 phase B is ADC5's second conversion
+static const double T_DRIVER = 0.155e-6, T_DEAD = 0.215e-6;     // timer edge to FET; the DRV8300's dead time
+// VAC=<scale>: the vacuum on CN10, 1 = as dumped at Maslow_Dust_Fan_Speed 10: its driver's bus current, two pulses per
+// 26.1 kHz cycle, on all six channels, not locked to the PWM and not quite equal on them.
+static double       vac         = 0;
+static const double VAC_K[2][3] = { { 0.95, 0.80, 1.25 }, { 1.11, 1.26, 1.34 } };
+// CMO=<A>: a steady shift of each motor's channels in proportion to its voltage, A at V = Vbus (board 3: -3.2).
+static double       cmo         = 0;
+static const double CMO_K[2][3] = { { 1.09, 0.97, 0.95 }, { 1.12, 0.98, 0.90 } };
+
+static double vacAmps(double t) {
+    const double ph   = fmod(t * 26.1e3, 1.0);
+    auto         trap = [ph](double a, double b) { return fmin(1.0, fmax(0.0, fmin(ph - a, b - ph) / 0.03 + 0.5)); };
+    return vac * (-1.3 + 4.2 * fmax(trap(0.185, 0.31), trap(0.68, 0.86)));
+}
+
+// What is left of a step t seconds after it (1 = all of it).
+static double unsettled(double t) {
+    const double t1 = 0.105e-6, t2 = settle_tau;
+    return t <= 0 ? 1.0 : (t2 * exp(-t / t2) - t1 * exp(-t / t1)) / (t2 - t1);
+}
+
+// The current each channel of motor k reads (A), on the duties in force before the peak (d0) and after it (d1).
+static void readings(int k, const uint16_t d0[3], const uint16_t d1[3], double out[3]) {
+    const double i[3] = { mot[k].ia, mot[k].ib, mot[k].ic() };
+    double       g[3], v = 0;
+    mot[k].emf(g);
+    for (int x = 0; x < 3; x++) {
+        const double d = (double)(d0[x] - d0[(x + 1) % 3]) / PWM_ARR;   // line to line; the sum of squares is 4.5 (V / Vbus)^2
+        v += d * d / 4.5;
+    }
+    for (int x = 0; x < 3; x++) {
+        const double held = k == 1 && x == 1 ? T_HELD_M2B : T_HELD;
+        out[x] = i[x];
+        if (settle_tau > 0) {
+            // All low sides on: the current runs down against the back-EMF between the peak and the sample.
+            out[x] -= (mot[k].R * i[x] + g[x] * mot[k].w) / mot[k].L * held;
+            // Current out of the bridge takes the low side's body diode as soon as the high side opens, and until it closes.
+            const double half = PWM_PERIOD_S / 2 / PWM_ARR;
+            const double on   = (PWM_ARR - d0[x]) * half - T_DRIVER - (i[x] < 0 ? T_DEAD : 0) + held;
+            const double off  = held - ((PWM_ARR - d1[x]) * half + T_DRIVER + (i[x] > 0 ? T_DEAD : 0));
+            out[x] *= off > 0 && d1[x] ? unsettled(off) : 1 - (d0[x] ? unsettled(on) : 0);
+        }
+        if (vac > 0) out[x] += VAC_K[k][x] * vacAmps(g_t + held);
+        out[x] += CMO_K[k][x] * cmo * sqrt(v);
+    }
+}
+
 static uint16_t adcFor(double amps) {
     std::normal_distribution<double> noise(0.0, 1.5);   // LSB, as the ESP32 bench's zero-current noise
     double raw = 2010.0 + amps / (SENSE_SIGN * SENSE_A_PER_LSB) + noise(rng);
@@ -152,18 +213,24 @@ static uint16_t adcFor(double amps) {
 //            ~35 us of the 25 us half period), so the duties loaded a period later than intended.
 static int      g_update = 2;
 static uint16_t ccr_late[2][3];
+static uint16_t ccr_sampled[2][3];   // the duties in force up to the last sample
 
 // One PWM period: sample at the peak, run the ISR, new duties from the update event.
+static void senseStats();
 static void period() {
     const double c1 = couple[1] * mot[1].ia, c2 = couple[0] * mot[0].ia;   // COUPLE: common shift of motor 1's / 2's channels
-    sim_adc[0].JDR1 = adcFor(mot[0].ia + c1 + couple[2] * mot[1].ia);
-    sim_adc[1].JDR1 = adcFor(mot[0].ib + c1);
-    sim_adc[2].JDR1 = adcFor(mot[0].ic() + c1);
-    sim_adc[4].JDR1 = adcFor(mot[1].ia + c2);
-    sim_adc[4].JDR2 = adcFor(mot[1].ib + c2);
-    sim_adc[3].JDR1 = adcFor(mot[1].ic() + c2);
+    double       r[2][3];
+    for (int k = 0; k < 2; k++) readings(k, ccr_active[k], g_update == 2 ? ccr_pending[k] : ccr_active[k], r[k]);
+    memcpy(ccr_sampled, ccr_active, sizeof(ccr_sampled));
+    sim_adc[0].JDR1 = adcFor(r[0][0] + c1 + couple[2] * mot[1].ia);
+    sim_adc[1].JDR1 = adcFor(r[0][1] + c1);
+    sim_adc[2].JDR1 = adcFor(r[0][2] + c1);
+    sim_adc[4].JDR1 = adcFor(r[1][0] + c2);
+    sim_adc[4].JDR2 = adcFor(r[1][1] + c2);
+    sim_adc[3].JDR1 = adcFor(r[1][2] + c2);
     if (g_update == 2) memcpy(ccr_active, ccr_pending, sizeof(ccr_active));   // the last interrupt's, from this peak
     ADC5_IRQHandler();
+    senseStats();
     simulateHalf(PWM_PERIOD_S / 2);
     if (g_update == 0) {
         memcpy(ccr_active, ccr_pending, sizeof(ccr_active));
@@ -222,6 +289,43 @@ static long   neg_n = 0;
 static bool   faulted = false;
 
 static double trace_from = -1, trace_to = -1;   // TRACE=<from>,<to> (s): a line every 5 ms
+
+// ---- SWEEP: what the firmware makes of the samples at each speed ----
+struct SenseStat {
+    long                n;
+    double              e2, emax;        // firmware's current vector against the model's, A
+    double              i2, imax;        // the model's own phase currents, A
+    double              dmax;            // highest duty up to a sample
+    double              peak;            // largest phase current the firmware saw in this 2 ms ...
+    std::vector<double> peaks;           // ... and in each 2 ms since the start
+};
+static SenseStat           sense[2];
+static std::vector<double> spin;         // (iq2 - iq1) / 2 every 2 ms, as spindle_sweep.py works out its noise figure
+static bool                sense_on = false;
+
+static void senseStats() {
+    if (!sense_on) return;
+    double iq[2];
+    for (int k = 0; k < 2; k++) {
+        SenseStat&                s = sense[k];
+        const foc::MotorTelemetry t = foc::take(k);
+        const double ea = t.ia - mot[k].ia, eb = (t.ib - t.ic - mot[k].ib + mot[k].ic()) / sqrt(3.0), e = hypot(ea, eb);
+        s.e2 += e * e;
+        s.emax = fmax(s.emax, e);
+        for (double i : { mot[k].ia, mot[k].ib, mot[k].ic() }) {
+            s.i2 += i * i / 3;
+            s.imax = fmax(s.imax, fabs(i));
+        }
+        for (int x = 0; x < 3; x++) s.dmax = fmax(s.dmax, (double)ccr_sampled[k][x] / PWM_ARR);
+        s.peak = fmax(s.peak, t.imax);
+        iq[k]  = t.iq;
+        if (++s.n % 40 == 0) {
+            s.peaks.push_back(s.peak);
+            s.peak = 0;
+        }
+    }
+    if (sense[0].n % 40 == 0) spin.push_back((iq[1] - iq[0]) / 2);
+}
 
 static void run(double seconds) {
     long n = lround(seconds / PWM_PERIOD_S), tail = lround(0.2 / PWM_PERIOD_S);
@@ -283,6 +387,67 @@ static void report(const char* label) {
     pk_z = pk_ang = pk_i = 0;
 }
 
+// SWEEP=<rpm>,<rpm>,...: steps through these speeds and prints, for each, the figures the board gives - the sweep script's
+// noise sd of the spin current and peak phase current per 2 ms ("NOISY" by the same limits), and #NOISE's - and against them
+// what only the model knows: the error of the firmware's current vector, which is the check, and the real currents.
+// CUT=<mNm>[,<mNm>[,<s>]]: a steady load on motor 1 / 2 while measuring, ramped on and off (0.5 s).
+static void sweep(const char* list) {
+    double cut[2] = { 0, 0 }, ramp = 0.5;
+    if (const char* c = getenv("CUT")) {
+        if (sscanf(c, "%lf,%lf,%lf", &cut[0], &cut[1], &ramp) < 2) cut[1] = cut[0];
+    }
+    for (const char* p = list; *p && !faulted;) {
+        const double rpm = strtod(p, const_cast<char**>(&p));
+        if (*p == ',') p++;
+        foc::setSpeedTarget(rpm);
+        while (fabs(foc::speedCommandRpm() - rpm) > 1 && !faulted) run(0.05);
+        pk_z = 0;
+        for (int j = 1; j <= 25; j++) {
+            for (int k = 0; k < 2; k++) mot[k].load = cut[k] * 1e-3 * j / 25;
+            run(ramp / 25);
+        }
+        run(0.5);
+        const double z_on = pk_z;
+        for (int k = 0; k < 2; k++) sense[k] = SenseStat();
+        spin.clear();
+        foc::takeVolt(0);
+        foc::takeVolt(1);
+        foc::startNoise(20000);
+        pk_z     = 0;
+        sense_on = true;
+        run(1.0);
+        sense_on = false;
+        double m = 0, v = 0;
+        for (double x : spin) m += x / spin.size();
+        for (double x : spin) v += (x - m) * (x - m) / spin.size();
+        double top = 0;
+        for (int k = 0; k < 2; k++) {
+            std::sort(sense[k].peaks.begin(), sense[k].peaks.end());
+            top = fmax(top, sense[k].peaks.back());
+        }
+        const bool cutting = cut[0] > 0 || cut[1] > 0;   // the peaks are then mostly real current
+        printf("%5.0f RPM  %s  spin current %+.2f A, noise sd %.2f A; Z error up to %.1f deg (%.1f before that)%s\n", rpm,
+               cutting ? "in a cut" : sqrt(v) > 0.75 || top > 6 ? "NOISY" : "clean", m, sqrt(v), pk_z, z_on, faulted ? "; FAULT" : "");
+        for (int k = 0; k < 2; k++) {
+            const SenseStat&    s = sense[k];
+            const foc::VoltStats u = foc::takeVolt(k);
+            float                mean, sd[5], mn, mx, psm, pss;
+            for (int j = 0; j < 5; j++) foc::noiseRipple(k, j, &mean, &sd[j], &mn, &mx);
+            foc::noisePhaseSum(k, &psm, &pss, &mn, &mx);
+            printf("   M%d  top duty %.3f, demand up to %.2f | peak seen %.1f (median) %.1f A (max) | angle sd %.2f deg, speed %.0f rpm, "
+                   "iq_ref %.2f iq %.2f id %.2f A | phase sum %+.1f sd %.1f A || error rms %.2f max %.2f A | real current rms %.2f "
+                   "max %.1f A\n",
+                   k + 1, s.dmax, u.u_max, s.peaks[s.peaks.size() / 2], s.peaks.back(), sd[0], sd[1], sd[2], sd[3], sd[4], psm, pss,
+                   sqrt(s.e2 / s.n), s.emax, sqrt(s.i2 / s.n), s.imax);
+        }
+        check(sense[0].e2 < sense[0].n && sense[1].e2 < sense[1].n, "the firmware's current within 1 A rms of the motors'");
+        for (int j = 24; j >= 0 && cutting; j--) {
+            for (int k = 0; k < 2; k++) mot[k].load = cut[k] * 1e-3 * j / 25;
+            run(ramp / 25);
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     double J = argc > 1 ? atof(argv[1]) : 3e-6, kf = argc > 2 ? atof(argv[2]) : 1, kr = argc > 3 ? atof(argv[3]) : 1;   // board 1 #JMEAS: 2.9e-6 / 3.4e-6
     for (int k = 0; k < 2; k++) {
@@ -298,6 +463,14 @@ int main(int argc, char** argv) {
         mot[1].kph[x] = x == 1 ? 1 + 2 * asym[1] : 1 - asym[1];
     }
     if (const char* c = getenv("COUPLE")) sscanf(c, "%lf,%lf,%lf", &couple[0], &couple[1], &couple[2]);
+    if (const char* c = getenv("SEED")) rng.seed(atoi(c));   // another run of the sense noise
+    if (const char* c = getenv("VAC")) vac = atof(c);
+    if (const char* c = getenv("CMO")) cmo = atof(c);
+    if (const char* c = getenv("SETTLE")) settle_tau = atof(c) * 1e-6;
+    if (const char* c = getenv("VBUS")) {
+        VBUS = atof(c);
+        for (int k = 0; k < 2; k++) mot[k].vdt *= VBUS / 36.0;
+    }
     // ZMOVE=<deg>: the standstill Z move of step 2 (default 90).  It sets the common offset of the two motors' drive
     // references, and with it where in motor 2's turn motor 1's coupled current falls (COUPLE).
     const double zmove = getenv("ZMOVE") ? atof(getenv("ZMOVE")) : 90;
@@ -310,6 +483,7 @@ int main(int argc, char** argv) {
     if (const char* u = getenv("UPDATE")) g_update = !strcmp(u, "valley") ? 0 : !strcmp(u, "late") ? 1 : 2;
     sim_tim1.CR1 = sim_tim8.CR1 = TIM_CR1_DIR;   // duty writes always before the valley (period() applies them there)
     foc::init();
+    foc::setVbus(VBUS);
     // Tuning overrides for experiments: OLKI=<V/(A s)>, POS=<kp>,<kd>,<ki>
     if (const char* d = getenv("OLKI")) foc::tuning().ol_ki = atof(d);
     if (const char* p = getenv("POS")) sscanf(p, "%f,%f,%f", &foc::tuning().pos_kp, &foc::tuning().pos_kd, &foc::tuning().pos_ki);
@@ -355,6 +529,15 @@ int main(int argc, char** argv) {
           "both motors at 6000 RPM in opposite senses");
     check(fabs(zErrDeg()) < 5, "Z unchanged through spin-up and the hand-over");
     if (comp) check(neg_amps[0] < 0.03 && neg_amps[1] < 0.03, "twice-per-turn compensation: backward current < 0.03 A at 6000 RPM");
+
+    if (const char* l = getenv("SWEEP")) {
+        fails = 0;   // the checks above judge single samples, which VAC spoils
+        sweep(l);
+        check(!faulted, "no fault or slip stop during the sweep");
+        foc::disable();
+        printf("\n%d check(s) failed\n", fails);
+        return fails ? 1 : 0;
+    }
 
     // 4. Z move while spinning: -45 deg (1 mm down).
     foc::setPhaseTarget((zmove - 45) * M_PI / 180);
