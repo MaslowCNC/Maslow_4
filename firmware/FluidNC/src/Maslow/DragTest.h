@@ -7,50 +7,44 @@
 #include <Arduino.h>
 #include <string>
 
-// $TDRAG: drag the sled in a straight line with two belts, while the other two hold tension.
-// A first test of a compliant calibration move (notes: compliant-calibration-2026-12-03.md).
+// $TDRAG: drag the sled in a straight line with two belts, while the other two pay out to keep the
+// pullers' tension near a target.  A test of a compliant calibration move (notes:
+// compliant-calibration-2026-12-03.md).
 //
 // The two "pullers" are the belts on the side the sled moves toward (TL+BL for a move left). They
 // follow setpoints along the path under the machine's position loop (MotorUnit::recomputePID).
-// The two "tensioners" (TR+BR for a move left) have no position target.  Each one drives from a
-// PI loop on the pullers' effort: if the pullers work harder than the target the tensioner pays
-// out more, if less it pays out less or reels in.  Effort is the pullers' motor current (fb=adc,
-// the default: a motor whose belt is moving in has overcome its gearbox's stickiness, so its
-// current says how hard the belt pulls), or their commanded reel-in PWM (fb=pwm, the P output,
-// which is 300 x their following error and stays near 0 while the pullers' gearboxes hold).
-// With couple=diag a tensioner follows the puller in the opposite corner (TL-BR, TR-BL), which is
-// the belt it mostly balances near the center; with couple=mean both follow the average.
-// A tensioner keeps its pre-tension drive until its puller has reeled in 0.1 mm: before that the
-// puller's gearbox holds and its current is only its floor drive's.
+// Each of the other two, the "outfeeds", has its own position target, which only ever moves out,
+// and is held on it by the same position loop.  Each tick an outfeed's target moves out by
+//     ratio x (how far its partner reeled in this tick)
+// where ratio = 1 + (partner current - tension) / span, up to rmax, while the partner's current is
+// above `tension`, and 0 (hold) while it is below.  So below a geometric pay-out ratio of 1 the
+// outfeed alternates between holding and following 1:1, and above 1 the partner's current settles
+// over the target by enough to give the ratio.  There's no integral to wind up, no pre-tension, and
+// a partner that isn't moving gives no outfeed (a held motor's current is only its floor drive's).
+// A motor's current only measures belt tension while it reels in, so only the pullers' is used.
+// With couple=diag an outfeed follows the puller in the opposite corner (TL-BR, TR-BL), the belt it
+// mostly balances near the center; with couple=mean both follow the pullers' average.
+// "Reeled in" is a high-water mark of each puller's travel, so encoder jitter can't pay belt out.
 //
-// Phases: pre (pullers hold; each tensioner reels in on a slow loop on its own current until it
-// holds `pret` ADC), move, hold, then all motors off, a short settle, and the planner position is
-// set to where the pullers say the sled got to along the path.  Pre-tension stretches belts and
-// flexes the frame without moving the sled, so lengths and the tensioners' deviation from the
-// geometric length are measured from the start of the move.  Samples (all four belts' position,
-// command and current, plus that deviation) are kept in RAM and printed after the run, so
-// logging can't slow the loop.
+// Phases: move, hold, then all motors off, a short settle, and the planner position is set to where
+// the pullers say the sled got to along the path.  Samples (all four belts' position, command and
+// current, the outfeeds' targets and ratios, and their length against the geometry) are kept in RAM
+// and printed after the run, so logging can't slow the loop.
 // Runs in the Homing state from Ready To Cut, like $TRV runs from Idle.
 class DragTest {
 public:
     struct Params {
         int   dir     = 0;      // 0 left, 1 right, 2 up, 3 down
         float distMm  = 0;
-        float tension = 0;      // target puller effort: ADC (fb=adc) or PWM (fb=pwm)
-        bool  fbAdc   = true;
-        float preAdc  = -1;     // tensioners' pre-tension current; -1: `tension` (fb=adc) or 1500
-        float speed   = 5;      // mm/s
-        float kp      = -1;     // -1: default for the feedback kind
-        float ki      = -1;     // per second
+        float tension = 0;      // target puller current, ADC
+        float speed   = 2;      // mm/s
+        float span    = 500;    // ADC over `tension` that adds 1 to the pay-out ratio
+        float rmax    = 3;      // most an outfeed pays out per mm its partner reels in
         bool  diag    = true;
-        float preS    = 5;      // longest the pre-tension may take
         float holdS   = 1;
-        bool  floor   = false;  // tensioners through runAtPWM's 75-PWM floor (1) or raw PWM (0)
-        float pmax    = 600;    // cap on the tensioners' drive
-        float maxAdc  = 2800;   // any motor above this halts
-        float ferrMm  = 3;      // puller following error that halts
-        float devMm   = 5;      // tensioner length off the geometry that halts (slack or overload)
-        float maxS    = 120;
+        float maxAdc  = -1;     // any motor above this halts; -1: tension + 1000
+        float ferrMm  = 3;      // any motor this far off its target halts
+        float maxS    = 60;
     };
 
     // Parses "$TDRAG=<dist mm>,<tension>[,key=value...]".
@@ -67,10 +61,10 @@ public:
     // Halts the run if the motors are under its control: motors off, "TDRAG halt" logged.
     void abort(const char* reason);
     bool active() const { return _phase != Phase::Off; }
-    bool driving() const { return _phase == Phase::Pre || _phase == Phase::Move || _phase == Phase::Hold; }
+    bool driving() const { return _phase == Phase::Move || _phase == Phase::Hold; }
 
 private:
-    enum class Phase { Off, Pre, Move, Hold, Settle, Dump };
+    enum class Phase { Off, Move, Hold, Settle, Dump };
 
     struct Sample {
         uint32_t t;        // ms since start
@@ -79,14 +73,16 @@ private:
         int16_t  pos[4];   // encoder, 0.01 mm from the start length (+ is out)
         int16_t  cmd[4];   // commanded PWM before the floor (+ is out)
         uint16_t adc[4];
-        int16_t  dev[2];   // tensioners: encoder minus geometric length at sEst, 0.01 mm
+        int16_t  tgt[2];   // outfeeds' targets, 0.01 mm from the start length
+        int16_t  ratio[2]; // outfeeds' pay-out ratio, 0.01
+        int16_t  dev[2];   // outfeeds: encoder minus geometric length at sEst, 0.01 mm
         uint8_t  phase;    // Phase
     };
-    static constexpr int MAX_SAMPLES = 700;  // 25 KB: the heap has ~70 KB free with WiFi up
+    static constexpr int MAX_SAMPLES = 600;  // 29 KB: the heap has ~70 KB free with WiFi up
 
     struct Stats {
         int    n;
-        double effSum[2], effMax[2], uSum[2], adcSum[4], adcMax[4], ferrMax, devMin[2], devMax[2];
+        double effSum[2], effMax[2], ratioSum[2], adcSum[4], adcMax[4], ferrMax, devMin[2], devMax[2];
     };
 
     double geom(int arm, double s) const;  // kinematic belt length at path position s
@@ -94,7 +90,6 @@ private:
     double estimateProgress() const;
     void   beginPhase(Phase ph);
     void   endPhase();
-    void   drive(int arm, double u);
     void   haltDrive();  // all four motors off, move on to Settle
     void   resyncPlanner();
     void   freeSamples();
@@ -103,33 +98,30 @@ private:
     Params _p;
     Phase  _phase       = Phase::Off;
     int    _pullers[2]  = { 0, 0 };
-    int    _tensioners[2] = { 0, 0 };
-    double _ux = 0, _uy = 0;      // path direction
+    int    _outfeeds[2] = { 0, 0 };  // _outfeeds[i] is in the corner opposite _pullers[i]
+    double _ux = 0, _uy = 0;         // path direction
     double _x0 = 0, _y0 = 0, _z0 = 0;
-    double _len0[4]     = {};     // encoder lengths at the start
-    double _lenMove[4]  = {};     // encoder lengths at the start of the move (pullers' setpoints, deviation)
-    double _preDrive[2] = {};     // tensioners' reel-in PWM during pre-tension
-    unsigned long _preOkSince[2] = {};
-    double _geom0[4]    = {};     // kinematic lengths at the start
-    double _s           = 0;      // path setpoint, mm
+    double _len0[4]     = {};        // encoder lengths at the start
+    double _geom0[4]    = {};        // kinematic lengths at the start
+    double _s           = 0;         // path setpoint, mm
     double _sEst        = 0;
-    double _eff[2]      = {};     // filtered puller effort
-    double _integ[2]    = {};     // tensioner PI integrators
-    double _u[2]        = {};     // tensioner drive
+    double _eff[2]      = {};        // pullers' filtered current
+    double _reeled[2]   = {};        // pullers' reel-in high-water mark, mm from the start
+    double _target[2]   = {};        // outfeeds' position targets
+    double _ratio[2]    = {};
     double _dev[2]      = {};
-    double _kp = 0, _ki = 0;
     bool   _halted      = false;
     Stats  _st;
 
-    unsigned long _testStart   = 0;
-    unsigned long _phaseStart  = 0;
-    unsigned long _lastCtl     = 0;
-    unsigned long _lastSample  = 0;
+    unsigned long _testStart    = 0;
+    unsigned long _phaseStart   = 0;
+    unsigned long _lastCtl      = 0;
+    unsigned long _lastSample   = 0;
     unsigned long _lastProgress = 0;
     unsigned long _lastDumpLine = 0;
-    unsigned long _sampleMs    = 20;
-    unsigned long _ferrSince   = 0;
-    int           _overCount   = 0;
+    unsigned long _sampleMs     = 20;
+    unsigned long _ferrSince    = 0;
+    int           _overCount    = 0;
 
     Sample* _samples = nullptr;
     int     _n       = 0;

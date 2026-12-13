@@ -15,11 +15,8 @@
 #include <cstdlib>
 #include <vector>
 
-static constexpr int PWM_FLOOR = 75;  // DCMotor::runAtPWM's motorStartsToMovePWM
-static constexpr int PWM_MAX   = 1023;
-
 static constexpr unsigned long CTL_MS      = 5;    // control and safety tick
-static constexpr double        EFF_TAU_S   = 0.05; // low-pass on the pullers' effort
+static constexpr double        EFF_TAU_S   = 0.05; // low-pass on the pullers' current
 static constexpr unsigned long FERR_MS     = 100;  // following error must last this long to halt
 static constexpr int           OVER_TICKS  = 3;
 static constexpr unsigned long SETTLE_MS   = 300;  // motors off, before reading the resting lengths
@@ -27,14 +24,6 @@ static constexpr unsigned long DUMP_MS     = 40;   // one sample line per 40 ms 
 static constexpr unsigned long PROGRESS_MS = 1000;
 static constexpr double        MIN_LEN_MM  = 300;  // refuse a path that ends this close to an anchor
 static constexpr double        GRAD_MM     = 0.5;  // step for the length gradient along the path
-
-// Pre-tension: each tensioner's reel-in PWM follows its own current, rising no faster than PRE_RATE
-static constexpr double        PRE_K       = 0.5;    // PWM per ADC of error per second
-static constexpr double        PRE_RATE    = 150;    // PWM per second, most the drive may rise
-static constexpr double        PRE_BAND    = 100;    // ADC: close enough to the target
-static constexpr unsigned long PRE_OK_MS   = 300;    // both tensioners in the band this long
-static constexpr double        PRE_TRAVEL  = 15;     // mm a tensioner may reel in before it counts as slack
-static constexpr double        MOVING_MM   = 0.1;    // a puller has reeled in this far: its current means something
 
 static const char* const ARM_NAMES[4] = { "TL", "TR", "BL", "BR" };
 static const char* const DIR_NAMES[4] = { "L", "R", "U", "D" };
@@ -52,11 +41,10 @@ bool DragTest::parse(const char* value, Params& p, std::string& why) {
         pos = comma == std::string::npos ? s.size() + 1 : comma + 1;
     }
     if (toks.size() < 2) {
-        why = "use $TDRAG=<dist mm>,<tension>[,dir=L|R|U|D][,fb=adc|pwm][,pret=adc][,speed=mm/s][,kp=][,ki=][,couple=diag|mean]"
-              "[,pre=s][,hold=s][,floor=0|1][,pmax=][,max=adc][,ferr=mm][,dev=mm][,time=s]";
+        why = "use $TDRAG=<dist mm>,<tension adc>[,dir=L|R|U|D][,speed=mm/s][,span=adc][,rmax=][,couple=diag|mean][,hold=s][,max=adc]"
+              "[,ferr=mm][,time=s]";
         return false;
     }
-    bool kpSet = false, kiSet = false;
     for (size_t i = 0; i < toks.size(); i++) {
         std::string key, val = toks[i];
         size_t      eq = val.find('=');
@@ -82,14 +70,6 @@ bool DragTest::parse(const char* value, Params& p, std::string& why) {
             }
             continue;
         }
-        if (key == "fb") {
-            if (val != "pwm" && val != "adc") {
-                why = "fb must be pwm or adc";
-                return false;
-            }
-            p.fbAdc = val == "adc";
-            continue;
-        }
         if (key == "couple") {
             if (val != "diag" && val != "mean") {
                 why = "couple must be diag or mean";
@@ -108,72 +88,44 @@ bool DragTest::parse(const char* value, Params& p, std::string& why) {
             (i == 0 ? p.distMm : p.tension) = v;
         } else if (key == "speed") {
             p.speed = v;
-        } else if (key == "kp") {
-            p.kp  = v;
-            kpSet = true;
-        } else if (key == "ki") {
-            p.ki  = v;
-            kiSet = true;
-        } else if (key == "pret") {
-            p.preAdc = v;
-        } else if (key == "pre") {
-            p.preS = v;
+        } else if (key == "span") {
+            p.span = v;
+        } else if (key == "rmax") {
+            p.rmax = v;
         } else if (key == "hold") {
             p.holdS = v;
-        } else if (key == "floor") {
-            p.floor = v != 0;
-        } else if (key == "pmax") {
-            p.pmax = v;
         } else if (key == "max") {
             p.maxAdc = v;
         } else if (key == "ferr") {
             p.ferrMm = v;
-        } else if (key == "dev") {
-            p.devMm = v;
         } else if (key == "time") {
             p.maxS = v;
         } else {
-            why = "unknown key '" + key + "' (dir, fb, pret, speed, kp, ki, couple, pre, hold, floor, pmax, max, ferr, dev, time)";
+            why = "unknown key '" + key + "' (dir, speed, span, rmax, couple, hold, max, ferr, time)";
             return false;
         }
     }
-    // Starting gains: guesses, meant to be tuned from the logs
-    if (!kpSet) {
-        p.kp = p.fbAdc ? 0.2 : 0.5;
-    }
-    if (!kiSet) {
-        p.ki = p.fbAdc ? 0.5 : 2.0;
-    }
-    if (p.preAdc < 0) {
-        p.preAdc = p.fbAdc ? p.tension : 1500;
+    if (p.maxAdc < 0) {
+        p.maxAdc = std::min(p.tension + 1000, 3500.0f);
     }
     if (p.distMm < 5 || p.distMm > 300 || p.speed < 0.5 || p.speed > 30) {
         why = "dist must be 5-300 mm and speed 0.5-30 mm/s";
         return false;
     }
-    if (p.fbAdc ? (p.tension < 200 || p.tension > 3000) : (p.tension < 0 || p.tension > 800)) {
-        why = "tension must be 200-3000 (fb=adc, puller current) or 0-800 (fb=pwm, puller P output)";
+    if (p.tension < 500 || p.tension > 2500) {
+        why = "tension must be 500-2500 ADC (pullers' current)";
         return false;
     }
-    if (p.preAdc < 200 || p.preAdc > 3000) {
-        why = "pret must be 200-3000 ADC";
+    if (p.span < 50 || p.span > 5000 || p.rmax < 1 || p.rmax > 10) {
+        why = "span must be 50-5000 ADC and rmax 1-10";
         return false;
     }
-    if (p.kp < 0 || p.kp > 10 || p.ki < 0 || p.ki > 50) {
-        why = "kp must be 0-10 and ki 0-50";
+    if (p.holdS < 0 || p.holdS > 10 || p.maxS < 5 || p.maxS > 300) {
+        why = "hold must be 0-10 s and time 5-300 s";
         return false;
     }
-    if (p.preS < 0 || p.preS > 20 || p.holdS < 0 || p.holdS > 10 || p.maxS < 5 || p.maxS > 300) {
-        why = "pre must be 0-20 s (0 skips pre-tension), hold 0-10 s and time 5-300 s";
-        return false;
-    }
-    if (p.maxAdc < std::max(p.preAdc, p.fbAdc ? p.tension : 0.0f) + 200) {
-        why = "max must be at least 200 ADC above the tension targets";
-        return false;
-    }
-    if (p.pmax < 50 || p.pmax > PWM_MAX || p.maxAdc < 500 || p.maxAdc > 3500 || p.ferrMm < 0.5 || p.ferrMm > 20 || p.devMm < 0.5 ||
-        p.devMm > 20) {
-        why = "pmax must be 50-1023, max 500-3500, ferr 0.5-20 mm and dev 0.5-20 mm";
+    if (p.maxAdc < p.tension + 200 || p.maxAdc > 3500 || p.ferrMm < 0.5 || p.ferrMm > 20) {
+        why = "max must be 200 ADC above tension and at most 3500, ferr 0.5-20 mm";
         return false;
     }
     return true;
@@ -181,8 +133,6 @@ bool DragTest::parse(const char* value, Params& p, std::string& why) {
 
 const char* DragTest::phaseName(Phase ph) const {
     switch (ph) {
-        case Phase::Pre:
-            return "pre";
         case Phase::Move:
             return "move";
         case Phase::Hold:
@@ -203,7 +153,7 @@ double DragTest::geom(int arm, double s) const {
 
 double DragTest::pullerSetpoint(int i, double s) const {
     int arm = _pullers[i];
-    return _lenMove[arm] + geom(arm, s) - _geom0[arm];
+    return _len0[arm] + geom(arm, s) - _geom0[arm];
 }
 
 // Where along the path the sled is, from the pullers' encoders: each puller's length error divided
@@ -232,25 +182,24 @@ bool DragTest::start(const Params& p) {
     }
     _p = p;
 
-    // Pullers are the belts toward which the sled moves; tensioners the other two
+    // Pullers are the belts toward which the sled moves; outfeeds the other two
     static const int pullers[4][2] = { { _TL, _BL }, { _TR, _BR }, { _TL, _TR }, { _BL, _BR } };
     static const int dirs[4][2]    = { { -1, 0 }, { 1, 0 }, { 0, 1 }, { 0, -1 } };
     _pullers[0] = pullers[_p.dir][0];
     _pullers[1] = pullers[_p.dir][1];
-    // Tensioner i sits in the corner opposite puller i (TL-BR, TR-BL), so couple=diag pairs index i with i
-    _tensioners[0] = ARM_COUNT - 1 - _pullers[0];
-    _tensioners[1] = ARM_COUNT - 1 - _pullers[1];
-    _ux = dirs[_p.dir][0];
-    _uy = dirs[_p.dir][1];
+    // Outfeed i sits in the corner opposite puller i (TL-BR, TR-BL), so couple=diag pairs index i with i
+    _outfeeds[0] = ARM_COUNT - 1 - _pullers[0];
+    _outfeeds[1] = ARM_COUNT - 1 - _pullers[1];
+    _ux          = dirs[_p.dir][0];
+    _uy          = dirs[_p.dir][1];
 
     float* mpos = get_mpos();
     _x0         = mpos[0] * Maslow.scaleX;
     _y0         = mpos[1] * Maslow.scaleY;
     _z0         = mpos[2];
     for (int arm = 0; arm < ARM_COUNT; arm++) {
-        _len0[arm]    = Maslow.axis[arm].getPosition();
-        _lenMove[arm] = _len0[arm];
-        _geom0[arm]   = geom(arm, 0);
+        _len0[arm]  = Maslow.axis[arm].getPosition();
+        _geom0[arm] = geom(arm, 0);
         if (geom(arm, _p.distMm) < MIN_LEN_MM) {
             log_error("TDRAG refused: the path ends " << geom(arm, _p.distMm) << " mm from the " << ARM_NAMES[arm] << " anchor");
             return false;
@@ -265,18 +214,16 @@ bool DragTest::start(const Params& p) {
     }
     _n = _dumpIdx = 0;
 
-    _kp = _p.kp;
-    _ki = _p.ki;
     _s = _sEst = 0;
     for (int i = 0; i < 2; i++) {
-        _eff[i] = _integ[i] = _u[i] = _dev[i] = _preDrive[i] = 0;
-        _preOkSince[i]                                       = 0;
+        _eff[i] = _reeled[i] = _ratio[i] = _dev[i] = 0;
+        _target[i]                                 = _len0[_outfeeds[i]];
     }
     _halted    = false;
     _ferrSince = 0;
     _overCount = 0;
 
-    double expectS = _p.preS + _p.distMm / _p.speed + _p.holdS + 1;
+    double expectS = _p.distMm / _p.speed + _p.holdS + 1;
     _sampleMs      = std::max<unsigned long>(20, (unsigned long)std::ceil(expectS * 1000 / MAX_SAMPLES));
 
     for (int arm = 0; arm < ARM_COUNT; arm++) {
@@ -289,31 +236,27 @@ bool DragTest::start(const Params& p) {
     char buf[250];
     snprintf(buf,
              sizeof(buf),
-             "TDRAG start dir=%s dist=%.1f tension=%.0f fb=%s pret=%.0f speed=%.1f kp=%.3f ki=%.3f couple=%s pre_s=%.1f hold_s=%.1f "
-             "floor=%d pmax=%.0f max=%.0f sample_ms=%lu",
+             "TDRAG start dir=%s dist=%.1f tension=%.0f speed=%.1f span=%.0f rmax=%.2f couple=%s hold_s=%.1f max=%.0f ferr=%.1f "
+             "sample_ms=%lu",
              DIR_NAMES[_p.dir],
              _p.distMm,
              _p.tension,
-             _p.fbAdc ? "adc" : "pwm",
-             _p.preAdc,
              _p.speed,
-             _kp,
-             _ki,
+             _p.span,
+             _p.rmax,
              _p.diag ? "diag" : "mean",
-             _p.preS,
              _p.holdS,
-             _p.floor ? 1 : 0,
-             _p.pmax,
              _p.maxAdc,
+             _p.ferrMm,
              _sampleMs);
     log_info(buf);
     snprintf(buf,
              sizeof(buf),
-             "TDRAG geometry pullers=%s,%s tensioners=%s,%s x0=%.2f y0=%.2f z0=%.2f len0=%.3f/%.3f/%.3f/%.3f delta=%.3f/%.3f/%.3f/%.3f",
+             "TDRAG geometry pullers=%s,%s outfeeds=%s,%s x0=%.2f y0=%.2f z0=%.2f len0=%.3f/%.3f/%.3f/%.3f delta=%.3f/%.3f/%.3f/%.3f",
              ARM_NAMES[_pullers[0]],
              ARM_NAMES[_pullers[1]],
-             ARM_NAMES[_tensioners[0]],
-             ARM_NAMES[_tensioners[1]],
+             ARM_NAMES[_outfeeds[0]],
+             ARM_NAMES[_outfeeds[1]],
              _x0,
              _y0,
              _z0,
@@ -327,23 +270,11 @@ bool DragTest::start(const Params& p) {
              geom(_BR, _p.distMm) - _geom0[_BR]);
     log_info(buf);
 
-    beginPhase(_p.preS > 0 ? Phase::Pre : Phase::Move);
+    beginPhase(Phase::Move);
     return true;
 }
 
 void DragTest::beginPhase(Phase ph) {
-    if (ph == Phase::Move) {
-        // Lengths from here on are measured from where pre-tension left the belts
-        for (int arm = 0; arm < ARM_COUNT; arm++) {
-            _lenMove[arm] = Maslow.axis[arm].getPosition();
-        }
-        // Start the tensioners' PI where pre-tension left their drive, so they keep holding
-        for (int i = 0; i < 2; i++) {
-            double held = _p.floor ? std::max(0.0, _preDrive[i] - PWM_FLOOR) * PWM_MAX / (PWM_MAX - PWM_FLOOR) : _preDrive[i];
-            _integ[i]   = -std::min(held, double(_p.pmax));
-            _u[i]       = _integ[i];
-        }
-    }
     _phase      = ph;
     _phaseStart = millis();
     _st         = Stats {};
@@ -358,8 +289,8 @@ void DragTest::endPhase() {
     char buf[250];
     snprintf(buf,
              sizeof(buf),
-             "TDRAG phase name=%s t_s=%.2f s=%.2f s_est=%.2f eff_mean=%.0f/%.0f eff_max=%.0f/%.0f u_mean=%.0f/%.0f adc_mean=%.0f/%.0f/%.0f/%.0f "
-             "adc_max=%.0f/%.0f/%.0f/%.0f ferr_max=%.3f dev=%.2f..%.2f/%.2f..%.2f",
+             "TDRAG phase name=%s t_s=%.2f s=%.2f s_est=%.2f eff_mean=%.0f/%.0f eff_max=%.0f/%.0f ratio_mean=%.2f/%.2f "
+             "adc_mean=%.0f/%.0f/%.0f/%.0f adc_max=%.0f/%.0f/%.0f/%.0f ferr_max=%.3f dev=%.2f..%.2f/%.2f..%.2f",
              phaseName(_phase),
              (millis() - _phaseStart) / 1000.0,
              _s,
@@ -368,8 +299,8 @@ void DragTest::endPhase() {
              _st.effSum[1] / n,
              _st.effMax[0],
              _st.effMax[1],
-             _st.uSum[0] / n,
-             _st.uSum[1] / n,
+             _st.ratioSum[0] / n,
+             _st.ratioSum[1] / n,
              _st.adcSum[0] / n,
              _st.adcSum[1] / n,
              _st.adcSum[2] / n,
@@ -384,18 +315,6 @@ void DragTest::endPhase() {
              _st.n ? _st.devMin[1] : 0.0,
              _st.n ? _st.devMax[1] : 0.0);
     log_info(buf);
-}
-
-// Tensioner drive: through runAtPWM with its floor (as the position loop drives), or raw
-void DragTest::drive(int arm, double u) {
-    MotorUnit& axis = Maslow.axis[arm];
-    if (_p.floor) {
-        axis.runAtPWM(u);
-    } else if (u >= 0) {
-        axis.driveOut(int(u + 0.5));
-    } else {
-        axis.driveIn(int(-u + 0.5));
-    }
 }
 
 void DragTest::update() {
@@ -439,31 +358,54 @@ void DragTest::update() {
     // Path setpoint
     bool phaseDone = false;
     if (_phase == Phase::Move) {
-        _s = std::min<double>(_s + _p.speed * dt, _p.distMm);
+        _s        = std::min<double>(_s + _p.speed * dt, _p.distMm);
         phaseDone = _s >= _p.distMm;
-    } else if (_phase == Phase::Hold) {
+    } else {
         phaseDone = now - _phaseStart >= (unsigned long)(_p.holdS * 1000);
-    } else if (now - _phaseStart > (unsigned long)(_p.preS * 1000)) {
-        abort("pretension_timeout");
-        return;
     }
 
-    // Pullers: the machine's position loop on the path setpoint
-    double ferrMax = 0;
-    double cmd[4]  = {};
+    // Pullers: the machine's position loop on the path setpoint.  `in` is how far each has reeled in
+    // past its high-water mark this tick (never negative, so jitter and slips back out pay nothing out).
+    double cmd[4] = {};
+    double in[2];
     for (int i = 0; i < 2; i++) {
         int        arm  = _pullers[i];
         MotorUnit& axis = Maslow.axis[arm];
         axis.setTarget(pullerSetpoint(i, _s));
-        cmd[arm]   = axis.recomputePID();
-        ferrMax    = std::max(ferrMax, std::fabs(axis.getPositionError()));
-        double eff = _p.fbAdc ? adc[arm] : -cmd[arm];  // reel-in effort, + is pulling
-        _eff[i] += (eff - _eff[i]) * dt / (EFF_TAU_S + dt);
+        cmd[arm] = axis.recomputePID();
+        _eff[i] += (adc[arm] - _eff[i]) * dt / (EFF_TAU_S + dt);
+        double reeled = _len0[arm] - axis.getPosition();
+        in[i]         = std::max(0.0, reeled - _reeled[i]);
+        _reeled[i] += in[i];
+    }
+
+    // Outfeeds: the target moves out by ratio x the partner's reel-in, and the position loop holds it there
+    for (int i = 0; i < 2; i++) {
+        double eff     = _p.diag ? _eff[i] : 0.5 * (_eff[0] + _eff[1]);
+        double partner = _p.diag ? in[i] : 0.5 * (in[0] + in[1]);
+        double e       = eff - _p.tension;
+        _ratio[i]      = e > 0 ? std::min(1 + e / _p.span, double(_p.rmax)) : 0;
+        _target[i] += _ratio[i] * partner;
+        MotorUnit& axis = Maslow.axis[_outfeeds[i]];
+        axis.setTarget(_target[i]);
+        cmd[_outfeeds[i]] = axis.recomputePID();
+    }
+
+    // Any motor off its target
+    double ferrMax = 0;
+    int    ferrArm = 0;
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        double err = std::fabs(Maslow.axis[arm].getPositionError());
+        if (err > ferrMax) {
+            ferrMax = err;
+            ferrArm = arm;
+        }
     }
     if (ferrMax > _p.ferrMm) {
         if (_ferrSince == 0) {
             _ferrSince = now;
         } else if (now - _ferrSince > FERR_MS) {
+            log_warn("TDRAG following error " << ARM_NAMES[ferrArm] << " " << Maslow.axis[ferrArm].getPositionError() << " mm");
             abort("following_error");
             return;
         }
@@ -471,61 +413,11 @@ void DragTest::update() {
         _ferrSince = 0;
     }
 
-    if (_phase == Phase::Pre) {
-        // Tensioners: reel in on their own current (raw PWM, no floor), like $TCT, until both hold pret
-        bool held = true;
-        for (int i = 0; i < 2; i++) {
-            int    arm  = _tensioners[i];
-            double e    = _p.preAdc - adc[arm];
-            _preDrive[i] = constrain(_preDrive[i] + std::min(PRE_K * e, PRE_RATE) * dt, 0.0, double(_p.pmax));
-            Maslow.axis[arm].driveIn(int(_preDrive[i] + 0.5));
-            cmd[arm] = -_preDrive[i];
-            _u[i]    = -_preDrive[i];
-            if (std::fabs(e) > PRE_BAND) {
-                _preOkSince[i] = 0;
-            } else if (_preOkSince[i] == 0) {
-                _preOkSince[i] = now;
-            }
-            held = held && _preOkSince[i] != 0 && now - _preOkSince[i] >= PRE_OK_MS;
-            if (Maslow.axis[arm].getPosition() - _len0[arm] < -PRE_TRAVEL) {
-                abort("pretension_travel");  // still reeling in: that belt was slack
-                return;
-            }
-        }
-        phaseDone = held;
-    } else {
-        // Tensioners: PI on the puller effort, + pays out.  A puller held by its gearbox draws whatever
-        // its floor drive draws, so each tensioner keeps its pre-tension drive until its puller (couple=diag)
-        // or both (mean) have reeled in MOVING_MM since the move started.
-        bool moving[2];
-        for (int i = 0; i < 2; i++) {
-            moving[i] = Maslow.axis[_pullers[i]].getPosition() < _lenMove[_pullers[i]] - MOVING_MM;
-        }
-        for (int i = 0; i < 2; i++) {
-            if (!(_p.diag ? moving[i] : moving[0] && moving[1])) {
-                drive(_tensioners[i], _u[i]);
-                cmd[_tensioners[i]] = _u[i];
-                continue;
-            }
-            double eff = _p.diag ? _eff[i] : 0.5 * (_eff[0] + _eff[1]);
-            double e   = eff - _p.tension;
-            _integ[i]  = constrain(_integ[i] + _ki * e * dt, -double(_p.pmax), double(_p.pmax));
-            _u[i]      = constrain(_kp * e + _integ[i], -double(_p.pmax), double(_p.pmax));
-            drive(_tensioners[i], _u[i]);
-            cmd[_tensioners[i]] = _u[i];
-        }
-    }
-
-    // Tensioners against the geometry: + is longer than the path says (slack, or anchors off).
-    // Measured from the start of the move: in pre it is the pre-tension's stretch, not a geometry error.
+    // Outfeeds against the geometry, for the log: + is longer than the path says (slack, or anchors off)
     _sEst = estimateProgress();
     for (int i = 0; i < 2; i++) {
-        int arm = _tensioners[i];
-        _dev[i] = Maslow.axis[arm].getPosition() - (_lenMove[arm] + geom(arm, _sEst) - _geom0[arm]);
-        if (_phase != Phase::Pre && std::fabs(_dev[i]) > _p.devMm) {
-            abort(_dev[i] > 0 ? "tensioner_long" : "tensioner_short");
-            return;
-        }
+        int arm = _outfeeds[i];
+        _dev[i] = Maslow.axis[arm].getPosition() - (_len0[arm] + geom(arm, _sEst) - _geom0[arm]);
     }
 
     // Stats
@@ -533,7 +425,7 @@ void DragTest::update() {
     for (int i = 0; i < 2; i++) {
         _st.effSum[i] += _eff[i];
         _st.effMax[i] = std::max(_st.effMax[i], _eff[i]);
-        _st.uSum[i] += _u[i];
+        _st.ratioSum[i] += _ratio[i];
         _st.devMin[i] = std::min(_st.devMin[i], _dev[i]);
         _st.devMax[i] = std::max(_st.devMax[i], _dev[i]);
     }
@@ -556,7 +448,9 @@ void DragTest::update() {
             smp.adc[arm] = uint16_t(std::lround(adc[arm]));
         }
         for (int i = 0; i < 2; i++) {
-            smp.dev[i] = int16_t(constrain(std::lround(_dev[i] * 100), -32767L, 32767L));
+            smp.tgt[i]   = int16_t(constrain(std::lround((_target[i] - _len0[_outfeeds[i]]) * 100), -32767L, 32767L));
+            smp.ratio[i] = int16_t(std::lround(_ratio[i] * 100));
+            smp.dev[i]   = int16_t(constrain(std::lround(_dev[i] * 100), -32767L, 32767L));
         }
         smp.phase = uint8_t(_phase);
     }
@@ -567,15 +461,15 @@ void DragTest::update() {
         char buf[200];
         snprintf(buf,
                  sizeof(buf),
-                 "TDRAG p t=%.1f phase=%s s=%.1f s_est=%.1f eff=%.0f/%.0f u=%.0f/%.0f dev=%.2f/%.2f adc=%.0f/%.0f/%.0f/%.0f",
+                 "TDRAG p t=%.1f phase=%s s=%.1f s_est=%.1f eff=%.0f/%.0f ratio=%.2f/%.2f dev=%.2f/%.2f adc=%.0f/%.0f/%.0f/%.0f",
                  (now - _testStart) / 1000.0,
                  phaseName(_phase),
                  _s,
                  _sEst,
                  _eff[0],
                  _eff[1],
-                 _u[0],
-                 _u[1],
+                 _ratio[0],
+                 _ratio[1],
                  _dev[0],
                  _dev[1],
                  adc[_TL],
@@ -587,9 +481,7 @@ void DragTest::update() {
 
     if (phaseDone) {
         endPhase();
-        if (_phase == Phase::Pre) {
-            beginPhase(Phase::Move);
-        } else if (_phase == Phase::Move && _p.holdS > 0) {
+        if (_phase == Phase::Move && _p.holdS > 0) {
             beginPhase(Phase::Hold);
         } else {
             haltDrive();
@@ -623,7 +515,7 @@ void DragTest::haltDrive() {
 // The sled has moved, so set the planner to where the pullers say it got to along the path, with
 // each belt at its geometric length there.  Without this the next jog would first pull the sled back
 // to where the test started.  Not from all four encoders: stretch and frame flex make them disagree
-// (run 1 put the planner 4 mm off that way).  The next move pays out what the tensioners stretched.
+// (run 1 put the planner 4 mm off that way).
 void DragTest::resyncPlanner() {
     if (Maslow.calibration.getCurrentState() != READY_TO_CUT) {
         log_warn("TDRAG planner not resynced: Maslow state is no longer Ready To Cut");
@@ -680,11 +572,11 @@ void DragTest::service() {
         return;
     }
     const Sample& smp = _samples[_dumpIdx++];
-    char          buf[250];
+    char          buf[300];
     snprintf(buf,
              sizeof(buf),
              "TDRAG s t=%.3f ph=%s s=%.2f se=%.2f tl=%.2f tr=%.2f bl=%.2f br=%.2f ctl=%d ctr=%d cbl=%d cbr=%d atl=%u atr=%u abl=%u abr=%u "
-             "d%s=%.2f d%s=%.2f",
+             "o%s=%.2f o%s=%.2f r%s=%.2f r%s=%.2f d%s=%.2f d%s=%.2f",
              smp.t / 1000.0,
              phaseName(Phase(smp.phase)),
              smp.s / 100.0,
@@ -701,9 +593,17 @@ void DragTest::service() {
              smp.adc[_TR],
              smp.adc[_BL],
              smp.adc[_BR],
-             ARM_NAMES[_tensioners[0]],
+             ARM_NAMES[_outfeeds[0]],
+             smp.tgt[0] / 100.0,
+             ARM_NAMES[_outfeeds[1]],
+             smp.tgt[1] / 100.0,
+             ARM_NAMES[_outfeeds[0]],
+             smp.ratio[0] / 100.0,
+             ARM_NAMES[_outfeeds[1]],
+             smp.ratio[1] / 100.0,
+             ARM_NAMES[_outfeeds[0]],
              smp.dev[0] / 100.0,
-             ARM_NAMES[_tensioners[1]],
+             ARM_NAMES[_outfeeds[1]],
              smp.dev[1] / 100.0);
     log_info(buf);
 }
@@ -722,7 +622,7 @@ void DragTest::abort(const char* reason) {
     char buf[200];
     snprintf(buf,
              sizeof(buf),
-             "TDRAG halt reason=%s phase=%s t_s=%.2f s=%.2f s_est=%.2f dev=%.2f/%.2f eff=%.0f/%.0f",
+             "TDRAG halt reason=%s phase=%s t_s=%.2f s=%.2f s_est=%.2f dev=%.2f/%.2f eff=%.0f/%.0f ratio=%.2f/%.2f",
              reason,
              phaseName(_phase),
              (millis() - _testStart) / 1000.0,
@@ -731,7 +631,9 @@ void DragTest::abort(const char* reason) {
              _dev[0],
              _dev[1],
              _eff[0],
-             _eff[1]);
+             _eff[1],
+             _ratio[0],
+             _ratio[1]);
     log_warn(buf);
     endPhase();
     haltDrive();

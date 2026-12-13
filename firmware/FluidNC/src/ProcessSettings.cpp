@@ -1474,7 +1474,7 @@ static Error maslow_BRI(const char* value, AuthenticationLevel auth_level, Chann
 }
 
 // $TDRAG=<dist mm>,<tension>[,key=value...]: drag the sled in a straight line with two belts while
-// the other two hold tension from the pullers' effort.  See DragTest.h.
+// the other two pay out as the pullers' current asks.  See DragTest.h.
 static Error maslow_drag_test(const char* value, AuthenticationLevel auth_level, Channel& out) {
     if (Maslow.using_default_config) {
         return Error::ConfigurationInvalid;
