@@ -16,20 +16,23 @@
 // Each of the other two, the "outfeeds", has its own position target, which only ever moves out,
 // and is held on it by the same position loop.  Each tick an outfeed's target moves out by
 //     ratio x (how far its partner reeled in this tick)
-// where ratio = 1 + (partner current - tension) / span, up to rmax, while the partner's current is
-// above `tension`, and 0 (hold) while it is below.  So below a geometric pay-out ratio of 1 the
-// outfeed alternates between holding and following 1:1, and above 1 the partner's current settles
-// over the target by enough to give the ratio.  There's no integral to wind up, no pre-tension, and
-// a partner that isn't moving gives no outfeed (a held motor's current is only its floor drive's).
+// where ratio = 1 + (partner current - tension) / span, between 0 and rmax.  So the partner's current
+// settles wherever the ratio matches the geometry: at `tension` for a 1:1 pay-out, under it for less
+// (the outfeed slows, and holds only `span` below), over it for more.  An earlier version held at
+// any current under `tension` and jumped to 1:1 above it; the two outfeeds then took turns holding,
+// which rocked the sled about once a second (notes, section 11).  There's no integral to wind up,
+// no pre-tension, and a partner that isn't moving gives no outfeed (a held motor's current is only
+// its floor drive's).
 // A motor's current only measures belt tension while it reels in, so only the pullers' is used.
 // With couple=diag an outfeed follows the puller in the opposite corner (TL-BR, TR-BL), the belt it
 // mostly balances near the center; with couple=mean both follow the pullers' average.
 // "Reeled in" is a high-water mark of each puller's travel, so encoder jitter can't pay belt out.
 //
 // Phases: move, hold, then all motors off, a short settle, and the planner position is set to where
-// the pullers say the sled got to along the path.  Samples (all four belts' position, command and
-// current, the outfeeds' targets and ratios, and their length against the geometry) are kept in RAM
-// and printed after the run, so logging can't slow the loop.
+// the pullers say the sled got to along the path.  Samples (all four belts' length, command and
+// current from the same tick, the outfeeds' targets and ratios, and their length against the
+// geometry) are kept in RAM and printed after the run, so logging can't slow the loop.  The live
+// line once a second carries the lengths and currents too.
 // Runs in the Homing state from Ready To Cut, like $TRV runs from Idle.
 class DragTest {
 public:
@@ -38,7 +41,7 @@ public:
         float distMm  = 0;
         float tension = 0;      // target puller current, ADC
         float speed   = 2;      // mm/s
-        float span    = 500;    // ADC over `tension` that adds 1 to the pay-out ratio
+        float span    = 500;    // ADC of partner current per 1 of pay-out ratio
         float rmax    = 3;      // most an outfeed pays out per mm its partner reels in
         bool  diag    = true;
         float holdS   = 1;

@@ -5,10 +5,11 @@ Reads any text that contains the firmware's "TDRAG ..." lines (a copy of the UI 
 maslow_serial.py capture, the maslow MCP log) and writes:
 
   - the samples (printed after each run): run, dir, tension, speed, span, rmax, couple, t, ph (move,
-    hold), s, se, tl, tr, bl, br, ctl..cbr, atl..abr, and for the two outfeeds tgt_<arm>, ratio_<arm>,
+    hold), s, se, tl, tr, bl, br, ltl..lbr, ctl..cbr, atl..abr, and for the two outfeeds tgt_<arm>, ratio_<arm>,
     dev_<arm>.
     s is the path setpoint and se the path position from the pullers' encoders (mm along the move);
     tl..br are each belt's encoder length minus its length at the start (mm, + is out);
+    ltl..lbr each belt's encoder length (mm; empty for logs from before 2026-12-14);
     ctl..cbr the commanded PWM before the 75-PWM floor (+ is out, the position loop's output);
     atl..abr the motor current (ADC); tgt_<arm> an outfeed's position target (mm from the start);
     ratio_<arm> how much it pays out per mm its partner reels in; dev_<arm> its length minus its
@@ -28,7 +29,7 @@ import sys
 LINE = re.compile(r"TDRAG (start|geometry|s|p|phase|halt|finished|halted|settled|printing|done)\b ?(.*?)\]?\s*$")
 PAIR = re.compile(r"(\w+)=([^\s,]+)")
 
-SAMPLE_COLS = ["t", "ph", "s", "se", "tl", "tr", "bl", "br", "ctl", "ctr", "cbl", "cbr", "atl", "atr", "abl", "abr"]
+SAMPLE_COLS = ["t", "ph", "s", "se", "tl", "tr", "bl", "br", "ltl", "ltr", "lbl", "lbr", "ctl", "ctr", "cbl", "cbr", "atl", "atr", "abl", "abr"]
 PHASE_COLS = ["name", "t_s", "s", "s_est", "eff_mean", "eff_max", "ratio_mean", "adc_mean", "adc_max", "ferr_max", "dev"]
 ARM_PREFIXES = {"o": "tgt_", "r": "ratio_", "d": "dev_"}  # per-outfeed fields: oBR=, rBR=, dBR=
 RUN_COLS = ["run", "dir", "tension", "speed", "span", "rmax", "couple"]

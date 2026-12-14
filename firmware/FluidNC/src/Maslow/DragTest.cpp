@@ -384,7 +384,7 @@ void DragTest::update() {
         double eff     = _p.diag ? _eff[i] : 0.5 * (_eff[0] + _eff[1]);
         double partner = _p.diag ? in[i] : 0.5 * (in[0] + in[1]);
         double e       = eff - _p.tension;
-        _ratio[i]      = e > 0 ? std::min(1 + e / _p.span, double(_p.rmax)) : 0;
+        _ratio[i]      = std::max(0.0, std::min(1 + e / _p.span, double(_p.rmax)));
         _target[i] += _ratio[i] * partner;
         MotorUnit& axis = Maslow.axis[_outfeeds[i]];
         axis.setTarget(_target[i]);
@@ -458,10 +458,11 @@ void DragTest::update() {
     // A live line once a second, so a watcher sees it working before the printout
     if (now - _lastProgress >= PROGRESS_MS) {
         _lastProgress = now;
-        char buf[200];
+        char buf[260];
         snprintf(buf,
                  sizeof(buf),
-                 "TDRAG p t=%.1f phase=%s s=%.1f s_est=%.1f eff=%.0f/%.0f ratio=%.2f/%.2f dev=%.2f/%.2f adc=%.0f/%.0f/%.0f/%.0f",
+                 "TDRAG p t=%.1f phase=%s s=%.1f s_est=%.1f eff=%.0f/%.0f ratio=%.2f/%.2f dev=%.2f/%.2f adc=%.0f/%.0f/%.0f/%.0f "
+                 "len=%.2f/%.2f/%.2f/%.2f",
                  (now - _testStart) / 1000.0,
                  phaseName(_phase),
                  _s,
@@ -475,7 +476,11 @@ void DragTest::update() {
                  adc[_TL],
                  adc[_TR],
                  adc[_BL],
-                 adc[_BR]);
+                 adc[_BR],
+                 Maslow.axis[_TL].getPosition(),
+                 Maslow.axis[_TR].getPosition(),
+                 Maslow.axis[_BL].getPosition(),
+                 Maslow.axis[_BR].getPosition());
         log_info(buf);
     }
 
@@ -571,12 +576,14 @@ void DragTest::service() {
         _phase = Phase::Off;
         return;
     }
+    // ltl..lbr are the belts' encoder lengths, so a sample's lengths and currents can be fitted
+    // against anchor positions without the start line
     const Sample& smp = _samples[_dumpIdx++];
-    char          buf[300];
+    char          buf[360];
     snprintf(buf,
              sizeof(buf),
-             "TDRAG s t=%.3f ph=%s s=%.2f se=%.2f tl=%.2f tr=%.2f bl=%.2f br=%.2f ctl=%d ctr=%d cbl=%d cbr=%d atl=%u atr=%u abl=%u abr=%u "
-             "o%s=%.2f o%s=%.2f r%s=%.2f r%s=%.2f d%s=%.2f d%s=%.2f",
+             "TDRAG s t=%.3f ph=%s s=%.2f se=%.2f tl=%.2f tr=%.2f bl=%.2f br=%.2f ltl=%.2f ltr=%.2f lbl=%.2f lbr=%.2f "
+             "ctl=%d ctr=%d cbl=%d cbr=%d atl=%u atr=%u abl=%u abr=%u o%s=%.2f o%s=%.2f r%s=%.2f r%s=%.2f d%s=%.2f d%s=%.2f",
              smp.t / 1000.0,
              phaseName(Phase(smp.phase)),
              smp.s / 100.0,
@@ -585,6 +592,10 @@ void DragTest::service() {
              smp.pos[_TR] / 100.0,
              smp.pos[_BL] / 100.0,
              smp.pos[_BR] / 100.0,
+             _len0[_TL] + smp.pos[_TL] / 100.0,
+             _len0[_TR] + smp.pos[_TR] / 100.0,
+             _len0[_BL] + smp.pos[_BL] / 100.0,
+             _len0[_BR] + smp.pos[_BR] / 100.0,
              smp.cmd[_TL],
              smp.cmd[_TR],
              smp.cmd[_BL],
