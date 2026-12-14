@@ -141,7 +141,9 @@ Format: **title** — what goes wrong, where, and how we found it.
   file. The handler does compare the `<name>S` size field, but only in `uploadEnd()`, which runs on
   the final chunk (`WebUIServer.cpp:1056-1061`, `:1416`). So the likely story is a transfer that
   stopped before its last chunk, with the partial file left in place and a success reply anyway.
-  Not confirmed. A short upload leaves a broken UI on the machine (the web UI's file page would
+  Not confirmed. It happened again on 2026-12-14, the same way (right after the firmware reboot), and
+  the stored file was again exactly 95,662 bytes, so the cutoff looks repeatable, not a random
+  dropout; a re-upload a minute later was whole again. A short upload leaves a broken UI on the machine (the web UI's file page would
   too). To do: find why the reply said success; delete a partial file when an upload doesn't
   finish; in the script, retry an upload once when its read-back doesn't match.
 - [ ] **`flash-maslow.sh usb` is broken with esptool 5.** `pio pkg exec` runs PlatformIO's
