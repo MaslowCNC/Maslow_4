@@ -201,6 +201,24 @@ static bool ownZMove() {
            g_tool_state == MachineState::UnloadingTool;
 }
 
+// The tool sub-machine state for the status line's Z: field, the same codes as the ESP32 spindle's
+// toolStateCode().  The XY board reports it to clients as the status report's TS: field
+// (docs/protocol.md), so keep the numbers stable:
+//   2 = homing (also Booting: the power-up homing starts on its own), 1 = needs homing,
+//   3 = tool loaded, 4 = no tool, 5 = loading a tool, 6 = removing the tool.
+static uint8_t toolStateCode() {
+    switch (g_tool_state) {
+        case MachineState::NeedsHoming: return 1;
+        case MachineState::Booting:
+        case MachineState::Homing: return 2;
+        case MachineState::IdleToolLoaded: return 3;
+        case MachineState::IdleToolUnloaded: return 4;
+        case MachineState::LoadingTool: return 5;
+        case MachineState::UnloadingTool: return 6;
+        default: return 0;
+    }
+}
+
 static const char* machineStateName(MachineState s) {
     switch (s) {
         case MachineState::Booting: return "Booting";
@@ -494,8 +512,10 @@ static void sendStatus() {
     const char* state = g_fault_code ? "FAULT" : (foc::enabled() ? "RUN" : "IDLE");
     float       rpm   = foc::enabled() ? foc::speedCommandRpm() : 0.0f;
     char        line[64];
-    int         n = snprintf(line, sizeof(line), "T:%s,P:%.1f,R:%.0f,F:%u,L:%u\n", state, rad2deg(foc::phaseCurrent()),
-                             rpm, (unsigned)g_fault_code, (unsigned)g_load_warn_mask);
+    // Z: the tool state (toolStateCode()), last so the XY board's F: parsing is unaffected.
+    int         n = snprintf(line, sizeof(line), "T:%s,P:%.1f,R:%.0f,F:%u,L:%u,Z:%u\n", state,
+                             rad2deg(foc::phaseCurrent()), rpm, (unsigned)g_fault_code, (unsigned)g_load_warn_mask,
+                             (unsigned)toolStateCode());
     linkWriteIfRoom(line, n);
 }
 
