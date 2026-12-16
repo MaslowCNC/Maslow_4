@@ -37,6 +37,18 @@ test("setSettings saves the changed machine settings, logs them with $CO, and re
   assert.match(sim.getState().log.at(-1), /Not sent: Scale/);
 });
 
+test("a bit pulled back out while loading ends with no tool, and the board watches for the next one", () => {
+  const sim = createSimulator();
+  sim.send("watchForTool");
+  const pick = (text) => sim.getState().pending.options.find(o => o.label.startsWith(text)).apply();
+  pick("Bit inserted");
+  assert.equal(sim.getState().tool, "loading");
+  pick("Bit pulled back out");
+  assert.equal(sim.getState().tool, "none");
+  assert.equal(sim.getState().pending.title, "Waiting for the bit");
+  assert.ok(sim.getState().log.some(l => l.includes("pulled out before it seated")));
+});
+
 // Retract, then Extend, with Extend distance mm
 function extending(mm) {
   const sim = createSimulator();
