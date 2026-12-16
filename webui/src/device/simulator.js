@@ -1,4 +1,7 @@
-import { COMMANDS } from "./commands.js";
+// The command table (commands.js) is documentation plus a debug log line per action: loaded only on the dev
+// server, so its notes don't ship in the board's page. Node tests have no import.meta.env.
+let COMMANDS = {};
+if (import.meta.env?.DEV) import("./commands.js").then(m => { COMMANDS = m.COMMANDS; });
 import { stateAfterStop, stoppedResult } from "../flow/stop.js";
 import { restarted, spindleFault, wrongEncoderTeeth, encoderTeethSaved } from "../flow/incidents.js";
 import { encoderTeethCheck, encoderTeethCommands } from "./encoderteeth.js";
