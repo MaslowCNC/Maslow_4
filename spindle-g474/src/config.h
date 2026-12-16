@@ -205,9 +205,21 @@ constexpr uint32_t BOOT_HOMING_DELAY_MS = 1000;
 constexpr float Z_TOOL_LOAD_MAX_MM = 200.0f;
 constexpr float Z_TOOL_LOAD_MAX_RAD = Z_TOOL_LOAD_MAX_MM * PHASE_DEG_PER_MM * (float)M_PI / 180.0f;
 constexpr uint32_t Z_TOOL_LOAD_CONFIRM_MS = 400;
+// A bit pulled back out by hand clears the beam just as a seated one does, so a clear beam alone can't
+// say the bit is in.  Once the beam has stayed clear, the Z raises by the distance it lowered since the
+// beam cleared, plus this margin: a seated bit breaks the beam again on the way up (the Z then lowers
+// back to where it seated, so the Z zero is the same as before), and a beam that stays clear means the
+// bit came out.  As on the ESP32 spindle (spindle/src/config.h).
+constexpr float Z_TOOL_CHECK_MARGIN_MM = 3.0f;
 constexpr float Z_TOOL_REMOVE_MAX_MM = 150.0f;
 constexpr float Z_TOOL_REMOVE_MAX_RAD = Z_TOOL_REMOVE_MAX_MM * PHASE_DEG_PER_MM * (float)M_PI / 180.0f;
 constexpr uint32_t Z_TOOL_REMOVE_CONFIRM_MS = 500;
+// Z ceiling with a tool loaded: home (phase 0) is where homing stopped at the top-of-travel beam, and
+// raising past it is the motion Remove tool uses to push the bit out.  A Z target from the XY board more
+// than this far above home is held at home instead (setPhaseTargetDeg).  The margin keeps a target right
+// at the beam edge from tripping it.  As on the ESP32 spindle.
+constexpr float Z_CEILING_MARGIN_MM  = 1.5f;
+constexpr float Z_CEILING_MARGIN_RAD = Z_CEILING_MARGIN_MM * PHASE_DEG_PER_MM * (float)M_PI / 180.0f;
 
 // ---- Link ----
 constexpr uint32_t LINK_BAUD = 115200;
