@@ -8,7 +8,9 @@
 #include "USBHostDriver.h"
 #include "Report.h"
 
+#    if MAX_N_USB_CDC
 extern "C" bool tusb_inited(void);
+#    endif
 
 namespace {
     UartFactory::InstanceBuilder<UsbHostUart> registration("usb_host");
@@ -24,6 +26,7 @@ UsbHostUart::~UsbHostUart() {
 }
 
 void UsbHostUart::begin() {
+#    if MAX_N_USB_CDC
     // USB host and CDC share the same physical port.
     // CDC is NVS-controlled and must be explicitly disabled before USB host
     // can take over — this prevents the config file from killing the only
@@ -33,6 +36,7 @@ void UsbHostUart::begin() {
                   "WARNING: this will disable the native USB serial console.");
         return;
     }
+#    endif
 
     _driver = new USBHostDriver();
     _driver->init(_baud);

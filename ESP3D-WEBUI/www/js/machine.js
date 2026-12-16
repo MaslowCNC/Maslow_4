@@ -735,23 +735,6 @@ const machine = (() => {
 		});
 	};
 
-	/**
-	 * Clear an alarm ($X). Done when a status report shows the machine out of Alarm. The belt
-	 * positions may not be right after an alarm; the caller should say so.
-	 */
-	const clearAlarm = () => {
-		if (state.grbl !== "Alarm") {
-			return notReady("clear alarm", `No alarm to clear (machine is ${state.grbl || "unknown"})`);
-		}
-		return operation("clear alarm", async ({ accept, resolve, ended }) => {
-			await sendLine("$X");
-			accept();
-			wsCommands.sendRealtime(0x3f);
-			await waitFor((s) => s.grbl !== "Alarm", { what: "clear alarm", ended });
-			resolve();
-		});
-	};
-
 	/** Feed hold a running program. Done when the hold has completed (Hold:0). */
 	const pause = () => {
 		if (state.grbl !== "Run") {
@@ -780,6 +763,33 @@ const machine = (() => {
 			await waitFor((s) => s.grbl === "Run" || s.grbl === "Idle", {
 				failIf: (s) => s.grbl === "Alarm",
 				what: "resume",
+				ended,
+			});
+			resolve();
+		});
+	};
+
+	/**
+	 * Clear an alarm ($X). Done once the machine has left Alarm. If the cause is still there (an
+	 * unrecognised board, say), the firmware keeps it in Alarm and this fails.
+	 */
+	const clearAlarm = () => {
+		if (state.grbl !== "Alarm") {
+			return notReady("clear alarm", `No alarm to clear (machine is ${state.grbl || "unknown"})`);
+		}
+		return operation("clear alarm", async ({ accept, resolve, ended }) => {
+			await sendLine("$X");
+			accept();
+			// A report already on its way when the ok arrived can be from before the unlock, so
+			// staying in Alarm is only concluded from the second report after the ok. Ask for one
+			// now; the UI's 1 s probe brings the next.
+			const countAtOk = statusCount;
+			wsCommands.sendRealtime(0x3f);
+			await waitFor((s) => s.grbl !== "Alarm" && statusCount > countAtOk, {
+				failIf: (s) => s.grbl === "Alarm" && statusCount - countAtOk >= 2,
+				failDetail: () => "The machine is still in alarm. The message log says why",
+				timeoutMs: START_WAIT_MS,
+				what: "clear alarm",
 				ended,
 			});
 			resolve();
@@ -881,10 +891,25 @@ const machine = (() => {
 		if (typeof path !== "string" || !path) {
 			throw new TypeError(`machine.runFile: path must be a file path, got ${path}`);
 		}
-		if (state.maslow !== MASLOW.READY_TO_CUT) {
-			return notReady("run file", `Can't run ${path}: belt lengths are unknown (machine not ready to cut)`);
+		const why = notReadyToCut();
+		if (why) {
+			return notReady("run file", `Can't run ${path}: ${why}`);
 		}
 		return jobOperation("run file", `$SD/Run=${path}`, path);
+	};
+
+	/** Why a job can't start now, as the next step to take, or "" when it can. */
+	const notReadyToCut = () => {
+		if (state.grbl === "Alarm") {
+			return "the machine is in alarm. Clear the alarm first";
+		}
+		if (state.maslow === MASLOW.EXTENDEDOUT) {
+			return "the belts need tension. Apply Tension first";
+		}
+		if (state.maslow !== MASLOW.READY_TO_CUT) {
+			return "belt lengths are unknown (machine not ready to cut)";
+		}
+		return "";
 	};
 
 	/**
@@ -899,8 +924,9 @@ const machine = (() => {
 		if (!Number.isInteger(fromLine) || fromLine < 1) {
 			throw new TypeError(`machine.resumeFile: line must be a whole number from 1, got ${fromLine}`);
 		}
-		if (state.maslow !== MASLOW.READY_TO_CUT) {
-			return notReady("resume file", `Can't resume ${path}: belt lengths are unknown (machine not ready to cut)`);
+		const why = notReadyToCut();
+		if (why) {
+			return notReady("resume file", `Can't resume ${path}: ${why}`);
 		}
 		return jobOperation("resume file", `$SD/RunFrom=${fromLine},${path}`, path);
 	};

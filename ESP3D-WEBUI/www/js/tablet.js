@@ -761,10 +761,13 @@ const showStoppedJob = (s) => {
       el.style.display = want;
     }
   };
+  // In Alarm the status (showing Alarm) keeps its place, because clicking it clears the alarm:
+  // [Resume from line N] [Stop] [Alarm]. Discard comes back once the alarm is cleared.
+  const alarmed = s.grbl === "Alarm";
   display(play, !showing);
-  display(status, !showing);
+  display(status, !showing || alarmed);
   display(resume, showing);
-  display(discard, showing);
+  display(discard, showing && !alarmed);
 };
 if (typeof machine !== "undefined") {
   machine.on("state", showStoppedJob);
@@ -1035,17 +1038,14 @@ function tabletShowMessage(msg, collecting) {
 
 function tabletShowResponse(response) { }
 
-const showAlarmRecoveryWarning = () => alertdlg(
-  "Alarm Reset",
-  "Maslow position may not be accurate. We suggest a Retract, Extend cycle after resetting the alarm.",
-  null,
-  translate_text_item("Continue")
-);
+// Clear an alarm from the status button (it shows Alarm) or the GRBL panel's clear button. After
+// an emergency stop the firmware has already left Ready to Cut, so the action button then offers
+// Apply Tension, which checks the belts before the job can be resumed.
+const clearAlarmFrom = (button) => runButtonAction(button, "Clear Alarm", () => machine.clearAlarm());
 
 function clearAlarm() {
-  if (getText('systemStatus') === 'Alarm') {
-    id('systemStatus').classList.remove('system-status-alarm')
-    SendPrinterCommand('$X', true, showAlarmRecoveryWarning, null, 114, 1)
+  if (typeof machineAlarmed === 'function' && machineAlarmed()) {
+    clearAlarmFrom(id('systemStatus'))
   }
 }
 
@@ -1824,7 +1824,7 @@ const handleMaslowActionButtonClick = () => {
   if (typeof maslowStatus === 'undefined') {
     return;
   }
-  
+
   // Execute action based on Maslow state
   switch (maslowStatus.state) {
     case 0: // UNKNOWN - Apply Tension if some belt lengths are known, else Retract
@@ -1881,7 +1881,9 @@ const tabletCalOpenOptionalSettings = () => openModal("optional-settings-popup")
 // report), not its own click history: a job or a stop also turns the spindle on and off, and a
 // button that only remembered its last click would send M3 to a spindle that is already running.
 let tabletSpindleOn = false;
-const TABLET_SPINDLE_RPM = 12000; // the spindle board's top commanded speed
+// Spindle On speed: the 36 V board's G474 drive runs to 24000 RPM (20000 leaves voltage headroom for a cut); the 24 V
+// Mini's spindle board tops out at 12000.
+const tabletSpindleRpm = () => (maslowBoard === "unified36v" ? 20000 : 12000);
 
 const tabletShowSpindleState = (on) => {
   tabletSpindleOn = on;
@@ -1898,8 +1900,9 @@ const tabletToggleSpindle = () => {
     sendCommand("M5");
     addMessage("Spindle OFF");
   } else {
-    sendCommand(`M3 S${TABLET_SPINDLE_RPM}`);
-    addMessage(`Spindle ON (${TABLET_SPINDLE_RPM} RPM)`);
+    const rpm = tabletSpindleRpm();
+    sendCommand(`M3 S${rpm}`);
+    addMessage(`Spindle ON (${rpm} RPM)`);
   }
   tabletShowSpindleState(!tabletSpindleOn);
 };

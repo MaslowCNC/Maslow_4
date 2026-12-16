@@ -257,7 +257,17 @@ const updateDynamicButtons = () => {
 			calibrateButton.style.backgroundColor = greyBackground;
 			break;
 	}
-	
+
+	// An alarm outranks the calibration state: the machine won't move until it is cleared, which
+	// clicking the status button (showing Alarm) does.
+	if (machineAlarmed()) {
+		stateLabel.innerHTML = "State: Alarm";
+		if (mainStateLabel) {
+			mainStateLabel.innerHTML = "State: Alarm";
+			if (mainStateLabelContainer) mainStateLabelContainer.style.backgroundColor = redBackground;
+		}
+	}
+
 	// Update the new Maslow action button when state changes
 	if (typeof updateMaslowActionButton === 'function') {
 		updateMaslowActionButton();
@@ -344,6 +354,26 @@ const setMaslowState = (state) => {
 	}
 	return true;
 };
+
+/** True while the status report says Alarm: nothing moves until the alarm is cleared. */
+const machineAlarmed = () => typeof machine !== "undefined" && machine.state.grbl === "Alarm";
+
+// The state label shows an alarm over the calibration state, so redraw it when the machine goes
+// into or out of Alarm, not only when MS changes. If the same report also changed MS (an emergency
+// stop leaves Ready to Cut), setMaslowState() redraws once grbl.js has read it; redrawing here
+// first would draw the old state, and Ready to Cut reloads the park settings.
+let maslowAlarmShown = false;
+if (typeof machine !== "undefined") {
+	machine.on("state", (s) => {
+		const alarmed = s.grbl === "Alarm";
+		if (alarmed !== maslowAlarmShown) {
+			maslowAlarmShown = alarmed;
+			if (maslowStateShown && s.maslow === maslowStatus.state) {
+				updateDynamicButtons();
+			}
+		}
+	});
+}
 
 /** Perform maslow specific-ish info message handling */
 const maslowInfoMsgHandling = (msg) => {
