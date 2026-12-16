@@ -142,6 +142,24 @@ describe("belt operations", () => {
     await op;
   });
 
+  test("retract ending in UNKNOWN (a belt wasn't zeroed) fails it", async () => {
+    reply(idle(4));
+    const op = g.machine.retractBelts();
+    reply("ok", home(1));
+    await tick();
+    reply("[MSG:ERR: Retract stopped: the Bottom Left belt was not zeroed because its encoder failed 9 of 812 reads while the belt was pulled in. Check its encoder cable, then Retract All again]", idle(0));
+    await expect(op).rejects.toMatchObject({ reason: "failed", detail: "retract belts failed: now UNKNOWN" });
+  });
+
+  test("calibrate stopped by a failing encoder (UNKNOWN) fails it", async () => {
+    reply(idle(4));
+    const op = g.machine.calibrate();
+    reply("ok", home(6));
+    await tick();
+    reply(idle(0));
+    await expect(op).rejects.toMatchObject({ reason: "failed", detail: "calibrate failed: now UNKNOWN" });
+  });
+
   test("a refused request fails after two fresh reports show no change", async () => {
     reply(idle(0));
     const op = g.machine.extendBelts();
@@ -156,6 +174,31 @@ describe("belt operations", () => {
     reply(idle(0));
     await expect(op).rejects.toMatchObject({ reason: "failed", detail: "extend belts didn't start: the machine stayed in UNKNOWN" });
     await expect(op.accepted).resolves.toBeUndefined();
+  });
+
+  test("done extending: sends $EXTDONE, done when EXTENDEDOUT and Idle, and ends the extend", async () => {
+    reply(idle(2));
+    const extend = g.machine.extendBelts();
+    reply("ok", home(3));
+    await tick();
+    const op = g.machine.doneExtending();
+    let done = false;
+    op.then(() => (done = true));
+    expect(lastSent()).toBe("$EXTDONE\n");
+    reply("ok", home(3)); // a report from before the command
+    await tick();
+    expect(done).toBe(false);
+    reply(idle(4));
+    await op;
+    await extend;
+    expect(g.machine.runningCount()).toBe(0);
+  });
+
+  test("done extending refused when not extending", async () => {
+    reply(idle(7));
+    const op = g.machine.doneExtending();
+    reply("error:3");
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 3 });
   });
 
   test("apply tension falling back to EXTENDEDOUT fails it", async () => {
@@ -360,6 +403,67 @@ describe("stop, pause, resume", () => {
   });
 });
 
+describe("alarms", () => {
+  // After an emergency stop the firmware reports Alarm and has already left Ready to Cut
+  const alarm = "<Alarm|MPos:0,0,0|FS:0,0|MS:4>";
+  const idle = "<Idle|MPos:0,0,0|FS:0,0|MS:4>";
+
+  test("clear alarm sends $X and is done once a report after the ok has left Alarm", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    let done = false;
+    op.then(() => (done = true));
+    expect(lastSent()).toBe("$X\n");
+    reply("ok");
+    await op.accepted;
+    expect(lastSent()).toBe("?"); // asks for a fresh report
+    reply(alarm); // already on its way before the unlock
+    await tick();
+    expect(done).toBe(false);
+    reply("[MSG:Caution: Unlocked]", idle);
+    await op;
+    expect(g.machine.runningCount()).toBe(0);
+  });
+
+  test("clear alarm fails if the machine is still in Alarm two reports after the ok", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    reply("ok");
+    await op.accepted;
+    reply(alarm, alarm);
+    await expect(op).rejects.toMatchObject({
+      reason: "failed",
+      detail: "The machine is still in alarm. The message log says why",
+    });
+  });
+
+  test("a refused $X (a config alarm) rejects with its error code", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    reply("error:152");
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 152 });
+    await expect(op.accepted).rejects.toMatchObject({ reason: "rejected" });
+  });
+
+  test("a job can't start or resume in Alarm, nor before Apply Tension, and says what to do", async () => {
+    reply(alarm);
+    await expect(g.machine.runFile("/part.nc")).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't run /part.nc: the machine is in alarm. Clear the alarm first",
+    });
+    await expect(g.machine.resumeFile("/part.nc", 12)).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't resume /part.nc: the machine is in alarm. Clear the alarm first",
+    });
+    reply(idle);
+    await expect(g.machine.resumeFile("/part.nc", 12)).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't resume /part.nc: the belts need tension. Apply Tension first",
+    });
+    expect(g.ws_source.sent).toEqual([]);
+  });
+});
+
 describe("settings and failures", () => {
   test("getSetting returns the value from the reply", async () => {
     const op = g.machine.getSetting("kinematics/MaslowKinematics/fixedZ");
@@ -373,6 +477,35 @@ describe("settings and failures", () => {
     expect(lastSent()).toBe("$/Maslow_Park_Z=2\n");
     reply("ok");
     await op;
+  });
+
+  test("setFlashSetting keeps spaces and backslashes, and escapes % for the firmware's decode", async () => {
+    const op = g.machine.setFlashSetting("Sta/SSID", "My Home\\Net 5G");
+    expect(lastSent()).toBe("$Sta/SSID=My Home\\Net 5G\n");
+    reply("ok");
+    await op;
+    const pw = g.machine.setFlashSetting("Sta/Password", "100% sure pass");
+    expect(lastSent()).toBe("$Sta/Password=100%25 sure pass\n");
+    reply("ok");
+    await pw;
+  });
+
+  test("a refused setting says why in plain words", async () => {
+    const op = g.machine.setFlashSetting("Hostname", "maslow2");
+    reply("error:8");
+    await expect(op).rejects.toMatchObject({
+      reason: "rejected",
+      code: 8,
+      detail: expect.stringContaining("can't change settings while the machine is moving"),
+    });
+    const cfg = g.machine.setSetting("Maslow_Park_Z", 2);
+    reply("error:999");
+    await expect(cfg).rejects.toMatchObject({ code: 999, detail: "the machine refused it (error 999)" });
+  });
+
+  test("a value with a line break is refused without sending", async () => {
+    await expect(g.machine.setFlashSetting("AP/SSID", "a\nb")).rejects.toMatchObject({ reason: "not-ready" });
+    expect(g.ws_source.sent.length).toBe(0);
   });
 
   test("not-sent when the socket is closed", async () => {

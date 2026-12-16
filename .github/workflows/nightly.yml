@@ -1,0 +1,276 @@
+name: Nightly Firmware
+
+# Once a day, if anything that ships in the firmware changed on Maslow-Main since the last nightly,
+# builds it and publishes it as the one rolling GitHub release tagged "nightly", named
+# "Nightly YYYY-MM-DD (<commit>)". The web UI offers that release only to machines
+# whose Preferences > Update stream is "Nightly (latest)" (checkupdatesdlg.js).
+#
+# What a run may touch, and nothing else:
+#   - the "nightly" tag, which it moves to the built commit
+#   - the "nightly" release (always a pre-release, never "Latest") and its assets
+#   - the "nightly-web-assets" branch, which holds only web-assets/nightly/ and is force-pushed as
+#     a single commit, so nightly binaries never pile up in Maslow-Main's history
+# It never writes to versioned releases, web-assets/latest/ or Maslow-Main, so it can't collide
+# with release.yml.
+
+on:
+  schedule:
+    - cron: '0 5 * * *'  # 05:00 UTC, about midnight US Eastern
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Build even if nothing changed since the last nightly'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  NIGHTLY_BRANCH: Maslow-Main
+  NIGHTLY_TAG: nightly
+  MIRROR_BRANCH: nightly-web-assets
+  # A nightly is built only when one of these changed since the commit the nightly tag points at.
+  SHIPPED_PATHS: >-
+    firmware webui ESP3D-WEBUI release-manifest.json scripts/package_release.py scripts/release
+    .github/workflows/nightly.yml .github/workflows/build-firmware.yml
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      matrix: ${{ steps.meta.outputs.matrix }}
+      changed: ${{ steps.changed.outputs.changed }}
+      date: ${{ steps.meta.outputs.date }}
+    steps:
+      - name: Only build the nightly branch
+        if: github.ref != format('refs/heads/{0}', env.NIGHTLY_BRANCH)
+        run: |
+          echo "Nightlies are built from $NIGHTLY_BRANCH only, not $GITHUB_REF." >&2
+          exit 1
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check for changes since the last nightly
+        id: changed
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.force }}" = "true" ]; then
+            echo "Forced build."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif ! git rev-parse -q --verify "refs/tags/$NIGHTLY_TAG" >/dev/null; then
+            echo "No nightly yet."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet "refs/tags/$NIGHTLY_TAG" "$GITHUB_SHA" -- $SHIPPED_PATHS; then
+            echo "Nothing shipped changed since $(git rev-parse --short "refs/tags/$NIGHTLY_TAG"); no nightly today."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --stat "refs/tags/$NIGHTLY_TAG" "$GITHUB_SHA" -- $SHIPPED_PATHS | tail -1
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve commit and target matrix
+        id: meta
+        run: |
+          set -euo pipefail
+          MATRIX="$(python3 -c "import json, pathlib; manifest = json.loads(pathlib.Path('release-manifest.json').read_text()); print(json.dumps([target['env'] for target in manifest['targets']]))")"
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u '+%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+          echo "Nightly for $GITHUB_SHA using targets: $MATRIX"
+
+  # A newer run cancels a build that is still running.
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    concurrency:
+      group: nightly-build
+      cancel-in-progress: true
+    uses: ./.github/workflows/build-firmware.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+      branch: Maslow-Main
+      matrix: ${{ needs.prepare.outputs.matrix }}
+
+  # Publishing is never cancelled half way: runs queue, and a newer pending run replaces an older one.
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: nightly-publish
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      BUILD_DATE: ${{ needs.prepare.outputs.date }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download staged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-input-*
+          path: release-staging
+          merge-multiple: true
+
+      - name: Package nightly assets
+        run: |
+          python3 scripts/package_release.py \
+            --manifest release-manifest.json \
+            --source-dir release-staging \
+            --dist-dir dist/release \
+            --version "$NIGHTLY_TAG" \
+            --tag "$NIGHTLY_TAG"
+          ls -lah dist/release
+
+      # The web UI reads the "Commit:" line to decide whether this nightly is newer than the
+      # machine's build (checkupdatesdlg.js, releaseCommit). Keep its format.
+      - name: Write release notes
+        run: |
+          set -euo pipefail
+          DESCRIBE="$(git describe --tags --always --exclude "$NIGHTLY_TAG" "$SHA")"
+          LAST_TAG="$(git describe --tags --abbrev=0 --exclude "$NIGHTLY_TAG" "$SHA" 2>/dev/null || true)"
+          {
+            echo "Automated build of the newest $NIGHTLY_BRANCH. It has not been tested: install it only if you want the newest changes and can go back to a release if something breaks."
+            echo
+            echo "Commit: $SHA"
+            echo "Version: $DESCRIBE"
+            echo "Built: $BUILD_DATE"
+            if [ -n "$LAST_TAG" ]; then
+              echo
+              echo "Changes since $LAST_TAG: https://github.com/$GITHUB_REPOSITORY/compare/$LAST_TAG...$SHA"
+            fi
+          } > dist/release-notes.md
+          cat dist/release-notes.md
+
+      # Mirror first: the release notes then never name a commit the mirror doesn't have yet.
+      # raw.githubusercontent.com serves this branch with CORS headers, which release assets lack.
+      - name: Mirror nightly assets
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="$PWD/dist/release"
+          STAGED_DIR="$PWD/release-staging"
+          MIRROR="$RUNNER_TEMP/mirror"
+          OUT_DIR="$MIRROR/web-assets/$NIGHTLY_TAG"
+          mkdir -p "$OUT_DIR"
+
+          cp "$SOURCE_DIR/firmware.bin" "$SOURCE_DIR/index.html.gz" "$OUT_DIR/"
+          # The browser installer (docs/firmware-installer/) also needs the images a USB install writes.
+          cp "$STAGED_DIR/targets/wifi_s3/bootloader.bin" "$OUT_DIR/bootloader.bin"
+          cp "$STAGED_DIR/targets/wifi_s3/partitions.bin" "$OUT_DIR/partitions.bin"
+          cp "$STAGED_DIR/common/boot_app0.bin" "$OUT_DIR/boot_app0.bin"
+          cp "$STAGED_DIR/targets/wifi_s3/littlefs.bin" "$OUT_DIR/littlefs.bin"
+
+          python3 - "$OUT_DIR" <<'PY'
+          import hashlib, json, os, sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          out_dir = Path(sys.argv[1])
+          files = sorted(p for p in out_dir.iterdir() if p.name != "manifest.json")
+          manifest = {
+              "tag_name": os.environ["NIGHTLY_TAG"],
+              "commit": os.environ["SHA"],
+              "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "files": {
+                  p.name: {"sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "size_bytes": p.stat().st_size}
+                  for p in files
+              },
+          }
+          (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+          cat "$OUT_DIR/manifest.json"
+
+          cd "$MIRROR"
+          git init -q -b "$MIRROR_BRANCH"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add web-assets
+          git commit -q -m "Nightly web assets for $SHA"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$MIRROR_BRANCH"
+
+      - name: Move the nightly tag to this commit
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$NIGHTLY_TAG" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$NIGHTLY_TAG" -f sha="$SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$NIGHTLY_TAG" -f sha="$SHA" >/dev/null
+          fi
+          echo "$NIGHTLY_TAG -> $SHA"
+
+      - name: Update the nightly release
+        run: |
+          set -euo pipefail
+          # checkupdatesdlg.js shows this name as the nightly's version.
+          TITLE="Nightly $BUILD_DATE ($(git rev-parse --short=9 "$SHA"))"
+          NOTES_FILE='dist/release-notes.md'
+
+          mapfile -t desired_assets < <(
+            python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          manifest = json.loads(Path('release-manifest.json').read_text())
+          tag = os.environ['NIGHTLY_TAG']
+          targets = manifest.get('targets', [])
+          for template in manifest.get('required_release_assets', []) + manifest.get('optional_release_assets', []):
+              envs = [t['env'] for t in targets] if ('{env}' in template or '{target}' in template) else [targets[0]['env'] if targets else '']
+              for env in envs:
+                  print(template.format(env=env, target=env, version=tag, tag=tag))
+          PY
+          )
+
+          files_to_upload=()
+          for asset in "${desired_assets[@]}"; do
+            if [ -f "dist/release/$asset" ]; then
+              files_to_upload+=("dist/release/$asset")
+            else
+              echo "Optional or missing asset not uploaded: $asset"
+            fi
+          done
+          for required in firmware.bin index.html.gz; do
+            [ -f "dist/release/$required" ] || { echo "Missing required asset $required" >&2; exit 1; }
+          done
+
+          # Always a pre-release and never "Latest": the Release stream must not see it, and the
+          # Experimental stream skips the tag "nightly" by name.
+          if gh release view "$NIGHTLY_TAG" >/dev/null 2>&1; then
+            gh release edit "$NIGHTLY_TAG" --title "$TITLE" --notes-file "$NOTES_FILE" --prerelease --latest=false
+            existing_assets="$(gh release view "$NIGHTLY_TAG" --json assets --jq '.assets[].name')"
+            while IFS= read -r asset <&3; do
+              [ -n "$asset" ] || continue
+              if ! printf '%s\n' "${desired_assets[@]}" | grep -Fxq "$asset"; then
+                echo "Deleting stale asset $asset"
+                gh release delete-asset "$NIGHTLY_TAG" "$asset" --yes
+              fi
+            done 3<<<"$existing_assets"
+          else
+            gh release create "$NIGHTLY_TAG" --verify-tag --title "$TITLE" --notes-file "$NOTES_FILE" --prerelease --latest=false
+          fi
+
+          gh release upload "$NIGHTLY_TAG" "${files_to_upload[@]}" --clobber
+
+          # Check the flags stuck.
+          read -r tag prerelease <<<"$(gh release view "$NIGHTLY_TAG" --json tagName,isPrerelease --jq '"\(.tagName) \(.isPrerelease)"')"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [ "$tag" != "$NIGHTLY_TAG" ] || [ "$prerelease" != "true" ] || [ "$latest" = "$NIGHTLY_TAG" ]; then
+            echo "Nightly release flags are wrong: tag=$tag prerelease=$prerelease latest=$latest" >&2
+            exit 1
+          fi

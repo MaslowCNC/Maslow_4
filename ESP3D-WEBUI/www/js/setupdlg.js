@@ -148,16 +148,16 @@ function enablestep2() {
         "<br/>",
         spacer(),
         div("setup_STA"),
-        item("What access point ESP need to be connected to:", EP_STA_SSID, actions),
+        item("Network to join (WiFi name, Sta/SSID):", EP_STA_SSID, actions),
         translate_text_item("You can use scan button, to list available access points."),
         "<br/>",
         spacer(),
-        item("Password to join access point:", EP_STA_PASSWORD, actions),
+        item("Network to join: password (Sta/Password):", EP_STA_PASSWORD, actions),
         endDiv(),
         div("setup_AP"),
-        item("What is ESP access point SSID:", EP_AP_SSID, actions),
+        item("Maslow's own network: name (AP/SSID):", EP_AP_SSID, actions),
         spacer(),
-        item("Password for access point:", EP_AP_PASSWORD, actions),
+        item("Maslow's own network: password (AP/Password):", EP_AP_PASSWORD, actions),
         endDiv()
     ];
 

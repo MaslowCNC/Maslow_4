@@ -139,7 +139,8 @@ function replaceVersion() {
     console.log('Warning: Could not fetch tags or unshallow repository, version may be incomplete')
   }
   
-  var version = execSync('git describe --tags --always --dirty')
+  // The rolling "nightly" tag (nightly.yml) is not a version: never describe a build by it.
+  var version = execSync('git describe --tags --always --dirty --exclude nightly')
     .toString()
     .replace(/\r?\n|\r/g, '')
   

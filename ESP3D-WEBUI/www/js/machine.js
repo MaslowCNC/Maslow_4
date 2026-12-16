@@ -425,12 +425,35 @@ const machine = (() => {
 
 	// Belts and calibration
 	const retractBelts = () =>
-		maslowOperation("retract belts", "$ALL", { start: MASLOW.RETRACTING, success: MASLOW.RETRACTED });
+		maslowOperation("retract belts", "$ALL", {
+			start: MASLOW.RETRACTING,
+			success: MASLOW.RETRACTED,
+			// UNKNOWN: a belt wasn't zeroed because its encoder failed reads
+			failure: [MASLOW.UNKNOWN],
+		});
 	const extendBelts = () =>
 		maslowOperation("extend belts", "$EXT", {
 			start: MASLOW.EXTENDING,
 			success: MASLOW.EXTENDEDOUT,
 			failure: [MASLOW.UNKNOWN],
+		});
+	/**
+	 * Done extending: the user has attached all four belts. $EXTDONE ends Extend where the belts are,
+	 * as reaching Maslow_Extend_Dist does (with Extend distance 0 it's the only way Extend ends but
+	 * Stop). Done once the machine is EXTENDEDOUT and Idle, which also ends a running extendBelts().
+	 */
+	const doneExtending = () =>
+		operation("done extending", async ({ accept, resolve, ended }) => {
+			await sendLine("$EXTDONE");
+			accept();
+			// A report from just before the ok can still say EXTENDING
+			await waitFor((s) => s.maslow === MASLOW.EXTENDEDOUT && s.grbl === "Idle", {
+				failIf: (s) => s.grbl === "Alarm" || (s.maslow !== MASLOW.EXTENDING && s.maslow !== MASLOW.EXTENDEDOUT),
+				what: "done extending",
+				failDetail: (s) => `done extending failed: ${s.grbl === "Alarm" ? "machine alarmed" : `now ${stateName(s.maslow)}`}`,
+				ended,
+			});
+			resolve();
 		});
 	const applyTension = () =>
 		maslowOperation("apply tension", "$TKSLK", {
@@ -444,7 +467,8 @@ const machine = (() => {
 		maslowOperation("calibrate", "$CAL", {
 			start: MASLOW.CALIBRATION_IN_PROGRESS,
 			success: MASLOW.READY_TO_CUT,
-			failure: [MASLOW.EXTENDEDOUT],
+			// UNKNOWN: stopped because a belt's encoder failed reads
+			failure: [MASLOW.EXTENDEDOUT, MASLOW.UNKNOWN],
 		});
 	const releaseTension = () =>
 		maslowOperation("release tension", "$CMP", { start: MASLOW.RELEASE_TENSION, success: MASLOW.EXTENDEDOUT });
@@ -711,23 +735,6 @@ const machine = (() => {
 		});
 	};
 
-	/**
-	 * Clear an alarm ($X). Done when a status report shows the machine out of Alarm. The belt
-	 * positions may not be right after an alarm; the caller should say so.
-	 */
-	const clearAlarm = () => {
-		if (state.grbl !== "Alarm") {
-			return notReady("clear alarm", `No alarm to clear (machine is ${state.grbl || "unknown"})`);
-		}
-		return operation("clear alarm", async ({ accept, resolve, ended }) => {
-			await sendLine("$X");
-			accept();
-			wsCommands.sendRealtime(0x3f);
-			await waitFor((s) => s.grbl !== "Alarm", { what: "clear alarm", ended });
-			resolve();
-		});
-	};
-
 	/** Feed hold a running program. Done when the hold has completed (Hold:0). */
 	const pause = () => {
 		if (state.grbl !== "Run") {
@@ -762,6 +769,33 @@ const machine = (() => {
 		});
 	};
 
+	/**
+	 * Clear an alarm ($X). Done once the machine has left Alarm. If the cause is still there (an
+	 * unrecognised board, say), the firmware keeps it in Alarm and this fails.
+	 */
+	const clearAlarm = () => {
+		if (state.grbl !== "Alarm") {
+			return notReady("clear alarm", `No alarm to clear (machine is ${state.grbl || "unknown"})`);
+		}
+		return operation("clear alarm", async ({ accept, resolve, ended }) => {
+			await sendLine("$X");
+			accept();
+			// A report already on its way when the ok arrived can be from before the unlock, so
+			// staying in Alarm is only concluded from the second report after the ok. Ask for one
+			// now; the UI's 1 s probe brings the next.
+			const countAtOk = statusCount;
+			wsCommands.sendRealtime(0x3f);
+			await waitFor((s) => s.grbl !== "Alarm" && statusCount > countAtOk, {
+				failIf: (s) => s.grbl === "Alarm" && statusCount - countAtOk >= 2,
+				failDetail: () => "The machine is still in alarm. The message log says why",
+				timeoutMs: START_WAIT_MS,
+				what: "clear alarm",
+				ended,
+			});
+			resolve();
+		});
+	};
+
 	// Settings and status
 	/** Read a config value, e.g. getSetting("kinematics/MaslowKinematics/fixedZ") → "false". */
 	const getSetting = (path) =>
@@ -775,11 +809,64 @@ const machine = (() => {
 			resolve(hit.slice(prefix.length));
 		});
 
+	// Why the firmware refused a setting write, in plain words (firmware Error.h codes).
+	const SETTING_REFUSALS = {
+		2: "the value isn't valid for this setting (wrong format or length)",
+		3: "the machine doesn't know this setting",
+		8: "can't change settings while the machine is moving or busy. Wait until it's idle",
+		80: "the number is out of range for this setting",
+		81: "the value isn't valid for this setting",
+		100: "the board couldn't store it",
+		110: "not allowed (authentication failed)",
+		120: "another connection is running a job. Wait until it has finished",
+		152: "the machine refused the value as invalid (see the log for why)",
+	};
+	const SETTING_FAILURES = {
+		"not-sent": "not connected to the machine",
+		disconnected: "the connection dropped before the machine answered; refresh to see whether it was saved",
+		timeout: "the machine didn't answer; refresh to see whether it was saved",
+	};
+
+	/** Send a setting write; a failure's detail says why in plain words. */
+	const settingOperation = (name, line) =>
+		operation(name, async ({ resolve }) => {
+			try {
+				await sendLine(line);
+			} catch (err) {
+				const why =
+					err.reason === "rejected"
+						? (SETTING_REFUSALS[err.code] ?? `the machine refused it (error ${err.code})`)
+						: SETTING_FAILURES[err.reason];
+				if (why) {
+					err.detail = why;
+					err.message = `${name}: ${why}`;
+				}
+				throw err;
+			}
+			resolve();
+		});
+
+	const hasLineBreak = (value) => /[\r\n]/.test(String(value));
+
 	/** Set a config value (in memory; saveConfig() writes the config file). */
-	const setSetting = (path, value) => simpleOperation(`set ${path}`, `$/${path}=${value}`);
+	const setSetting = (path, value) =>
+		hasLineBreak(value)
+			? notReady(`set ${path}`, "a value can't contain a line break")
+			: settingOperation(`set ${path}`, `$/${path}=${value}`);
+
+	/**
+	 * Set a flash (NVS) setting by name, e.g. setFlashSetting("Sta/SSID", "My Network"). The
+	 * firmware stores it at once; network settings take effect after a restart. The value runs
+	 * to the end of the line, so spaces and backslashes arrive as typed; the firmware %-decodes
+	 * these values, so a literal % is sent as %25.
+	 */
+	const setFlashSetting = (name, value) =>
+		hasLineBreak(value)
+			? notReady(`set ${name}`, "a value can't contain a line break")
+			: settingOperation(`set ${name}`, `$${name}=${String(value).replaceAll("%", "%25")}`);
 
 	/** Write the running config to the config file. */
-	const saveConfig = () => simpleOperation("save config", "$CO");
+	const saveConfig = () => settingOperation("save config", "$CO");
 
 	/** Ask for a fresh status report (which carries the Maslow state), MINFO and G-code modes. */
 	const refreshStatus = () =>
@@ -804,10 +891,25 @@ const machine = (() => {
 		if (typeof path !== "string" || !path) {
 			throw new TypeError(`machine.runFile: path must be a file path, got ${path}`);
 		}
-		if (state.maslow !== MASLOW.READY_TO_CUT) {
-			return notReady("run file", `Can't run ${path}: belt lengths are unknown (machine not ready to cut)`);
+		const why = notReadyToCut();
+		if (why) {
+			return notReady("run file", `Can't run ${path}: ${why}`);
 		}
 		return jobOperation("run file", `$SD/Run=${path}`, path);
+	};
+
+	/** Why a job can't start now, as the next step to take, or "" when it can. */
+	const notReadyToCut = () => {
+		if (state.grbl === "Alarm") {
+			return "the machine is in alarm. Clear the alarm first";
+		}
+		if (state.maslow === MASLOW.EXTENDEDOUT) {
+			return "the belts need tension. Apply Tension first";
+		}
+		if (state.maslow !== MASLOW.READY_TO_CUT) {
+			return "belt lengths are unknown (machine not ready to cut)";
+		}
+		return "";
 	};
 
 	/**
@@ -822,8 +924,9 @@ const machine = (() => {
 		if (!Number.isInteger(fromLine) || fromLine < 1) {
 			throw new TypeError(`machine.resumeFile: line must be a whole number from 1, got ${fromLine}`);
 		}
-		if (state.maslow !== MASLOW.READY_TO_CUT) {
-			return notReady("resume file", `Can't resume ${path}: belt lengths are unknown (machine not ready to cut)`);
+		const why = notReadyToCut();
+		if (why) {
+			return notReady("resume file", `Can't resume ${path}: ${why}`);
 		}
 		return jobOperation("resume file", `$SD/RunFrom=${fromLine},${path}`, path);
 	};
@@ -1022,6 +1125,7 @@ const machine = (() => {
 		// belts and calibration
 		retractBelts,
 		extendBelts,
+		doneExtending,
 		applyTension,
 		calibrate,
 		releaseTension,
@@ -1056,6 +1160,7 @@ const machine = (() => {
 		// settings and status
 		getSetting,
 		setSetting,
+		setFlashSetting,
 		saveConfig,
 		refreshStatus,
 		// for building more actions and for tests

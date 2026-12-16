@@ -35,7 +35,8 @@
 .pt-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pt-tools .tgl { min-height: 36px; }
 .pt-draw { position: relative; flex: 1 1 auto; min-height: 160px; background: var(--panel); border-radius: 12px; overflow: hidden; }
-.pt-draw .framesvg { position: absolute; inset: 0; }
+.pt-draw .framesvg, .pt-draw .tpview { position: absolute; inset: 0; }
+.pt-draw .tpzoom .tgl { width: 36px; min-height: 36px; }
 
 .pt-jog, .pt-files, .pt-info, .pt-macros { display: grid; gap: 10px; align-content: start; }
 .pt-jog .note { margin: 0; }

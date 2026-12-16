@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { SCREENS, isSetup, stepName } from "../flow/screens.js";
+import { stopActs } from "../flow/stop.js";
 import { ask, mainActions } from "../flow/asks.jsx";
 import { Btn, AppHeader, Activity, ModePill, progress, Segs, StepArt, Frame, VisReadouts, LogView, CommandBox, SaveLogBtn, JogPad, DetailCards, DetailsBody, FilesBody, jogLock, BackArrow, mainButtons } from "./parts.jsx";
 import { GcodeView, LogSwitch, useLogTab } from "./gcodeview.jsx";
@@ -49,7 +50,7 @@ function FrameTab({ k, ctx }) {
     </div>
     <div class="pt-draw">
       {view === "3d" ? <Toolpath3D d={ctx.d} />
-        : <Frame k={k} d={ctx.d} view={view} showLengths={belts} showCurrents={motors} showWorkspace={ws} tolerance={ctx.tolerance} sledMass={ctx.sledMass} />}
+        : <Frame k={k} d={ctx.d} view={view} showLengths={belts} showCurrents={motors} showWorkspace={ws} tolerance={ctx.tolerance} sledMass={ctx.sledMass} trace={ctx.trace} />}
       {view !== "frame" && <VisReadouts d={ctx.d} belts={belts} motors={motors} />}
     </div>
     {(s.nopos || s.stale) && <span class="note">{s.nopos && s.moving ? "Position isn't live while the belts move" : s.stale ? "Last known position" : ""}</span>}
@@ -127,7 +128,7 @@ export function Phone({ k, ctx, onSettings, overlay }) {
     {overlay}
     <footer class="p-act"><div class="row">
       {setup ? <button class="btn go" type="button" disabled>Run</button> : main.map(b => <Btn b={b} />)}
-      {ctx.d.connected && k !== "wifi" && <button class="btn danger" type="button" onClick={() => ctx.send("stop")}>Stop</button>}
+      {stopActs(ctx.d) && <button class="btn danger" type="button" onClick={() => ctx.send("stop")}>Stop</button>}
     </div></footer>
   </div>;
 }

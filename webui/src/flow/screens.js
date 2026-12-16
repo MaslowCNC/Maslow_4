@@ -8,7 +8,7 @@ export const STEPS = ["Retract belts", "Extend belts", "Apply tension", "Find an
 // changed in the meantime: setup starts again from whatever the machine reports.
 export const freshAnswers = () => ({
   retractChecked: false,
-  zDone: false, stickout: null, zTarget: null, bitPick: null, secured: false, securing: false,
+  zDone: false, noTool: false, stickout: null, zTarget: null, bitPick: null, secured: false, securing: false,
   file: null, stoppedSeen: false, contLine: null, faultSeen: false, ran: []
 });
 
@@ -48,6 +48,7 @@ export const SCREENS = {
   notattached: { mode: "Setup", tone: T.setup, sub: "A belt may not be attached", step: 2, nopos: true, alert: true, msg: "A belt wound in more than 300 mm while applying tension. Check every belt is hooked to its anchor" },
   tensionfail: { mode: "Setup", tone: T.setup, sub: "Couldn't confirm the position", step: 3, nopos: true, alert: true, msg: "The belt lengths don't match the saved anchors, so the anchors may have moved. Find anchors next" },
   anchors: { mode: "Setup", tone: T.setup, sub: "Finding anchor points", step: 3, nopos: true, moving: true, msg: "Measuring the frame. This takes about 11 minutes" },
+  anchstopped: { mode: "Setup", tone: T.setup, sub: "Find anchors stopped", step: 3, nopos: true, msg: "Find anchors was stopped. The belt lengths are kept and the anchors weren't changed, so you can run it again" },
   noanchors: { mode: "Error", tone: T.error, sub: "Can't find anchors", step: 3, nopos: true, alert: true, msg: "Find anchors didn't finish. Check each belt is hooked to its anchor, then try again" },
   tcheck: { mode: "Setup", tone: T.setup, sub: "Checking for a tool", step: 4, moving: true, msg: "Position confirmed. Raising the spindle through the light beam to see if a bit is loaded" },
   setz: { mode: "Setup", tone: T.setup, sub: "Set Z", step: 5, msg: "A bit is loaded. Pick it to set Z from its stick-out, set Z manually, or remove the tool" },
@@ -93,13 +94,18 @@ export function derive(d, a) {
       if (r.step === "tension" && r.outcome === "nofit") return "tensionfail";
       if (r.step === "tension" && r.outcome === "notattached") return "notattached";
       if (r.step === "anchors" && r.outcome === "failed") return "noanchors";
+      if (r.step === "anchors" && r.outcome === "stopped") return "anchstopped";
       if (r.step === "extend" && r.outcome === "stopped") return "extstopped";
       if (r.step === "release" && a.securing) return "releasing";
       if (d.restored) return "restored";
       return "extended";
     }
     case 7: {
-      if (!a.zDone) {
+      // Set Z counts only while its bit is still in. A bit taken out (Remove tool, from any button or connection) or
+      // put in after it leads back to the tool steps, and no bit needs "Continue with no tool" (a.noTool): Ready to
+      // cut never shows, and Run never shows, for an empty spindle the user didn't confirm.
+      const toolGone = d.tool === "removing" || d.tool === "loading" || (d.tool === "none" && !a.noTool);
+      if (!a.zDone || toolGone) {
         if (d.tool === "removing") return "toolfreeing";  // Remove tool, from this step, the jog pad or another connection
         if (d.tool === "loading") return "toolseating";   // a bit put in: found once it's seated
         if (d.tool === "none") return "toolload";
@@ -113,6 +119,17 @@ export function derive(d, a) {
     }
   }
   return "unknown";
+}
+
+// A bit taken out or put in after Set Z (or after Continue with no tool), from any button or connection: that Z
+// answer was for the old bit, or for none, so the page forgets it. No bit then asks Load the tool or Continue with
+// no tool again; a new bit asks Set Z again. The work piece and file answers stay, so either way leads back to
+// Ready to cut. Returns the answers to change, or null.
+export const zLost = { zDone: false, noTool: false, zTarget: null, bitPick: null };
+export function afterToolChange(tool, a) {
+  if (!a.zDone && !a.noTool) return null;
+  if (tool === "removing" || tool === "loading" || (tool === "none" && !a.noTool)) return zLost;
+  return null;
 }
 
 export const isSetup = (k) => SCREENS[k].mode === "Setup";

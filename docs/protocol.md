@@ -309,7 +309,8 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
 | [`$ALL`][ALL] | `Maslow/retract` | retract all belts (state 1 → 2) | yes |
-| [`$EXT`][EXT] | `Maslow/extend` | extend all belts (3 → 4) | yes |
+| [`$EXT`][EXT] | `Maslow/extend` | extend all belts (3 → 4). With `Maslow_Extend_Dist` set, each belt pays out to that length and Extend ends by itself. With `Maslow_Extend_Dist` 0 (the default), the belts pay out as they're pulled by hand until `$EXTDONE` or `$STOP`; a belt stops paying out at its axis's `max_travel_mm` (log warning `The XX belt reached its longest …`) | yes |
+| [`$EXTDONE`][EXTDONE] | `Maslow/extendDone` | Done extending: the user has attached all four belts. Ends Extend where the belts are, as reaching the distance does: EXTENDEDOUT (4), belt positions saved, Idle. Log line `Done extending: belts at TL:… TR:… BL:… BR:…`. Also finishes a set distance early. `ok` if Extend already ended (state 4); `error:3` in any other state | yes (new UI) |
 | [`$TKSLK`][TKSLK] | `Maslow/takeSlack` | take up slack and find the frame (5); from UNKNOWN, pull the belts not restored at boot tight and restore them from their saved lengths (`error:9` if no belt is known) | yes |
 | [`$CMP`][CMP] | `Maslow/comply` | release tension (8) | yes |
 | [`$CAL`][CAL] | `Maslow/calibrate` | run calibration (6); resets Z the way `$SETZSTOP` does at the start, except on a Mini | yes |
@@ -321,8 +322,8 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
-| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts; during Retract, in UNKNOWN (0), the belt lengths unknown. Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
-| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off; the machine ignores further commands until power-cycled | no |
+| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts; during Retract, in UNKNOWN (0), the belt lengths unknown; during Extend, in EXTENDEDOUT (4), the belt lengths kept (log line `Extend stopped: belt lengths kept`). During Find Anchors it ends in EXTENDEDOUT (4) with the anchors unchanged; during Release Tension, where a finished release would (EXTENDEDOUT, or UNKNOWN when it started from UNKNOWN). Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
+| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off, MS leaves READY_TO_CUT for EXTENDEDOUT; motion stays disabled until `$X` (clicking the UI's Alarm status), then Apply Tension | no |
 
 **State and diagnostics (read-only):**
 
@@ -341,12 +342,15 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | [`$CALRESET`][CALRESET] | `Maslow/resetCalibration` | forget calibration, go to state 4 (refused from READY_TO_CUT, see the backlog) | no |
 | [`$SFON`][SFON] / [`$SFOFF`][SFOFF] | `Maslow/safetyON` / `safetyOFF` | turn Maslow's `safety_control()` checks (run on every update) on / off | no |
 | [`$TELEM[=0\|1]`][TELEM], [`$TELEMDUMP[=file]`][TELEMDUMP] | `Maslow/setTelemetry`, `Maslow/telemetryDump` | record / dump arm telemetry | no |
+| `$BPID[=P300 I0 D0 V0 B0 M300 F75 T10 S2]` | `Maslow/beltPID` | log the belt position loop's gains (`Belt PID: …`), or set any of them: P/I/D gains, V velocity feed-forward, B constant output toward reeling in (0–300), M limit on the I term, F PWM floor, T velocity filter (ms), S split I term: above 0 (default 2), each belt keeps one I term for paying out and one for reeling in, used by the target's direction and fully on above S mm/s; 0 is a single I term (0–50). With S and I above 0, `$BPID` also logs what each has learned (`Belt PID learned …`). Not saved: P, I and V come from the config items `Maslow_Belt_PID` (Legacy, M4 Recommended or Custom) and `Maslow_Belt_PID_P/I/V`, applied at start-up and whenever one of them is set (`$/Maslow_Belt_PID=M4 Recommended` (or `=1`) fills in P300 I300 V20; setting a gain makes it Custom; logs `Belt PID config: …`). They are written to the file only when not Legacy, and like `$BPID=` can't be set while a job or jog runs (`error:8`). The rest come from the firmware defaults. `error:8` while a job or jog runs | no |
+| `$BLOG[=<seconds>\|save\|off]` | `Maslow/beltLog` | debug capture of the belt loop at every encoder read, kept in PSRAM: `=<seconds>` makes room and records from the next belt motion until full; `=save` writes `/sd/beltlog.csv` (`us,arm,target,position,pwm,line`); `=off` frees it; no value logs the sample count | no |
 
 [reg]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1622-L1656
 [MDIAG]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1164
 [MADC]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1184
 [ALL]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1210
 [EXT]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1222
+[EXTDONE]: https://github.com/MaslowCNC/Maslow_4/blob/firmwareRewrite/firmware/FluidNC/src/ProcessSettings.cpp
 [STOP]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1234
 [TELEMDUMP]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1263
 [TELEM]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1271
@@ -384,6 +388,16 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | `ALARM:N` | on alarm | all channels |
 | output of a running job's own lines, and the job's failure line (`[MSG:ERR: N (…) in SD at line L]`) | during an SD job or macro | **all channels** (Maslow; it used to go only to the channel that started the job) |
 | bare `PING` | every 10 s on WebSockets | each WebSocket |
+
+When a runtime alarm or Maslow emergency stop interrupts motion, the firmware saves the
+stopped machine Z position to non-volatile storage for the next power-up. Startup and
+unhomed locks and I/O expander reset alarms do not trigger a save.
+
+No alarm leaves the spindle running: Maslow switches it off on every way into `Alarm`, whatever
+the spindle's `off_on_alarm` says. A Maslow emergency stop (position error, `$ESTOP`) also
+moves `MS` from READY_TO_CUT (7) to EXTENDEDOUT (4) at once, and the state stays `Alarm` until
+`$X`. After that, Apply Tension (`$TKSLK`) checks the belts and brings the machine back to
+READY_TO_CUT, so a stopped job can be resumed.
 
 ### 5.1 Status report
 

@@ -179,7 +179,7 @@
 		)
 	)
 	(pad "1" smd rect
-		(at -4.5001 0 90)
+		(at -4.5001 0)
 		(size 4.5 1.65)
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(net "VCC")
@@ -188,7 +188,7 @@
 		(thermal_bridge_angle 0)
 	)
 	(pad "2" smd rect
-		(at 4.4999 0 90)
+		(at 4.4999 0)
 		(size 4.5 1.65)
 		(layers "F.Cu" "F.Mask" "F.Paste")
 		(net "GND")
@@ -197,7 +197,7 @@
 		(thermal_bridge_angle 0)
 	)
 	(embedded_fonts no)
-	(model "${KIPRJMOD}/EASYEDA_MODELS/CAP-SMD_BD10.0-L10.3-W10.3-LS10.9-FD.step"
+	(model "${KIPRJMOD}/EASYEDA_MODELS/CAP-SMD_BD10.0-L10.3-W10.3-LS10.9-FD.wrl"
 		(offset
 			(xyz 0 -0 0)
 		)
