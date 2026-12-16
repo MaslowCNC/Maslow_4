@@ -187,12 +187,12 @@ function askFor(k, ctx) {
       input: <SetZFromBit ctx={ctx} /> };
     case "toolfreeing": return { text: "Raising the spindle so the bit can come out. Take it out once the spindle stops.", buttons: [] };
     case "toolload": return { text: "No bit loaded. Put a bit in and push it up into the light beam: the device pulls it in and seats it. Or continue with no tool.",
-      buttons: [B("Continue with no tool", () => { mark(4); setA({ zDone: true }); }, "ghost")] };
+      buttons: [B("Continue with no tool", () => { mark(4); setA({ zDone: true, noTool: true }); }, "ghost")] };
     case "toolseating": return { text: "Bit detected. Let go once the spindle starts pulling it in; it stops when the bit is seated.", buttons: [] };
     // No stock thickness here: it lives in Settings, and the expanded help says to set it before cutting (REWRITE.md, Setup steps)
     case "secure": return { text: "Is your work piece set up and secure?",
       buttons: [B("Release tension", () => { setA({ securing: true }); send("release"); }, "ghost"),
-        B("It's secure", () => { mark(6); setA({ secured: true }); }), back({ zDone: false, zTarget: null, bitPick: null })] };
+        B("It's secure", () => { mark(6); setA({ secured: true }); }), back({ zDone: false, noTool: false, zTarget: null, bitPick: null })] };
     case "releasing": return { text: "Belts are slack. Secure the work piece, then apply tension again.", buttons: [B("Apply tension", () => send("tension"))] };
     case "choosefile": return { text: "Choose a job file, or upload one.",
       input: <FilePicker files={d.files} onPick={f => { mark(7); setA({ file: f }); }}
@@ -200,7 +200,7 @@ function askFor(k, ctx) {
       buttons: [back({ secured: false })] };
     case "error": return { text: d.error?.reason || "", buttons: [B("Clear error ($X)", () => send("clearError"))] };
     case "recovery": return { text: "Z lost its position (the spindle board needs homing). Reset Z, then the tool check runs again.",
-      buttons: [B("Reset Z", () => { setA({ zDone: false, zTarget: null, bitPick: null }); send("rehomeZ"); })] };
+      buttons: [B("Reset Z", () => { setA({ zDone: false, noTool: false, zTarget: null, bitPick: null }); send("rehomeZ"); })] };
     case "ztravel": return { text: JOG_ENDS[ctx.jogEnd] || "", buttons: [B("Got it", () => ctx.clearJogEnd())] };
     case "incident": {
       const i = d.incident;
@@ -210,7 +210,7 @@ function askFor(k, ctx) {
         buttons: i.clearWithStop ? [stop("Stop to clear")] : [
           ...(i.fix ? [B(i.fix.label, () => send(i.fix.action, i.fix.payload))] : []),
           B(i.ack || "Got it", () => {
-            if (i.kind === "spindleFault") setA({ faultSeen: true, zDone: false, zTarget: null, bitPick: null });
+            if (i.kind === "spindleFault") setA({ faultSeen: true, zDone: false, noTool: false, zTarget: null, bitPick: null });
             send("ackIncident");
           }, i.fix ? "ghost" : undefined)] };
     }
