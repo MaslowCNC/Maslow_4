@@ -62,6 +62,13 @@ void handleSerialCommands(MotorController& mc1, MotorController& mc2, Calibratio
 // The tool sub-machine state for the status line's Z: field (codes in main.cpp).
 uint8_t toolStateCode();
 
+// True while homed with a tool loaded and idle (the Z follows the XY board): Z targets above
+// home are held at home then (main.cpp).
+bool zCeilingActive();
+
+// Drop the Z reference and park the tool sub-machine in Needs Homing (main.cpp).
+void requireRehome();
+
 // Emit a status line ("T:<state>,P:<deg>,R:<rpm>,F:<code>,L:<load-warn bits>,Z:<tool state>") to
 // the given stream.
 void sendStatus(Stream& out, MotorController& mc1, MotorController& mc2);
