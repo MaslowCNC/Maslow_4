@@ -230,6 +230,12 @@ static float    g_z_load_start_phase     = 0.0f;
 static bool     g_beam_prev_blocked      = false;
 static bool     g_tool_load_confirming   = false;
 static uint32_t g_tool_load_clear_since  = 0;
+// LoadingTool runs in three steps, all reported as loading (TS 5): lower until the beam stays clear, raise a
+// little to check the bit is really there (Z_TOOL_CHECK_MARGIN_MM), then lower back to the seat.
+enum class LoadStep : uint8_t { Lowering, Checking, Returning };
+static LoadStep g_tool_load_step         = LoadStep::Lowering;
+static float    g_tool_load_clear_phase  = 0.0f;  // phase when the beam last became clear (loading)
+static float    g_tool_seat_phase        = 0.0f;  // where the beam stayed clear: the bit's seat, if it's there
 static bool     g_tool_remove_confirming = false;
 static uint32_t g_tool_remove_clear_since = 0;
 static bool     g_tool_remove_seen_blocked = false;
@@ -293,6 +299,7 @@ static void beginHoming() {
         g_z_load_start_phase   = cur;
         foc::setPhaseTarget(cur - Z_HOMING_PHASE_DIR * Z_TOOL_LOAD_MAX_RAD);
         g_tool_load_confirming = false;
+        g_tool_load_step       = LoadStep::Lowering;
         enableZMotors();
         g_tool_state = MachineState::LoadingTool;
         linkEvent("MSG", "Z homing: beam already interrupted, lowering Z until the beam clears");
@@ -370,6 +377,7 @@ static void updateToolStateMachine() {
                 g_z_load_start_phase = cur;
                 foc::setPhaseTarget(cur - Z_HOMING_PHASE_DIR * Z_TOOL_LOAD_MAX_RAD);
                 g_tool_load_confirming = false;
+                g_tool_load_step       = LoadStep::Lowering;
                 enableZMotors();
                 g_tool_state = MachineState::LoadingTool;
                 linkEvent("MSG", "Tool loading: beam interrupted, lowering Z until the beam clears");
@@ -379,6 +387,32 @@ static void updateToolStateMachine() {
         }
 
         case MachineState::LoadingTool: {
+            // After the beam stayed clear: is the bit really there, or was it pulled back out?
+            if (g_tool_load_step == LoadStep::Checking) {
+                if (beamBlocked()) {
+                    // The bit broke the beam on the way up: it's in.  Lower back to where it seated, so the Z
+                    // zero is where a load has always put it.
+                    foc::setPhaseTarget(g_tool_seat_phase);
+                    g_tool_load_step = LoadStep::Returning;
+                    linkEvent("MSG", "Tool loading: bit found above the seat, lowering back to it");
+                } else if (fabsf(foc::phaseTarget() - cur) <= PHASE_MOVE_COMPLETE_EPS_RAD) {
+                    // Raised past where a seated bit would break the beam and it stayed clear: the bit was
+                    // pulled back out before it seated.  No tool; watch the beam for the next one.
+                    g_tool_state = MachineState::IdleToolUnloaded;
+                    linkEvent("WARN", "Tool loading: no bit above the beam - it was pulled out before it seated; no tool loaded");
+                    finishZMove();
+                }
+                break;
+            }
+            if (g_tool_load_step == LoadStep::Returning) {
+                // The beam breaks and clears again on the way down: only the position matters now.
+                if (fabsf(foc::phaseTarget() - cur) <= PHASE_MOVE_COMPLETE_EPS_RAD) {
+                    g_tool_state = MachineState::IdleToolLoaded;
+                    linkEvent("MSG", "Tool loaded: beam clear for %ums", (unsigned)Z_TOOL_LOAD_CONFIRM_MS);
+                    finishZMove();
+                }
+                break;
+            }
             bool blocked   = beamBlocked();
             bool hit_limit = fabsf(cur - g_z_load_start_phase) >= Z_TOOL_LOAD_MAX_RAD - PHASE_MOVE_COMPLETE_EPS_RAD;
             if (blocked) {
@@ -393,12 +427,20 @@ static void updateToolStateMachine() {
                 if (!g_tool_load_confirming) {
                     g_tool_load_confirming  = true;
                     g_tool_load_clear_since = millis();
+                    g_tool_load_clear_phase = cur;
                 }
                 if ((millis() - g_tool_load_clear_since) >= Z_TOOL_LOAD_CONFIRM_MS || hit_limit) {
-                    stopZHere();
-                    g_tool_state = MachineState::IdleToolLoaded;
-                    linkEvent("MSG", "Tool loaded: beam clear for %ums", (unsigned)Z_TOOL_LOAD_CONFIRM_MS);
-                    finishZMove();
+                    // Beam stayed clear for the full window (or we ran out of travel while clear): the tool has
+                    // seated, or it was pulled back out, which clears the beam too.  Raise by the distance lowered
+                    // since the beam cleared, plus a margin: a seated bit breaks the beam again within that
+                    // (LoadStep::Checking above).
+                    float back = fabsf(cur - g_tool_load_clear_phase) +
+                                 Z_TOOL_CHECK_MARGIN_MM * PHASE_DEG_PER_MM * (float)M_PI / 180.0f;
+                    g_tool_seat_phase = cur;
+                    foc::setPhaseTarget(cur + Z_HOMING_PHASE_DIR * back);
+                    g_tool_load_step = LoadStep::Checking;
+                    linkEvent("MSG", "Tool loading: beam clear, raising %.1fmm to check the bit is in",
+                              back * 180.0f / (float)M_PI / PHASE_DEG_PER_MM);
                 }
             }
             break;
@@ -476,9 +518,23 @@ static void setPhaseTargetDeg(float deg) {
         uint32_t        now  = millis();
         if (last == 0 || now - last > 5000) {
             last = now ? now : 1;
-            linkEvent("WARN", "Z move to %.1f deg refused - Z not homed since the over-current stop", deg);
+            linkEvent("WARN", "Z move to %.1f deg refused - Z not homed (run Reset Z)", deg);
         }
         return;
+    }
+    // Ceiling: with a tool loaded, home (phase 0) is the top-of-travel beam, and raising past it is the motion
+    // Remove tool uses to push the bit out.  Hold a target above home (plus a margin for the beam edge) at home.
+    // The XY board records the target it sent as its Z, so the two boards now disagree: drop the reference
+    // (Needs Homing, TS 1) so later Z targets are refused until Reset Z brings them back into line.
+    if (g_tool_state == MachineState::IdleToolLoaded && new_target * Z_HOMING_PHASE_DIR > Z_CEILING_MARGIN_RAD) {
+        static uint32_t last_ceiling = 0;
+        uint32_t        now          = millis();
+        if (last_ceiling == 0 || now - last_ceiling > 5000) {
+            last_ceiling = now ? now : 1;
+            linkEvent("WARN", "Z target above top of travel; held at Z 0 (use Remove tool)");
+        }
+        new_target = 0.0f;
+        requireRehome();
     }
     if (fabsf(new_target - foc::phaseCurrent()) <= PHASE_MOVE_COMPLETE_EPS_RAD) {
         foc::setPhaseTarget(new_target);
