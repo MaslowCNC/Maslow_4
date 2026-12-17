@@ -23,6 +23,8 @@ namespace {
 TEST(SpindleStatusLine, ReadsWellFormedLines) {
     EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:2,L:0"), 2);  // G474 and ESP32 spindle firmware
     EXPECT_EQ(code("T:RUN,P:-945.0,R:20000,F:0,L:3"), 0);
+    EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:3,L:0,Z:2"), 3);  // ESP32 firmware with the tool state
+    EXPECT_EQ(code("T:RUN,P:12.5,R:12000,F:0,L:1,Z:0"), 0);
     EXPECT_EQ(code("T:IDLE,P:0.0,R:0,F:0"), 0);  // older firmware, no L field
     EXPECT_EQ(code("T:FAULT,P:nan,R:0,F:1,L:0"), 1);  // a NaN phase must not hide a fault
 }
@@ -37,6 +39,11 @@ TEST(SpindleStatusLine, RejectsClippedLines) {
     EXPECT_EQ(code("T:RUN,P:0.0,R:20000,F:0,L:0TRIPCSV,-12,40,39"), -1);
     EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:2x,L:0"), -1);
     EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:2,L:0,L:0"), -1);
+    EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:2,L:0,Z:"), -1);
+    EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:2,L:0,Z:1x"), -1);
+    EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:2,L:0,Z:1,Z:1"), -1);
+    EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:2,Z:1"), -1);  // Z only after L
+    EXPECT_EQ(code("T:RUN,P:0.0,R:20000,F:0,L:0,Z:0TRIPCSV,-12,40,39"), -1);
     EXPECT_EQ(code("T:FAULT,P:-945.0,F:2,L:0"), -1);  // a field missing
     EXPECT_EQ(code("T:FAULT,P:,R:0,F:2,L:0"), -1);   // an empty field
     EXPECT_EQ(code("T:FAULT,P:-945.0,R:0,F:300,L:0"), -1);
