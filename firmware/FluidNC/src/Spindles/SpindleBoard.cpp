@@ -378,17 +378,29 @@ namespace Spindles {
         }
         _trip_file->write((const uint8_t*)_rx_buf, _rx_len);
         _trip_file->write((const uint8_t*)"\n", 1);
+        // Each time the file reaches a new 4 KB block the flash erases it first, blocking this loop
+        // for ~65 ms (board 3): ~35 "Slow Maslow.update" warnings per recording.  Like creating the
+        // file, it is a deliberate flash write made only at rest (checked above).
+        Maslow.resetUpdateWatchdog();
         _trip_lines++;
         if (strncmp(_rx_buf, "[TRIP] ===== end of trip recording", 34) == 0) {
             closeTripFile(nullptr);
         }
     }
 
+    // Closing writes the file's last block and its directory entry, which has taken up to ~1 s
+    // (2026-12-11: 1038 ms, and the idle update watchdog stopped the machine).  Every caller closes
+    // only at rest, so the watchdog is refreshed after it as after the writes; if one ever closes
+    // while moving, the watchdog still sees the stall.
     void SpindleBoard::closeTripFile(const char* why) {
         if (!_trip_file) {
             return;
         }
+        bool atRest = flashWriteSafe();
         delete _trip_file;
+        if (atRest) {
+            Maslow.resetUpdateWatchdog();
+        }
         _trip_file   = nullptr;
         _trip_paused = false;
         if (why) {
