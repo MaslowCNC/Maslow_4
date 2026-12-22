@@ -7,6 +7,9 @@
 //    tension than its current says; at rest its gearbox holds until about 21 kg, then slides;
 //  - the encoder reads the belt after the spool: paying out faster than the sled takes the belt first pushes a little of it
 //    out, then unwinds belt inside the arm, which has to be reeled in again before the arm pulls;
+//  - a belt paying out sticks now and then for a moment. In the traces of 2026-11-24 and 2026-12-22 the held belts are over
+//    0.35 mm further behind than their loop explains up to 20 % of the time, once or twice a second. That alone drives
+//    their planned extra tension up: without it, machines that look like a real run that finished never finish here;
 //  - the sled moves only when the belts together pull harder than its sliding friction.
 #pragma once
 
@@ -29,6 +32,7 @@ namespace spiraltest {
         double pushMm      = 2.3;    // how much belt a motor can push out of an arm past the encoder
         double breakawayKg = 2.5;
         double lossKg[4]   = { 1, 1, 1, 1 };  // a pulling arm's tension is this much under what its current says
+        double sticksPerS  = 0.3;             // how often a belt paying out sticks, for 40-120 ms
         double x = 0, y = 0;                  // the sled
 
         struct Arm {
@@ -38,12 +42,14 @@ namespace spiraltest {
             double tension   = 9;  // kg
             double current   = 0;  // ADC, and as the 50 ms average the loops see
             double average   = 0;
-            double wait      = 0;  // s until the motor answers a change of direction
+            double wait      = 0;  // s until the motor answers a change of direction, or the belt comes loose
+            double nextStick = 0;  // s
             int    direction = 0;
         } arm[4];
 
         std::mt19937                     rng { 5 };
         std::normal_distribution<double> gauss { 0.0, 1.0 };
+        std::uniform_real_distribution<> any { 0.0, 1.0 };
 
         double anchorX(int i) const { return i == 0 ? P[0] : i == 1 ? P[2] : i == 3 ? P[4] : 0; }
         double anchorY(int i) const { return i == 0 ? P[1] : i == 1 ? P[3] : 0; }
@@ -132,6 +138,13 @@ namespace spiraltest {
             if (want != a.direction) {
                 a.wait      = 0.04;
                 a.direction = want;
+            }
+            if (want > 0 && sticksPerS > 0) {
+                a.nextStick -= h;
+                if (a.nextStick < 0) {
+                    a.wait      = 0.04 + 0.08 * any(rng);
+                    a.nextStick = -std::log(1 - 0.999 * any(rng)) / sticksPerS;
+                }
             }
             if (a.wait > 0) {
                 a.wait -= h;

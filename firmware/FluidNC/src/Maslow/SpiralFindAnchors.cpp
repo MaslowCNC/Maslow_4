@@ -260,6 +260,15 @@ void SpiralFindAnchors::firstEstimate(unsigned long now) {
         const bool different = std::fabs(_shapeWidth[k] - width(_best)) > 0.05 * std::fabs(width(_best));
         good                 = good && !(different && _shapeCost[k] < _cfg.rivalCost * _bestCost);
     }
+    // Samples from a belt that went slack can fit a wrong frame well, but not firmly: how far off the solver thinks the
+    // first ring could be tells them from good ones
+    const float cx = (ax[0] + ax[1] + ax[2] + ax[3]) / 4, cy = (ay[0] + ay[1]) / 4, ring = _cfg.sweep.firstRing;
+    double      unsure = 0;
+    for (int k = 0; k < RING_CHECKS; k++) {
+        const float at = 6.28318531f * k / RING_CHECKS;
+        unsure         = std::max(unsure, _solver.predictedMoveSigma(cx + ring * std::cos(at), cy + ring * std::sin(at)));
+    }
+    good = good && unsure <= _cfg.firstSigma * ring;
     if (_bestRms < 5) {
         _estimateRms = _bestRms;
         _estimates++;

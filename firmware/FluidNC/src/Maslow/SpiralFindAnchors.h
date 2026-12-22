@@ -49,15 +49,20 @@ struct SpiralFindAnchorsConfig {
     // take up what the guess gets wrong, which grows with the square of the distance from the middle. So it stays within
     // firstRings first rings, on the guess, until the lengths measured there give the frame.
     // That estimate is fitted from three shapes of rectangle, weighed towards a rectangle, and used once it fits well
-    // enough, the sled has been far enough each way, and no fit of another shape comes near it (from part of a small
-    // ring, a frame well off a rectangle can look like a tall one or a wide one). The ring moves to that frame, which is
-    // fitted from scratch again every two seconds until the check above lets the spiral grow. Then the run goes on as usual.
+    // enough and surely enough, the sled has been far enough each way, and no fit of another shape comes near it (from
+    // part of a small ring, a frame well off a rectangle can look like a tall one or a wide one). The ring moves to that
+    // frame, which is fitted from scratch again every two seconds until the check above lets the spiral grow. Then the
+    // run goes on as usual.
     bool  frameKnown      = true;
     float firstRings      = 1;
     float firstRmsMm      = 0.7f;  // mm rms, for the estimate to be used
     float firstSpreadMm   = 60;    // how far the sled must have been from side to side and from top to bottom
-    float rivalCost       = 4;     // not used while another shape's fit costs less than this many times as much
-    int   firstIterations = 40;
+    // The solver's own error estimate for the first ring, as a part of its radius. In a Mini's recordings the good first
+    // frames came with 0.07 to 0.21, the one wrong one (163 mm too narrow, from a slack belt, yet a 0.46 mm fit) with 0.48.
+    float firstSigma = 0.25f;
+    float rivalCost  = 4;  // not used while another shape's fit costs less than this many times as much
+    // Enough for the fits from all three shapes to finish: the furthest needs 40 to 143, and cut short it looks like a rival
+    int   firstIterations = 160;
     float rectangleWeight = 0.02f;  // 20 mm off a rectangle costs as much as one sample 0.4 mm off
     float noFrameLaps     = 3;      // still no frame after this many laps: stop
     // Until this many laps, estimates fit the anchors only: a few dozen samples from part of a lap can't tell an arm's

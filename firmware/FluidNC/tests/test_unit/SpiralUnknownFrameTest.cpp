@@ -64,9 +64,14 @@ namespace {
         double                    rms            = 0;
     };
 
-    // From (dx, dy) off the middle, with the belts tight. slipMmPerS: BR's reading runs away at this rate.
-    Outcome run(const double* frame, double dx, double dy, double slipMmPerS = 0, double maxSeconds = 1000) {
+    // From (dx, dy) off the middle, with the belts tight. slipMmPerS: BR's reading runs away at this rate. setUp may
+    // change the machine.
+    Outcome run(
+        const double* frame, double dx, double dy, double slipMmPerS = 0, double maxSeconds = 1000, void (*setUp)(DynamicMaslow&) = nullptr) {
         DynamicMaslow m;
+        if (setUp) {
+            setUp(m);
+        }
         for (int i = 0; i < 5; i++) {
             m.P[i] = frame[i];
         }
@@ -156,7 +161,7 @@ namespace {
         EXPECT_NEAR(r.knownHeight, h, 0.05 * h) << name;
         EXPECT_LT(r.furthestBefore, 0.2 * std::min(w, h)) << name << ": it went out too far before it knew the frame";
         EXPECT_LT(r.slackSeconds, 10) << name;
-        EXPECT_LT(off, 0.3) << name;
+        EXPECT_LT(off, 0.5) << name;  // 0.04 before the belts of this machine could stick; 0.17 to 0.39 in 48 runs of each since
         EXPECT_LT(r.rms, 0.3) << name;
     }
 }
@@ -184,4 +189,25 @@ TEST(SpiralUnknownFrame, StopsWhenTheBeltsFitNoFrame) {
     const Outcome r = run(WIDE, 31, 100, 0.15, 600);
     EXPECT_EQ(r.status, SpiralFindAnchors::Status::Failed);
     EXPECT_LT(r.seconds, 240) << r.failure;
+}
+
+// The kind of machine the recording of 2026-12-22 looks like: more friction than the plan allows for, and bottom arms that
+// pull 4 kg less than their current says. Before the tension plan took from the tight belt first and let the pulls grow
+// while the path waits, none of 48 simulated runs on it finished; then 45 did.
+TEST(SpiralUnknownFrame, GetsThroughWithFrictionAndWeakArms) {
+    const Outcome r = run(WIDE, 31, 100, 0, 1000, [](DynamicMaslow& m) {
+        m.frictionKg = 5;
+        m.lossKg[0] = m.lossKg[1] = 2;
+        m.lossKg[2] = m.lossKg[3] = 4;
+    });
+    ASSERT_EQ(r.status, SpiralFindAnchors::Status::Done) << "after " << r.seconds << " s, lap " << r.laps << ": " << r.failure;
+    const double off =
+        spiraltest::distortion(WIDE, r.params, widthOf(WIDE) / 2, heightOf(WIDE) / 2, 0.6 * widthOf(WIDE), 0.6 * heightOf(WIDE));
+    printf("  weak arms: frame known at %.0f s, %.1f min in all, fit rms %.2f mm, distortion %.2f mm rms\n",
+           r.knownAt,
+           r.seconds / 60,
+           r.rms,
+           off);
+    EXPECT_LT(r.knownAt, 90);
+    EXPECT_LT(off, 0.6);
 }

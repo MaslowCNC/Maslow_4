@@ -78,6 +78,39 @@ TEST(SpiralSweep, CompletesTheSpiralAndEndsAtTheCentre) {
     EXPECT_LT(std::hypot(h.m.x - h.cfg.centerX, h.m.y - h.cfg.centerY), 2.0);
 }
 
+// On the way to the first ring no belt may be near the turning point between coming in and paying out: with the frame only
+// guessed (a square, for one 2.5 times as wide as it is high, or as high as it is wide) it would be given the wrong job and
+// be pulled out while it pulls
+TEST(SpiralSweep, JoinsTheFirstRingWithEveryBeltDoingTheRightJob) {
+    const double frames[2][5] = { { 3, 600, 1500, 604, 1497 }, { -2, 1500, 600, 1496, 603 } };
+    const double side         = std::hypot(1500, 600) / std::sqrt(2.0);
+    const double guess[5]     = { 0, side, side, side, side };
+    double       worst        = 0;
+    int          starts       = 0;
+    for (const auto& frame : frames) {
+        for (int dx = -100; dx <= 100; dx += 20) {
+            for (int dy = -100; dy <= 100; dy += 20) {
+                Harness h(frame, guess);
+                h.m.place((frame[0] + frame[2] + frame[4]) / 4 + dx, (frame[1] + frame[3]) / 4 + dy);
+                h.begin(false);
+                h.sweep.stayInside(1);
+                double shortest[4] = { 1e9, 1e9, 1e9, 1e9 };
+                while (h.sweep.phase() == SpiralSweep::Phase::LeadIn && h.tick()) {
+                    for (int i = 0; i < 4; i++) {
+                        const bool pulls = h.sweep.command().mode[i] == SpiralBeltMode::Pull;
+                        shortest[i]      = pulls ? std::min(shortest[i], double(h.d[i])) : 1e9;
+                        worst            = std::max(worst, h.d[i] - shortest[i]);
+                    }
+                }
+                ASSERT_FALSE(h.sweep.failed()) << h.sweep.failure() << ", started " << dx << ", " << dy << " mm off the middle";
+                starts++;
+            }
+        }
+    }
+    printf("  %d starts: a pulling belt was drawn out %.1f mm at most on the way to the first ring\n", starts, worst);
+    EXPECT_LT(worst, 1.5);
+}
+
 TEST(SpiralSweep, PullingBeltsAreTheOnesGettingShorter) {
     // Along the path (the machine's plan; the quasi-static machine itself jumps when a tension target steps)
     Harness h(MINI, MINI);
@@ -294,11 +327,13 @@ TEST(SpiralSweep, WaitsForAHeldBeltThatStopsComingOutThenFails) {
     EXPECT_NEAR((h.now - stuckAt) / 1000.0, h.cfg.waitFailS, 1.5);
 }
 
-// The extra tension planned for a belt that isn't coming out must not cost the other held belt its own. Wherever the
-// belt sticks, when a pull would pass its limit both pulls come down together.
-TEST(SpiralSweep, APullAtItsLimitBringsTheOtherDownWithIt) {
-    double lowHeldKg = 100;
-    int    limited   = 0;
+// A belt that isn't coming out needs extra tension, and a pull that would pass its limit for it. The other held belt, which
+// is tight, gives up some of its own tension first, down to half, and the stuck belt keeps what it needs. (The stuck
+// belt's extra tension used to go first: that left the pull it needed at the minimum, and simulated runs stopped there.)
+TEST(SpiralSweep, ATightBeltGivesUpTensionForOneThatIsStuck) {
+    const float t0       = SpiralSweepConfig().tensionKg;
+    double      lowTight = 100, lowStuck = 100, meanTight = 0, meanStuck = 0, mostPull = 0;
+    int         limited = 0;
     for (unsigned long at = 12000; at < 60000; at += 4000) {
         for (int which = 0; which < 2; which++) {
             Harness h(MINI, MINI);
@@ -309,27 +344,78 @@ TEST(SpiralSweep, APullAtItsLimitBringsTheOtherDownWithIt) {
                 for (int i = 0; i < 4; i++) {
                     if (h.sweep.command().mode[i] == SpiralBeltMode::Hold) {
                         held[n++] = i;
+                    } else {
+                        mostPull = std::max(mostPull, double(h.sweep.plannedKg(i)));
                     }
                 }
                 if (stuck < 0 && h.now > at && n == 2 && h.sweep.feed() > 0.99f) {
                     stuck = held[which];
                     h.m.stick(stuck);
-                } else if (stuck >= 0 && n == 2 && h.sweep.boost(stuck) > 1) {
-                    bool atLimit = false;
+                } else if (stuck >= 0 && n == 2 && h.sweep.boost(stuck) > 3 && (held[0] == stuck || held[1] == stuck)) {
+                    const int tight   = held[0] == stuck ? held[1] : held[0];
+                    bool      atLimit = false;
                     for (int i = 0; i < 4; i++) {
                         atLimit = atLimit || (h.sweep.command().mode[i] == SpiralBeltMode::Pull &&
-                                              h.sweep.plannedKg(i) > SpiralSweep::MAX_KG_FRAC * h.cfg.tensionKg - 0.01f);
+                                              h.sweep.plannedKg(i) > SpiralSweep::MAX_KG_FRAC * t0 - 0.01f);
                     }
-                    if (atLimit) {
+                    if (atLimit && h.sweep.boost(tight) < 0.5f) {
                         limited++;
-                        lowHeldKg = std::min(lowHeldKg, double(std::min(h.sweep.plannedKg(held[0]), h.sweep.plannedKg(held[1]))));
+                        lowTight = std::min(lowTight, double(h.sweep.plannedKg(tight)));
+                        lowStuck = std::min(lowStuck, double(h.sweep.plannedKg(stuck)));
+                        meanTight += h.sweep.plannedKg(tight);
+                        meanStuck += h.sweep.plannedKg(stuck);
                     }
                 }
             }
         }
     }
-    EXPECT_GT(limited, 100) << "no pull reached its limit: the test shows nothing";
-    EXPECT_GT(lowHeldKg, 8.0) << "a pull cut short by its limit left a held belt far under the measuring tension";
+    ASSERT_GT(limited, 100) << "no pull reached its limit: the test shows nothing";
+    printf("  tight belt %.1f kg on average, %.1f at least; stuck belt %.1f on average, %.1f at least; strongest pull %.1f (%d ticks)\n",
+           meanTight / limited,
+           lowTight,
+           meanStuck / limited,
+           lowStuck,
+           mostPull,
+           limited);
+    EXPECT_GT(lowTight, SpiralSweep::SHARE_KG_FRAC * t0 - 0.5f);
+    EXPECT_GT(lowStuck, t0);
+    EXPECT_GT(meanStuck / limited, t0 + 3);
+    EXPECT_LE(mostPull, SpiralSweep::MAX_KG_FRAC_WAIT * t0 + 0.01f);
+}
+
+// Where a belt stops coming in and starts paying out, three belts hold for a moment and one pulls. That pull goes on as
+// planned: dropped to the measuring tension, as it used to be, it no longer drew out the belt on the far side.
+TEST(SpiralSweep, TheLastPullKeepsItsTensionWhileThreeBeltsHold) {
+    Harness h(MINI, MINI);
+    h.begin();
+    double before[4] = {}, worst = 0, most = 0;
+    int    pullsBefore = 0, stretches = 0;
+    while (h.tick()) {
+        int pulls = 0, last = -1;
+        for (int i = 0; i < 4; i++) {
+            if (h.sweep.command().mode[i] == SpiralBeltMode::Pull) {
+                pulls++;
+                last = i;
+            }
+        }
+        if (pulls == 1 && pullsBefore == 2 && h.sweep.speedNow() > 0.99f * h.cfg.speed) {
+            stretches++;
+            worst = std::max(worst, std::fabs(h.sweep.plannedKg(last) - before[last]));
+            most  = std::max(most, std::fabs(before[last] - h.cfg.tensionKg));
+        }
+        for (int i = 0; i < 4; i++) {
+            before[i] = h.sweep.plannedKg(i);
+        }
+        pullsBefore = pulls;
+    }
+    ASSERT_TRUE(h.sweep.done()) << h.sweep.failure();
+    printf("  %d stretches: the pull changed by %.2f kg at most on going into one; it was up to %.1f kg off the measuring tension\n",
+           stretches,
+           worst,
+           most);
+    EXPECT_GT(stretches, 5);
+    EXPECT_GT(most, 1.5) << "every pull was at the measuring tension anyway: the test shows nothing";
+    EXPECT_LT(worst, 0.5);
 }
 
 // A belt that is only slow for a moment: the path slows down and picks up again, and the run completes

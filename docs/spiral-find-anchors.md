@@ -87,7 +87,10 @@ fitted to the four measured lengths. Roles rotate with the direction of travel, 
 a belt that starts holding starts where it is, and its target then closes on the model's distance at 1 mm/s.
 When three belts get longer at once (~2–3 % of the path), three are position-controlled, nothing is recorded,
 and the targets just follow the model's distance: closing one in would pull it against the two that set the
-sled's position.
+sled's position. The one belt still reeling in keeps the pull it had: the plan takes the held belt nearest to coming in
+as if it pulled too. (Until 2026-12-22 that pull dropped to the measuring tension for the second it takes, from 13-14 kg
+to 9. In the recordings of 2026-11-24 the belt paying out on the far side then fell up to 10 mm behind, 7.6 mm in run 6,
+where 8 mm ends a run.)
 
 A belt can't push, so a held belt only gets longer as the reeling belts draw the sled away. Three things keep
 that honest:
@@ -100,6 +103,13 @@ that honest:
   reading by no more than paying out ~4 mm/s faster than the belt is really moving would need.
 - **A held belt that falls behind gets more tension.** Its planned tension rises (3 kg/s, up to +6 kg) and falls
   back slowly, so the reeling belts pull harder against it.
+
+The pulls stay between 0.5 and 1.6 times the measuring tension (4.5 and 14.4 kg). When a pull would have to be stronger,
+the held belt that needs less gives up tension first, down to half the measuring tension if it needs no extra at all: that
+pull works mostly against the tight belt, while it is the other one that tightens the slack belt. Only then do both
+pulls come down together. And once the path has to slow down for the sled, both limits rise within a second, to 8.1 and
+17.1 kg (never above 17.5: a gearbox at rest slides from about 18), and fall back over 13 s. An arm that delivers a few kg less than its
+current says pulls nothing at all when it is planned at 4.5.
 
 The target current of a reeling belt is the force table's value plus the current that only turns the gearbox at
 that speed (about 13 ADC per mm/s on a Mini, from its free retractions). The motor constants are scaled by the
@@ -140,31 +150,60 @@ stay tight:
 - **Small circles first.** The middle of any rectangle is as far from all four corners, so near the middle the square
   works whatever the real shape is: the sled goes round a stretched circle, and the two belts that are reeling in take
   up the difference. What the guess gets wrong grows with the square of the distance from the middle, so the sled stays
-  on the first ring (50 mm on a Mini, 150 mm on a Maslow 4.1) until it knows the frame.
+  on the first ring (50 mm on a Mini, 150 mm on a Maslow 4.1) until it knows the frame. It joins that ring at whichever
+  end of its axes it can reach with no belt near the point where it changes from coming in to paying out, because there
+  the guess gives a belt the wrong job.
 - **The frame from those circles.** Every 2 s the samples so far are fitted three times, starting from a wide, a square
   and a tall rectangle, with a slight preference for rectangles. The best fit is used once it is within 0.7 mm rms, the
-  sled has been 60 mm from side to side and from top to bottom, and no fit of another shape costs less than 4 times as
-  much. (From part of a small ring, a frame that is no rectangle can look like a tall one or a wide one.)
+  sled has been 60 mm from side to side and from top to bottom, the solver puts its own error on the first ring under a
+  quarter of the ring's radius, and no fit of another shape costs less than 4 times as much. (From part of a small ring,
+  a frame that is no rectangle can look like a tall one or a wide one. And samples from a slack belt can fit a wrong frame
+  well: the first 16 s of a run of 2026-11-23 gave one 163 mm too narrow at 0.46 mm rms, but with an error of 24 mm on the
+  50 mm ring, against 4 to 11 mm for the good ones.)
 - **Then as usual.** The ring moves to that frame, which is fitted from scratch every 2 s until the check above lets the
   spiral grow. If nothing has fitted after three laps, the run stops: "the belt lengths don't fit any anchor positions".
 
 The guess is recognised by being exactly square, so a run that is started again after a failed one begins this way too.
 So does a frame entered by hand as an exact square, which costs it about half a minute.
 
-In a simulation whose belts can only pull (`tests/test_unit/SpiralDynamicMachine.h`; the older one puts the sled wherever
-the held belts' lengths say, even where a belt would have to push it), with 2-5 kg of friction, arms that on average
-pull up to 3.5 kg less than their current says and starts up to 15 % of the frame's shorter side off the middle:
+### How often it works, in the simulation
 
-- On rectangular Mini frames the spiral knows the frame after about 20 s (42 s at the latest in 240 runs), with its
-  middle within 10 mm. A whole run takes about 6 minutes.
-- From the guess, 53 of 60 runs finish on a 1212 x 687 frame, 53 on 706 x 1202, 58 on 800 x 816 and 48 on a skewed
-  1485 x 985. Before, none of 40 did on either of the first two. Where the anchors of a finished run would put a move is
-  off by 0.04-0.12 mm rms on average, 2.6 mm in the worst run.
-- 27 of the 28 runs that stopped had more than 4 kg of friction or an average arm 3 kg weak, and all but two stopped after
-  the first lap. Runs from good anchors stop in the same way.
-- From stored anchors up to 5, 20 and 30 mm off, 138, 143 and 140 of 160 runs finish (before: 143, 135 and 121).
-- On frames of a Maslow 4's size the start works as well (32 of 32), but only two thirds of the runs get through the next
-  few minutes, from the guess and from good anchors alike. That has not been looked into.
+The older simulation puts the sled wherever the held belts' lengths say, even where a belt would have to push it, so it
+never sees slack. A second one has belts that only pull (`tests/test_unit/SpiralDynamicMachine.h`), arms that deliver less
+than their current says, friction, and belts that stick for a moment while paying out. The sticking matters. In the
+recordings of 2026-11-24 and 2026-12-22 a held belt is more than 0.35 mm further behind than its loop explains up to 20 %
+of the time, once or twice a second for about 0.1 s, and each time its planned tension goes up. Without it, simulated
+machines that look like run 6 hardly ever finish, though run 6 did. With it, 39 of the 40 (out of 1,200 random ones) that
+look most like run 6 do.
+
+With starts up to 15 % of the frame's shorter side off the middle:
+
+| Frame | From the guess | From anchors 20 mm off | Move error after a finished run |
+|---|---|---|---|
+| 1212 x 687 (36vmaslow.local) | 238 of 240 | 240 of 240 | 0.33 mm rms, 0.6 in the worst run |
+| 706 x 1202 (the Mini of the runs below) | 239 of 240 | 238 of 240 | 0.32 mm rms, 0.5 in the worst run |
+| 800 x 816 | 235 of 240 | 240 of 240 | 0.23 mm rms, 0.4 in the worst run |
+| 1485 x 985, skewed | 237 of 240 | 230 of 240 | 0.39 mm rms, 0.6 in the worst run |
+| 1500 x 600 | 240 of 240 | 240 of 240 | 0.44 mm rms, 0.9 in the worst run |
+| 600 x 1500 | 240 of 240 | 240 of 240 | 0.42 mm rms, 0.8 in the worst run |
+| 1300 x 2600, Maslow 4 | 80 of 80 | 80 of 80 | 0.74 mm rms, 1.0 in the worst run |
+| 3605 x 2302, Maslow 4 | 71 of 80 | 340 of 400 | 0.99 mm rms, 1.2 in the worst run |
+| 4000 x 1800, Maslow 4 | 78 of 80 | 80 of 80 | 1.20 mm rms, 1.7 in the worst run |
+| 4335 x 3229, Maslow 4 | 62 of 80 | 57 of 80 | 1.18 mm rms, 1.4 in the worst run |
+
+These machines have 2-5 kg of friction, arms that on average pull up to 3.5 kg less than their current says, and 0.2-1.5
+sticks a second. Forty machines fitted to the recording of 2026-12-22 (36vmaslow.local; arms 1.7 to 3 kg weak on average,
+up to 6) are harder: 291 of 320 finish from the guess and 151 of 160 from good anchors. With the tension plan as it was
+that morning, 40 and 35 of 160 did.
+
+All of this was run with the pull loop's nudge limit still at 1600 ADC. At the 2000 it has now, run again from the guess:
+237, 240 and 230 of 240 on the first, second and fourth frame, and 291 of 320 on the fitted machines.
+
+On a rectangular Mini the frame is known after about 35 s, 80 s at the latest (the skewed one: 1 and 2 minutes), with its
+middle within 25 mm. A whole run takes 6 to 9 minutes there. What still stops a run is mostly an arm 5 kg or more too weak,
+whose belt goes slack: "the belt lengths don't fit any anchor positions".
+
+The simulation knows only what the recordings showed. It has not been checked against a run with these changes.
 
 ## Memory
 
@@ -260,7 +299,8 @@ still:
   (50-85 % of the data lost to waiting), and the fit was 0.43 mm against 0.30. The lag is now the measured one
   (`holdPwmPerRevS`, `holdFloorPwm`). The stop: the turn back came at the upper left of the full ring, where TL needs
   13 kg before any extra; stopped there, TL stood on its 14.4 kg limit and the nudge was capped just above it. The cap
-  is now 1600 ADC, and the turn back comes at the end of the ring's short axis.
+  is now 1600 ADC (2000 since 2026-12-22, when the pulls got a higher limit too), and the turn back comes at the end of
+  the ring's short axis.
 
 - **Run 8 (25 mm/s, the path with the outer ring both ways, 274 s, completed).** The way out took 1.87 laps (the
   estimates held it at 55 % for most of the first lap), the turn back came at the left side at lap 3.75, and the run
@@ -280,11 +320,13 @@ still:
   967, 1055 x 916 and 1093 x 870 mm at 16.5, 20.6 and 24.6 s), but the ring stayed round the middle of the square, which in
   the real frame is 117 mm left and 149 mm above the middle. With each estimate the path slid that way, 75 mm in 5 s,
   until BR was 10 mm behind it ("could not follow its target"). Now the ring moves with the estimates, and the spiral
-  grows only once it knows the frame ([Starting without known anchors](#starting-without-known-anchors)).
+  grows only once it knows the frame ([Starting without known anchors](#starting-without-known-anchors)). The recording
+  also shows the belts sticking: the held ones were planned at up to 6 kg extra and the path waited 17 % of the time,
+  though no belt was slack for most of it.
 
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
-within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
-less tension than their currents say.
+within 12 mm at 59 %). The held belts are planned at 4-6 kg extra for most of a lap; belts that stick explain most of that,
+arms that pull less than their currents say the rest, and which of the two matters more is not known.
 
 From known anchors, the first estimate, from 20 samples, is still used however uncertain it is.
 
@@ -312,14 +354,14 @@ measured on a machine:
    below the static force-current table, by more than the running current explains. Until that is measured
    (from a trace, or on the bench with a spring scale inline at 5, 15 and 25 mm/s), the tensions used for the
    stretch compensation are not known to better than several kg.
-2. **Role handovers:** the gearbox's dead time when a belt reverses, and whether three held belts (in the
-   ~2–3 % of the path where three get longer at once) fight.
+2. **Role handovers:** the gearbox's dead time when a belt reverses, and the ~2–3 % of the path where three belts are
+   held. That the last pull is now kept up there is untested; before, it was where the held belts fell furthest behind.
 3. **The solver's cost on the ESP32-S3:** about 350 multiply-adds and 12 square roots per sample per pass
    (~1,500 with the arm terms) are estimated, not measured. Watch for `Slow ... took N ms` warnings.
 4. **Constants:** the belt stiffness (EA 100 kN), the sled's friction (2 kg), the 1.5 mm abort and the
    0.5 mm warning come from the bench notes and the simulation.
-5. **Friction and weak arms.** The simulated runs that stop are nearly all ones with more than 4 kg of friction or arms
-   about 3 kg weaker than their current says. Neither is known for a real machine.
+5. **Friction and weak arms.** The simulated runs that stop have mostly an arm 5 kg or more weaker than its current says.
+   What a real arm delivers while it moves is not known (see 1).
 6. **Model errors** (anchor heights, arm length, frame flex) are not simulated. On the real Mini they gave
    ~0.15 mm of residual with the balanced grid.
 

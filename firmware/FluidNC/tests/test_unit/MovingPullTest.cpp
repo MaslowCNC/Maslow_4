@@ -12,6 +12,7 @@
 #include <string>
 
 #include "Maslow/MovingPull.h"
+#include "Maslow/SpiralSweep.h"
 
 namespace {
     struct Arm {
@@ -195,6 +196,13 @@ TEST(MovingPull, NudgesABeltThatStandsStillOnTarget) {
     }
     EXPECT_LT(arm.pos, start - 15) << "the belt came in only " << start - arm.pos << " mm in 6 s";
     EXPECT_LT(maxKg, 18);
+}
+
+// A pull at the spiral's limit that stands still has to have room for the nudge that starts it
+TEST(MovingPull, TheStrongestPullOfTheSpiralCanStillBeNudged) {
+    const float strongest = SpiralSweep::MAX_KG_FRAC_WAIT * SpiralSweepConfig().tensionKg;
+    EXPECT_GT(MovingPull::NUDGE_CEIL_ADC, MovingPull::adcForKg(strongest) + 300);
+    EXPECT_LT(MovingPull::NUDGE_CEIL_ADC, MovingPull::adcForKg(21));  // where a gearbox at rest slides at the latest
 }
 
 // A lightly loaded belt whose gearbox won't start on its small target current: the current loop must not hold the

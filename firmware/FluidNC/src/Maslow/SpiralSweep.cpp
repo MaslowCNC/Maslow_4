@@ -132,7 +132,7 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
     _ringEach            = _cfg.outAndBack ? ringLaps / 2 : ringLaps;
     _ringTotal           = 0;
     _pitch               = (1 - _rho0) / outLaps;
-    _theta              = -TWO_PI / 4;  // start at the bottom of the first ring, heading +x (anticlockwise)
+    _theta               = entryAngle(x, y, ax, ay);
     _rho                = _rho0;
     _backTheta          = 0;
     _heldTheta          = 0;
@@ -153,6 +153,7 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
     _speedNow = 0;
     _rolesSet   = false;
     _feed       = 1;
+    _strain     = 0;
     _waitSince  = 0;
     _heldBefore = 0;
     _wn         = 0;
@@ -180,6 +181,31 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
         _vx = (_lx1 - _lx0) / _lLen;
         _vy = (_ly1 - _ly0) / _lLen;
     }
+}
+
+// Where the sled joins the first ring from (x, y): the end of one of its axes (then it goes round anticlockwise), the one it
+// can reach with no belt near the turning point between coming in and paying out. There a frame that is only guessed gives
+// a belt the wrong job: going to the bottom from anywhere, as it used to, up to 1 start in 10 failed on wide frames in
+// simulation, with a belt pulled out while it pulled.
+float SpiralSweep::entryAngle(float x, float y, const float ax[4], const float ay[4]) const {
+    float best = -1, angle = 0;
+    for (int k = 0; k < 4; k++) {
+        const float theta = TWO_PI / 4 * (k - 1);
+        float       rx, ry;
+        ringPoint(_rho0, theta, rx, ry);
+        const float ex = rx - x, ey = ry - y, length = std::hypot(ex, ey);
+        float       least = 1;  // how fast the slowest belt changes, for 1 mm of path
+        for (int i = 0; i < 4 && length > 1; i++) {
+            const float ax0 = ax[i] - x, ay0 = ay[i] - y, ax1 = ax[i] - rx, ay1 = ay[i] - ry;
+            least = std::min(least, std::fabs(ex * ax0 + ey * ay0) / (length * std::max(std::hypot(ax0, ay0), 1.0f)));
+            least = std::min(least, std::fabs(ex * ax1 + ey * ay1) / (length * std::max(std::hypot(ax1, ay1), 1.0f)));
+        }
+        if (least > best + 0.01f) {
+            best  = least;
+            angle = theta;
+        }
+    }
+    return angle;
 }
 
 void SpiralSweep::startLine(float x1, float y1, Phase phase) {
@@ -578,7 +604,7 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         }
         assignRoles(full, d, D);
     }
-    int pl[4], hl[4], npl = 0, nhl = 0;
+    int pl[4] = {}, hl[4] = {}, npl = 0, nhl = 0;
     for (int i = 0; i < 4; i++) {
         if (_pull[i]) {
             pl[npl++] = i;
@@ -655,19 +681,61 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     const float t0 = _cfg.tensionKg, f = _cfg.frictionKg;
     float       plan[4] = { t0, t0, t0, t0 }, coef[4] = {};
     bool        planOk = false;
-    if (npl == 2) {
-        const int c0 = pl[0], c1 = pl[1], h0 = hl[0], h1 = hl[1];
+    int         c0 = pl[0], c1 = pl[1], h0 = hl[0], h1 = hl[1];
+    // For the second or so that three belts hold, the one nearest to coming in is planned as if it pulled: it did until
+    // just now, or is about to, so the one pull that is left stays what it was. It used to drop to the measuring tension:
+    // the belt paying out then fell up to 10 mm behind (a Mini, 2026-11-24, where 8 mm ends a run), and in simulation
+    // most of the runs that stopped did so there.
+    const bool threeHeld = npl == 1 && nhl == 3;
+    if (threeHeld) {
+        int k = rate[hl[1]] < rate[hl[0]] ? 1 : 0;
+        k     = rate[hl[2]] < rate[hl[k]] ? 2 : k;
+        c1    = hl[k];
+        h0    = hl[k == 0 ? 1 : 0];
+        h1    = hl[k == 2 ? 1 : 2];
+    }
+    if (npl == 2 || threeHeld) {
         float     tc0, tc1, th0, th1;
-        const float w0 = t0 + _boost[h0], w1 = t0 + _boost[h1];  // what the held belts should carry
-        planOk = solve2(ux[c0], uy[c0], ux[c1], uy[c1], f * _vx - w0 * ux[h0] - w1 * ux[h1], f * _vy - w0 * uy[h0] - w1 * uy[h1], tc0, tc1);
-        // A pull the limit would cut short: plan for less extra tension on the held belts instead, so that both pulls
-        // come down together. Cutting only the one leaves the other too strong for it, and that one draws the sled
-        // its own way, away from where the held belts would tighten (a Mini, 2026-11-24: BL wanted 20 kg and got
-        // 14.4, BR kept its 14, the sled ran 3 mm towards BR and TR never came out)
-        const float tMax = MAX_KG_FRAC * t0;
-        if (planOk && std::max(tc0, tc1) > tMax && (_boost[h0] > 0 || _boost[h1] > 0)) {
+        auto      pulls = [&](float w0, float w1, float& p0, float& p1) {  // what leaves the held belts at w0 and w1
+            return solve2(ux[c0], uy[c0], ux[c1], uy[c1], f * _vx - w0 * ux[h0] - w1 * ux[h1], f * _vy - w0 * uy[h0] - w1 * uy[h1], p0, p1);
+        };
+        float w0 = t0 + _boost[h0], w1 = t0 + _boost[h1];  // what the held belts should carry
+        planOk = pulls(w0, w1, tc0, tc1);
+
+        _strain = _feed < 0.999f ? std::min(1.0f, _strain + dt / _cfg.strainRiseS) : std::max(0.0f, _strain - dt / _cfg.strainFallS);
+        const float most = std::max(MAX_KG_FRAC * t0, std::min(MAX_KG_FRAC_WAIT * t0, MAX_KG_WAIT));
+        const float tMax = MAX_KG_FRAC * t0 + _strain * (most - MAX_KG_FRAC * t0);
+        const float tMin = (MIN_KG_FRAC + _strain * (MIN_KG_FRAC_WAIT - MIN_KG_FRAC)) * t0;
+
+        // A pull the limit would cut short. It works mostly against the held belt that is tight, and it is the other pull
+        // that tightens the slack one: so first the belt that needs less extra tension gives up some of its own, the more
+        // the less it needs. Before (2026-12-22, in simulation) the slack belt's extra tension went first, which left the
+        // pull it needed at the minimum while the tight belt kept the other one at its limit, and there the run stopped.
+        if (planOk && std::max(tc0, tc1) > tMax && _boost[h0] != _boost[h1]) {
+            const bool  first = _boost[h0] < _boost[h1];
+            float&      w     = first ? w0 : w1;
+            const float need  = std::min(_boost[h0], _boost[h1]) / std::max(_boost[h0], _boost[h1]);
+            const float low   = w - (w - SHARE_KG_FRAC * t0) * (1 - need);
+            float       b0, b1, s = 0;
+            if (pulls(first ? low : w0, first ? w1 : low, b0, b1)) {
+                if (tc0 > tMax && b0 < tc0) {
+                    s = std::max(s, std::min(1.0f, (tc0 - tMax) / (tc0 - b0)));
+                }
+                if (tc1 > tMax && b1 < tc1) {
+                    s = std::max(s, std::min(1.0f, (tc1 - tMax) / (tc1 - b1)));
+                }
+                tc0 += s * (b0 - tc0);
+                tc1 += s * (b1 - tc1);
+                w += s * (low - w);
+            }
+        }
+        // Still over it: plan for less extra tension on the held belts, so that both pulls come down together. Cutting
+        // only the one leaves the other too strong for it, and that one draws the sled its own way, away from where the
+        // held belts would tighten (a Mini, 2026-11-24: BL wanted 20 kg and got 14.4, BR kept its 14, the sled ran 3 mm
+        // towards BR and TR never came out)
+        if (planOk && std::max(tc0, tc1) > tMax + 0.01f && (_boost[h0] > 0 || _boost[h1] > 0)) {
             float b0, b1;
-            if (solve2(ux[c0], uy[c0], ux[c1], uy[c1], f * _vx - t0 * (ux[h0] + ux[h1]), f * _vy - t0 * (uy[h0] + uy[h1]), b0, b1)) {
+            if (pulls(std::min(w0, t0), std::min(w1, t0), b0, b1)) {
                 float s = 1;
                 if (tc0 > tMax && tc0 > b0) {
                     s = std::min(s, (tMax - b0) / (tc0 - b0));
@@ -681,8 +749,8 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
             }
         }
         if (planOk) {
-            tc0    = std::min(std::max(tc0, MIN_KG_FRAC * t0), MAX_KG_FRAC * t0);
-            tc1    = std::min(std::max(tc1, MIN_KG_FRAC * t0), MAX_KG_FRAC * t0);
+            tc0    = std::min(std::max(tc0, tMin), tMax);
+            tc1    = std::min(std::max(tc1, tMin), tMax);
             planOk = solve2(
                 ux[h0], uy[h0], ux[h1], uy[h1], f * _vx - tc0 * ux[c0] - tc1 * ux[c1], f * _vy - tc0 * uy[c0] - tc1 * uy[c1], th0, th1);
             for (int k = 0; k < 2 && planOk; k++) {
@@ -705,7 +773,7 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     for (int i = 0; i < 4; i++) {
         if (_pull[i]) {
             // Allow for stretch too: across its range of targets a long belt's reading moves a few mm by itself
-            const float stretch = std::max(d[i] - _cfg.armExtMm, 0.0f) * _cfg.stretchPerKgPerMm * MAX_KG_FRAC * t0;
+            const float stretch = std::max(d[i] - _cfg.armExtMm, 0.0f) * _cfg.stretchPerKgPerMm * MAX_KG_FRAC_WAIT * t0;
             _shortest[i]        = std::min(_shortest[i], d[i]);
             if (d[i] - _shortest[i] > _cfg.payoutMm + stretch) {
                 fail("was pulled out while pulling", i);

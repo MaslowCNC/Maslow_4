@@ -11,6 +11,7 @@
 #include <random>
 #include <vector>
 
+#include "Maslow/SpiralFindAnchors.h"
 #include "Maslow/SpiralSolver.h"
 
 namespace {
@@ -213,4 +214,72 @@ TEST(SpiralSolver, TheRectangleWeightDoesNotBendAWellMeasuredFrame) {
     solve(s, samples, START, 60);
     EXPECT_LT(anchorError(s.params()), 0.5);
     EXPECT_GT(s.cost(), 0);
+}
+
+// The first 16 s of two recordings from the same Mini (706 x 1202 mm), in the first small circle: the belts' lengths, a row
+// about every 10 mm. In the first one a belt was going slack. Both fit well, but only one gives the right frame, and the
+// solver's own error estimate tells which.
+TEST(SpiralSolver, IsUnsureOfAFrameFittedToASlackBelt) {
+    const std::vector<std::vector<float>> slack = {
+        // 2026-11-23 16:23
+        { 664.04f, 643.71f, 749.36f, 733.62f }, { 671.06f, 652.04f, 741.32f, 726.09f }, { 679.02f, 661.87f, 730.97f, 717.74f },
+        { 686.89f, 671.07f, 722.25f, 709.39f }, { 694.76f, 680.55f, 712.26f, 701.67f }, { 702.61f, 689.84f, 703.39f, 693.39f },
+        { 710.55f, 699.11f, 694.23f, 685.52f }, { 718.51f, 708.50f, 684.80f, 677.41f }, { 726.74f, 717.96f, 675.89f, 669.06f },
+        { 733.29f, 725.91f, 668.12f, 662.58f }, { 742.75f, 736.48f, 657.86f, 653.28f }, { 750.97f, 746.12f, 648.39f, 645.98f },
+        { 759.33f, 755.60f, 640.06f, 637.78f }, { 764.14f, 761.57f, 633.84f, 634.06f }, { 777.90f, 766.53f, 630.71f, 619.94f },
+        { 779.29f, 762.24f, 636.03f, 617.30f }, { 779.76f, 754.40f, 644.39f, 617.05f }, { 778.32f, 745.82f, 653.54f, 617.85f },
+        { 777.86f, 736.78f, 663.21f, 620.36f }, { 777.81f, 727.42f, 672.78f, 624.02f },
+    };
+    const std::vector<std::vector<float>> taut = {
+        // 2026-11-24 10:49
+        { 817.32f, 861.88f, 531.97f, 606.46f }, { 813.70f, 855.23f, 538.86f, 607.27f }, { 808.88f, 844.95f, 549.21f, 608.81f },
+        { 804.84f, 835.32f, 559.22f, 610.36f }, { 799.65f, 824.99f, 569.32f, 612.26f }, { 795.25f, 815.30f, 579.23f, 614.22f },
+        { 790.80f, 805.41f, 589.24f, 616.32f }, { 785.74f, 795.51f, 599.36f, 618.64f }, { 782.04f, 785.74f, 609.51f, 621.13f },
+        { 778.64f, 778.88f, 616.54f, 622.91f }, { 780.28f, 769.68f, 628.26f, 619.02f }, { 781.83f, 763.74f, 633.76f, 617.87f },
+        { 782.56f, 756.54f, 641.87f, 616.52f }, { 782.36f, 747.27f, 651.07f, 616.54f }, { 780.70f, 738.67f, 660.62f, 618.84f },
+        { 776.26f, 728.74f, 670.30f, 622.99f }, { 770.45f, 719.39f, 679.83f, 628.60f }, { 763.90f, 709.59f, 689.37f, 634.97f },
+        { 757.47f, 699.92f, 698.64f, 642.00f }, { 750.95f, 689.97f, 707.98f, 649.53f }, { 743.48f, 680.40f, 717.01f, 657.62f },
+    };
+    const SpiralFindAnchorsConfig cfg;
+    for (const auto& rows : { slack, taut }) {
+        std::vector<SpiralSample> samples(rows.size());
+        double                    best[5] = {}, bestCost = 1e18, rms = 0, sigma = 0;
+        SpiralSolverConfig        sc;
+        SpiralSolver              solver;
+        sc.armExtMm        = 151;
+        sc.tensionTerms    = 0;
+        sc.rectangleWeight = cfg.rectangleWeight;
+        solver.configure(sc);
+        const double shapes[3][2] = { { 0.866, 0.5 }, { 0.7071, 0.7071 }, { 0.5, 0.866 } };
+        for (int k = 0; k < 4; k++) {  // the best of the three once more, for its covariance
+            for (size_t i = 0; i < rows.size(); i++) {
+                samples[i] = SpiralSample();
+                for (int j = 0; j < 4; j++) {
+                    samples[i].d[j] = rows[i][j];
+                }
+            }
+            const double w = 1400 * shapes[std::min(k, 2)][0], h = 1400 * shapes[std::min(k, 2)][1];
+            const double start[5] = { 0, h, w, h, w };
+            ASSERT_TRUE(solver.start(samples.data(), int(samples.size()), k < 3 ? start : best, cfg.firstIterations));
+            while (!solver.run(1000)) {}
+            EXPECT_TRUE(solver.converged()) << "shape " << k;
+            if (k == 3 || solver.cost() < bestCost) {
+                bestCost = solver.cost();
+                rms      = solver.rms();
+                std::copy(solver.params(), solver.params() + 5, best);
+            }
+        }
+        const double cx = (best[0] + best[2] + best[4]) / 4, cy = (best[1] + best[3]) / 4, ring = 50;
+        for (int k = 0; k < 16; k++) {
+            sigma = std::max(
+                sigma, solver.predictedMoveSigma(float(cx + ring * std::cos(k * M_PI / 8)), float(cy + ring * std::sin(k * M_PI / 8))));
+        }
+        const double width = ((best[2] - best[0]) + best[4]) / 2;
+        const bool   right = std::fabs(width - 706) < 20;
+        printf(
+            "  %zu samples: %.0f mm wide (really 706), fit rms %.2f mm, unsure by %.1f mm on the first ring\n", rows.size(), width, rms, sigma);
+        EXPECT_EQ(right, rows.size() == taut.size());
+        EXPECT_LT(rms, cfg.firstRmsMm);
+        EXPECT_EQ(right, sigma <= cfg.firstSigma * ring);
+    }
 }

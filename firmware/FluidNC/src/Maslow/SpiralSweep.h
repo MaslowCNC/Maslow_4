@@ -77,6 +77,11 @@ struct SpiralSweepConfig {
     float boostRiseKgS  = 3;
     float boostFallKgS  = 0.2f;
     float boostMaxKg    = 6;
+    // Once the path has to slow down for the sled, the pulls may be stronger, from MIN/MAX_KG_FRAC up to
+    // MIN/MAX_KG_FRAC_WAIT over the first of these times, and back over the second once it is following again. An arm
+    // can pull several kg less than its current says: planned at the minimum it then pulls nothing at all.
+    float strainRiseS = 0.9f;
+    float strainFallS = 13.5f;
     // While the path waits for the sled, the pulling belts are still expected in at this speed: it is their pull that
     // brings the sled, and a pull that expects no movement lets its belt stand (a Mini, 2026-11-23: the path stopped
     // for a held belt, the pulling belt stopped with it, and nothing moved again)
@@ -107,6 +112,10 @@ public:
     static constexpr float         BLEND_S          = 2.0f;  // the path closes on a ring that has moved over this long
     static constexpr float         MIN_KG_FRAC      = 0.5f;  // pulling targets stay within these fractions of the tension
     static constexpr float         MAX_KG_FRAC      = 1.6f;
+    static constexpr float         MIN_KG_FRAC_WAIT = 0.9f;  // and within these while the path waits for the sled
+    static constexpr float         MAX_KG_FRAC_WAIT = 1.9f;
+    static constexpr float         MAX_KG_WAIT      = 17.5f;  // whatever the tension: from about 18 kg a gearbox at rest slides
+    static constexpr float         SHARE_KG_FRAC    = 0.5f;   // a tight held belt gives a slack one all but this much
     static constexpr float         FOLLOW_MM        = 2.0f;  // a held belt further than this from its target: no data
     static constexpr int           MIN_WINDOW_TICKS = 5;
     static constexpr float         SLIP_S           = 1.0f;  // a pulling belt's run from the path's rate is summed over this long
@@ -175,6 +184,7 @@ private:
     float pathSpeed(float dpdth) const;
     float segmentRemaining(float dpdth) const;
     void  startLine(float x1, float y1, Phase phase);
+    float entryAngle(float x, float y, const float ax[4], const float ay[4]) const;
     void  placeRing(const float ax[4], const float ay[4]);
     void  assignRoles(const float rate[4], const float d[4], const float D[4]);
     void  emitWindow();
@@ -199,6 +209,7 @@ private:
     float _heldTheta = 0;  // angle travelled while held at the allowed ring
     int   _forced    = 0;
     bool  _mayForce  = true;
+    float _strain    = 0;  // 0..1: how far the pulls' limits have moved to the _WAIT ones
     float _laps      = 0;
     float _lx0 = 0, _ly0 = 0, _lx1 = 0, _ly1 = 0, _lLen = 0, _lPos = 0;  // lead-in / lead-out line
     float _segDist  = 0;                                                 // path travelled since the last stop

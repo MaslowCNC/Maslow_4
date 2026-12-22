@@ -52,10 +52,11 @@ public:
     static constexpr int           NUDGE_AFTER_TICKS = 15;
     static constexpr float         NUDGE_MAX         = 25;
     static constexpr float         NUDGE_SPEED_MM_S  = 1.0f;  // the path must expect at least this much
-    // While nudged, the current wanted goes up with the PWM, but not past this (~16 kg). It was 1200, just over the
-    // spiral's largest pull, and a pull at that limit could then not be started from rest at all (a Mini, 2026-11-24:
-    // the turn back came where one pull needs 13 kg even before any extra, and the sled stood there)
-    static constexpr float         NUDGE_CEIL_ADC   = 1600;
+    // While nudged, the current wanted goes up with the PWM, but not past this (~20 kg). It has to stay well over the
+    // spiral's largest pull (SpiralSweep::MAX_KG_FRAC_WAIT), or a pull at that limit can't be started from rest at all (a
+    // Mini, 2026-11-24, with 1200 here and 14.4 kg there: the turn back came where one pull needs 13 kg even before any
+    // extra, and the sled stood there)
+    static constexpr float         NUDGE_CEIL_ADC   = 2000;
     static constexpr unsigned long STANDING_FAIL_MS = 8000;  // standing this long although nudged: fail
     static constexpr float         RETRY_RESET_MM = 1.0f;
     // At or over its target current, the speed feed-forward follows how fast the belt is really coming in (plus this
