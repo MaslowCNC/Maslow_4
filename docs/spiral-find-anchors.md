@@ -61,6 +61,11 @@ measured current x 1.4), so the PWM and current values below keep the meaning th
 measured on. That is by design and has not been checked with the spiral. On the first run, compare the `Spiral:` lines
 with [run 6](#what-the-later-runs-showed): pulling belts near their target current, held belts within about 1 mm.
 
+**Anchors found before 2026-12-22 on a Mini have to be found again** if its config has `fixedZ: true` and its Z was not
+at 0: until then the measurements added the router's Z to the arm heights and the moves did not, so the two disagreed
+by several mm (`Kinematics/BeltGeometry.h` is now the one place for this). From the 17-point grid run
+of that day on 36vmaslow.local, the top anchors should come out about 7 mm lower than the ones it had saved.
+
 The held belts always use a proportional loop with the gains of the Legacy preset, whatever `Maslow_Belt_PID` is set
 to: the path leads each held belt by exactly what that loop needs. Jobs and jogs keep the chosen preset.
 
