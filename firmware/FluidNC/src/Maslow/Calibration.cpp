@@ -703,8 +703,8 @@ bool Calibration::requestStateChange(int newState) {
                 float  currentZ = mpos[2];
 
                 // Compute total vertical distances for TL and TR
-                float tlTotalZ = (currentZ + kinematics->getTlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float trTotalZ = (currentZ + kinematics->getTrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
+                float tlTotalZ = kinematics->armToAnchorHeight(_TL, currentZ);
+                float trTotalZ = kinematics->armToAnchorHeight(_TR, currentZ);
 
                 if (kinematics && computeXYfromLengths(measurementToXYPlane(Maslow.axis[_TL].getPosition(), tlTotalZ),
                                                        measurementToXYPlane(Maslow.axis[_TR].getPosition(), trTotalZ),
@@ -1415,10 +1415,10 @@ bool Calibration::updateExtendDistanceFromAnchors() {
     const float     yPos         = Maslow.y;
     const float     zPos         = get_mpos()[2];
 
-    const float zTotal[ARM_COUNT] = { zPos + kinematics->getTlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness(),
-                                      zPos + kinematics->getTrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness(),
-                                      zPos + kinematics->getBlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness(),
-                                      zPos + kinematics->getBrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness() };
+    const float zTotal[ARM_COUNT] = { kinematics->armToAnchorHeight(_TL, zPos),
+                                      kinematics->armToAnchorHeight(_TR, zPos),
+                                      kinematics->armToAnchorHeight(_BL, zPos),
+                                      kinematics->armToAnchorHeight(_BR, zPos) };
 
     const float beltLength[ARM_COUNT] = { kinematics->computeTL(xPos, yPos, zPos),
                                           kinematics->computeTR(xPos, yPos, zPos),
@@ -1768,9 +1768,9 @@ bool Calibration::spiralStart() {
         }
         t->head.centerX    = cx;
         t->head.centerY    = cy;
-        const float stackZ = get_mpos()[2] + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+        const float zPos   = get_mpos()[2];
         for (int arm = 0; arm < ARM_COUNT; arm++) {
-            t->head.z[arm] = kinematics->getAnchorCoord(arm, Coord_Z) + stackZ;
+            t->head.z[arm] = kinematics->armToAnchorHeight(arm, zPos);
         }
         t->start    = millis();
         t->last     = t->start;
@@ -1803,11 +1803,11 @@ void Calibration::spiral_loop() {
     if (!readBeltDistances(d)) {
         return;
     }
-    const float stackZ = get_mpos()[2] + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+    const float zPos = get_mpos()[2];
     for (int arm = 0; arm < ARM_COUNT; arm++) {
         pos[arm]     = Maslow.axis[arm].getPosition();
         current[arm] = Maslow.axis[arm].getMotorCurrent();
-        z[arm]       = kinematics->getAnchorCoord(arm, Coord_Z) + stackZ;
+        z[arm]       = kinematics->armToAnchorHeight(arm, zPos);
     }
 
     if (fa.status() == SpiralFindAnchors::Status::Running) {
@@ -2146,10 +2146,10 @@ bool Calibration::takeSlackFunc() {
             float extension = kinematics->getBeltEndExtension() + kinematics->getArmLength();
 
             // Compute total vertical distances from each anchor to router (including current Z position)
-            float tlTotalZ = (currentZ + kinematics->getTlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-            float trTotalZ = (currentZ + kinematics->getTrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-            float blTotalZ = (currentZ + kinematics->getBlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-            float brTotalZ = (currentZ + kinematics->getBrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
+            float tlTotalZ = kinematics->armToAnchorHeight(_TL, currentZ);
+            float trTotalZ = kinematics->armToAnchorHeight(_TR, currentZ);
+            float blTotalZ = kinematics->armToAnchorHeight(_BL, currentZ);
+            float brTotalZ = kinematics->armToAnchorHeight(_BR, currentZ);
 
             //This should use it's own array, this is not calibration data
             float diff[ARM_COUNT];
@@ -2193,10 +2193,10 @@ bool Calibration::takeSlackFunc() {
                 float  currentZ = mpos[2];
 
                 // Compute total vertical distances from each anchor to router (including current Z position)
-                float tlTotalZ = (currentZ + kinematics->getTlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float trTotalZ = (currentZ + kinematics->getTrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float blTotalZ = (currentZ + kinematics->getBlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float brTotalZ = (currentZ + kinematics->getBrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
+                float tlTotalZ = kinematics->armToAnchorHeight(_TL, currentZ);
+                float trTotalZ = kinematics->armToAnchorHeight(_TR, currentZ);
+                float blTotalZ = kinematics->armToAnchorHeight(_BL, currentZ);
+                float brTotalZ = kinematics->armToAnchorHeight(_BR, currentZ);
 
                 // Convert measured XY plane distances to actual belt lengths for motor positions
                 // calibration_data[0] contains measured XY plane distances: [TL, TR, BL, BR]
@@ -2457,10 +2457,10 @@ bool Calibration::take_measurement(float result[4], int dir, int run, int curren
             float  currentZ = mpos[2];
 
             // Compute total vertical distances from each anchor to router (including current Z position)
-            float tlTotalZ = (currentZ + kinematics->getTlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-            float trTotalZ = (currentZ + kinematics->getTrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-            float blTotalZ = (currentZ + kinematics->getBlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-            float brTotalZ = (currentZ + kinematics->getBrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
+            float tlTotalZ = kinematics->armToAnchorHeight(_TL, currentZ);
+            float trTotalZ = kinematics->armToAnchorHeight(_TR, currentZ);
+            float blTotalZ = kinematics->armToAnchorHeight(_BL, currentZ);
+            float brTotalZ = kinematics->armToAnchorHeight(_BR, currentZ);
 
             //take measurement and record it to the calibration data array.
             result[0] = measurementToXYPlane(Maslow.axis[_TL].getPosition(), tlTotalZ);
@@ -2555,10 +2555,10 @@ bool Calibration::take_measurement(float result[4], int dir, int run, int curren
                 float  currentZ = mpos[2];
 
                 // Compute total vertical distances from each anchor to router (including current Z position)
-                float tlTotalZ = (currentZ + kinematics->getTlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float trTotalZ = (currentZ + kinematics->getTrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float blTotalZ = (currentZ + kinematics->getBlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float brTotalZ = (currentZ + kinematics->getBrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
+                float tlTotalZ = kinematics->armToAnchorHeight(_TL, currentZ);
+                float trTotalZ = kinematics->armToAnchorHeight(_TR, currentZ);
+                float blTotalZ = kinematics->armToAnchorHeight(_BL, currentZ);
+                float brTotalZ = kinematics->armToAnchorHeight(_BR, currentZ);
 
                 //take measurement and record it to the calibration data array.
                 result[0] = measurementToXYPlane(Maslow.axis[_TL].getPosition(), tlTotalZ);
@@ -2649,10 +2649,10 @@ bool Calibration::take_measurement(float result[4], int dir, int run, int curren
                 float  currentZ = mpos[2];
 
                 // Compute total vertical distances from each anchor to router (including current Z position)
-                float tlTotalZ = (currentZ + kinematics->getTlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float trTotalZ = (currentZ + kinematics->getTrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float blTotalZ = (currentZ + kinematics->getBlZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
-                float brTotalZ = (currentZ + kinematics->getBrZ() + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness());
+                float tlTotalZ = kinematics->armToAnchorHeight(_TL, currentZ);
+                float trTotalZ = kinematics->armToAnchorHeight(_TR, currentZ);
+                float blTotalZ = kinematics->armToAnchorHeight(_BL, currentZ);
+                float brTotalZ = kinematics->armToAnchorHeight(_BR, currentZ);
 
                 //take measurement and record it to the calibration data array.
                 result[0]   = measurementToXYPlane(Maslow.axis[_TL].getPosition(), tlTotalZ);
@@ -2709,9 +2709,9 @@ bool Calibration::readBeltDistances(float result[4]) {
     if (!kinematics) {
         return false;
     }
-    const float stackZ = get_mpos()[2] + kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
+    const float zPos = get_mpos()[2];
     for (int arm = 0; arm < ARM_COUNT; arm++) {
-        result[arm] = measurementToXYPlane(Maslow.axis[arm].getPosition(), kinematics->getAnchorCoord(arm, Coord_Z) + stackZ);
+        result[arm] = measurementToXYPlane(Maslow.axis[arm].getPosition(), kinematics->armToAnchorHeight(arm, zPos));
     }
     return true;
 }
@@ -3093,11 +3093,10 @@ bool Calibration::take_measurement_avg_with_check(int waypoint, int dir) {
 
                 double      threshold = 100;
                 float       diff[ARM_COUNT];
-                const float stackZ = kinematics->getSpoilboardThickness() + kinematics->getWorkThickness();
-                diff[_TL] = measurements[0][0] - measurementToXYPlane(kinematics->computeTL(x, y, 0), kinematics->getTlZ() + stackZ);
-                diff[_TR] = measurements[0][1] - measurementToXYPlane(kinematics->computeTR(x, y, 0), kinematics->getTrZ() + stackZ);
-                diff[_BL] = measurements[0][2] - measurementToXYPlane(kinematics->computeBL(x, y, 0), kinematics->getBlZ() + stackZ);
-                diff[_BR] = measurements[0][3] - measurementToXYPlane(kinematics->computeBR(x, y, 0), kinematics->getBrZ() + stackZ);
+                diff[_TL] = measurements[0][0] - measurementToXYPlane(kinematics->computeTL(x, y, 0), kinematics->armToAnchorHeight(_TL, 0));
+                diff[_TR] = measurements[0][1] - measurementToXYPlane(kinematics->computeTR(x, y, 0), kinematics->armToAnchorHeight(_TR, 0));
+                diff[_BL] = measurements[0][2] - measurementToXYPlane(kinematics->computeBL(x, y, 0), kinematics->armToAnchorHeight(_BL, 0));
+                diff[_BR] = measurements[0][3] - measurementToXYPlane(kinematics->computeBR(x, y, 0), kinematics->armToAnchorHeight(_BR, 0));
                 log_info("Center point off by: TL: " << diff[_TL] << " TR: " << diff[_TR] << " BL: " << diff[_BL] << " BR: " << diff[_BR]);
 
                 if (abs(diff[_TL]) > threshold || abs(diff[_TR]) > threshold || abs(diff[_BL]) > threshold || abs(diff[_BR]) > threshold) {

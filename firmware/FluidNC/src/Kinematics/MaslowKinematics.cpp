@@ -2,6 +2,7 @@
 // Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file.
 
 #include "MaslowKinematics.h"
+#include "BeltGeometry.h"
 
 #include "../Machine/MachineConfig.h"
 #include "../Limit.h"
@@ -40,6 +41,7 @@ kinematics:
     spoilboardThickness: 0.0
     workThickness: 0.0
     maxSegmentLength: 5.0
+    fixedZ: false             # true if the arms don't move with the router's Z
 
 This implements the cable-driven kinematics for the Maslow CNC system.
 The system has 5 axes:
@@ -270,15 +272,9 @@ namespace Kinematics {
         float tlBeltLength = motors[0];  // Top Left belt length (A axis)
         float trBeltLength = motors[1];  // Top Right belt length (B axis)
 
-        // Calculate complete z-components including spoilboard and work thickness
-        // This must match the z-component calculation used in forward kinematics
-        float z        = motors[4];
-        float tlTotalZ = 0.0f - (z + anchor_location[_TL][Coord_Z] + _spoilboardThickness + _workThickness);
-        float trTotalZ = 0.0f - (z + anchor_location[_TR][Coord_Z] + _spoilboardThickness + _workThickness);
-
-        // Convert angled belt measurements to XY plane distances using complete z-components
-        float tlXYDistance = measurementToXYPlane(tlBeltLength, fabs(tlTotalZ));
-        float trXYDistance = measurementToXYPlane(trBeltLength, fabs(trTotalZ));
+        // Convert angled belt measurements to XY plane distances, with the same heights compute() uses
+        float tlXYDistance = measurementToXYPlane(tlBeltLength, armToAnchorHeight(_TL, motors[4]));
+        float trXYDistance = measurementToXYPlane(trBeltLength, armToAnchorHeight(_TR, motors[4]));
 
         // Solve for X,Y position using intersection of circles
         float x, y;
@@ -343,6 +339,10 @@ namespace Kinematics {
         return true;
     }
 
+    float MaslowKinematics::armToAnchorHeight(int arm, float z) const {
+        return BeltGeometry::armToAnchorHeight(anchor_location[arm][Coord_Z], _spoilboardThickness + _workThickness, z, _fixedZ);
+    }
+
     // Belt length calculation functions - moved from Maslow.cpp
     float MaslowKinematics::compute(int arm, float x, float y, float z) {
         // Move from lower left corner coordinates to centered coordinates
@@ -350,17 +350,10 @@ namespace Kinematics {
         y       = y + _centerY;
         float a = anchor_location[arm][Coord_X] - x;  // X dist from corner to router center
         float b = anchor_location[arm][Coord_Y] - y;  // Y dist from corner to router center
-        // When fixedZ is true, don't use current Z position - only use fixed anchor Z values
-        float effectiveZ = _fixedZ ? 0.0f : z;
-        float c          = 0.0f - (effectiveZ + anchor_location[arm][Coord_Z] + _spoilboardThickness +
-                          _workThickness);  // Z dist from corner to router center (includes material thickness)
 
         float XYlength = sqrt(a * a + b * b);  // Get the distance in the XY plane from the corner to the router center
-        float XYBeltLength =
-            XYlength - (_beltEndExtension + _armLength);           // Subtract the belt end extension and arm length to get the belt length
-        float length = sqrt(XYBeltLength * XYBeltLength + c * c);  // Get the angled belt length
 
-        return length;
+        return BeltGeometry::lengthFromXY(XYlength, _beltEndExtension + _armLength, armToAnchorHeight(arm, z));  // The angled belt length
     }
 
     bool MaslowKinematics::canHome(AxisMask axisMask) {
@@ -402,15 +395,9 @@ namespace Kinematics {
 
     // Convert angled belt measurement to XY plane distance
     float MaslowKinematics::measurementToXYPlane(float measurement, float zHeight) const {
-        float squaredDiff = measurement * measurement - zHeight * zHeight;
-        if (squaredDiff < 0.0f) {
-            // Belt length is shorter than z-height component - geometrically invalid.
-            // Return 0 so computeXYfromBeltLengths will detect an impossible configuration
-            // and fall back to a safe default position instead of producing NaN.
-            return 0.0f;
-        }
-        float lengthInXY = sqrtf(squaredDiff);
-        return lengthInXY + _beltEndExtension + _armLength;  // Add belt end extension and arm length
+        // This is 0 if the belt is shorter than the height it has to bridge, so that computeXYfromBeltLengths
+        // detects an impossible configuration and falls back to a safe default position.
+        return BeltGeometry::xyFromLength(measurement, _beltEndExtension + _armLength, zHeight);
     }
 
     void MaslowKinematics::releaseMotors(AxisMask axisMask, MotorMask motors) {

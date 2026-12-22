@@ -61,20 +61,17 @@ namespace Kinematics {
         // Deprecated: Use getAnchorCoord(arm, axis) instead
         float getTlX() const { return getAnchorCoord(_TL, Coord_X); }
         float getTlY() const { return getAnchorCoord(_TL, Coord_Y); }
-        float getTlZ() const { return getAnchorCoord(_TL, Coord_Z); }
         float getTrX() const { return getAnchorCoord(_TR, Coord_X); }
         float getTrY() const { return getAnchorCoord(_TR, Coord_Y); }
-        float getTrZ() const { return getAnchorCoord(_TR, Coord_Z); }
         float getBlX() const { return getAnchorCoord(_BL, Coord_X); }
         float getBlY() const { return getAnchorCoord(_BL, Coord_Y); }
-        float getBlZ() const { return getAnchorCoord(_BL, Coord_Z); }
         float getBrX() const { return getAnchorCoord(_BR, Coord_X); }
         float getBrY() const { return getAnchorCoord(_BR, Coord_Y); }
-        float getBrZ() const { return getAnchorCoord(_BR, Coord_Z); }
         float getBeltEndExtension() const { return _beltEndExtension; }
         float getArmLength() const { return _armLength; }
-        float getSpoilboardThickness() const { return _spoilboardThickness; }
-        float getWorkThickness() const { return _workThickness; }
+        // How far an arm is above its anchor with the router at z. Everything that converts between belt lengths and XY
+        // distances has to use this one, so that measuring and moving agree (see BeltGeometry.h)
+        float armToAnchorHeight(int arm, float z) const;
         float getCenterX() const { return _centerX; }
         float getCenterY() const { return _centerY; }
 
@@ -129,7 +126,7 @@ namespace Kinematics {
         bool _isSegmenting = false;
 
         // Flag to determine if arms move with Z changes
-        bool _fixedZ = false;  // When true, belt lengths ignore current Z position (use only fixed anchor Z values)
+        bool _fixedZ = false;  // When true, belt lengths ignore current Z position (see armToAnchorHeight())
 
         // Initialize center coordinates
         void calculateCenter();
