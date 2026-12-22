@@ -28,10 +28,15 @@
 // stretch-compensated with the planned tensions, go into a buffer the caller owns. No hardware access.
 
 struct SpiralSweepConfig {
-    float centerX           = 0;  // centre of the spiral, frame coordinates (mm)
+    float centerX           = 0;  // centre of the spiral at the start, frame coordinates (mm); then it follows the anchors
     float centerY           = 0;
     float halfWidth         = 500;  // the outer ring (mm)
     float halfHeight        = 500;
+    // With frameFraction the ring's size follows the anchors too: this fraction of the frame's width and height each way
+    // from the centre, up to maxHalfWidth x maxHalfHeight (0: no limit). 0: it stays halfWidth x halfHeight.
+    float frameFraction     = 0;
+    float maxHalfWidth      = 0;
+    float maxHalfHeight     = 0;
     float firstRing         = 150;               // radius of the first ring (mm)
     float speed             = 15;                // along the path (mm/s)
     int   turns             = 4;                 // laps in all: the way out, then the outer ring
@@ -49,6 +54,7 @@ struct SpiralSweepConfig {
     float payoutMm          = 3;                 // a pulling belt this much (+ stretch) longer than its shortest: fail
     float growStep          = 0.1f;              // how far the spiral may grow per check of the anchor uncertainty
     float accel             = 20;                // mm/s^2 when starting and stopping
+    float shiftMmS          = 5;                 // how fast at most the path closes on a ring a new estimate has moved
     // The position loop that drives a held belt (MotorUnit::recomputePID through DCMotor::runAtPWM): its output is
     // holdFloorPwm + holdGainPwmPerMm x (target - reading), and a belt paying out at v needs about holdPwmPerMmS x v.
     // So a held belt runs (holdPwmPerMmS x v - holdFloorPwm) / holdGainPwmPerMm behind its target whatever its
@@ -98,7 +104,7 @@ public:
 
     static constexpr unsigned long TICK_MS          = 10;
     static constexpr unsigned long HOLD_ERROR_MS    = 300;
-    static constexpr float         BLEND_S          = 2.0f;  // a new anchor estimate is blended in over this long
+    static constexpr float         BLEND_S          = 2.0f;  // the path closes on a ring that has moved over this long
     static constexpr float         MIN_KG_FRAC      = 0.5f;  // pulling targets stay within these fractions of the tension
     static constexpr float         MAX_KG_FRAC      = 1.6f;
     static constexpr float         FOLLOW_MM        = 2.0f;  // a held belt further than this from its target: no data
@@ -115,8 +121,11 @@ public:
     // Call every loop; acts once per TICK_MS. pullOk: each pulling belt's current loop is on its target.
     const SpiralCommand& update(unsigned long now, const float d[4], const bool pullOk[4]);
 
-    // A new anchor estimate (blended in over BLEND_S)
-    void setAnchors(const double anchors[5]);
+    // A new anchor estimate: the same sled and belts seen in another frame. The ring moves to that frame's centre (and
+    // takes its size, with frameFraction), while the path carries on from where the held belts' targets have the sled,
+    // so no belt is asked for a jump, and closes on the ring slowly. False, and nothing changes, while the sled is on
+    // its way to the first ring or back to the centre.
+    bool setAnchors(const double anchors[5]);
 
     // The spiral grows only as far as the caller allows: it checks the anchor uncertainty on the ring at nextRho()
     // and calls allowRho(). Held at the limit for a whole lap, it grows by growStep anyway (circling one ring adds
@@ -124,6 +133,9 @@ public:
     float nextRho() const;
     void  allowRho(float rho);
     float allowedRho() const { return _rhoAllowed; }
+    // The frame's shape isn't known yet: the spiral stays within `rings` first rings of its centre, without the growth after
+    // a whole lap until there has been a setAnchors()
+    void  stayInside(float rings);
     void  ringPoint(float rho, float theta, float& x, float& y) const;  // a point of the ring at rho (frame coordinates)
 
     Phase                phase() const { return _phase; }
@@ -137,8 +149,13 @@ public:
     float                laps() const { return _laps; }
     float                pathMm() const { return _pathMm; }
     float                seconds() const { return _t; }
-    float                targetX() const { return _x; }
+    float                targetX() const { return _x; }  // the path point, in the frame of the anchors in use
     float                targetY() const { return _y; }
+    float                centerX() const { return _cx; }  // the ring now
+    float                centerY() const { return _cy; }
+    float                halfWidth() const { return _hw; }
+    float                halfHeight() const { return _hh; }
+    float                shift() const;  // how far the path still is from the ring, after new estimates (mm)
     int                  forcedGrowth() const { return _forced; }
     float                keptFraction() const { return _movingTicks ? float(_keptTicks) / _movingTicks : 0; }
     long                 movingTicks() const { return _movingTicks; }
@@ -158,6 +175,7 @@ private:
     float pathSpeed(float dpdth) const;
     float segmentRemaining(float dpdth) const;
     void  startLine(float x1, float y1, Phase phase);
+    void  placeRing(const float ax[4], const float ay[4]);
     void  assignRoles(const float rate[4], const float d[4], const float D[4]);
     void  emitWindow();
     void  fail(const char* why, int belt);
@@ -165,12 +183,13 @@ private:
     SpiralSweepConfig _cfg;
     Phase             _phase = Phase::Idle;
 
-    double _a[5]       = {};  // anchors in use (blending toward _aTarget)
-    double _aTarget[5] = {};
+    double _a[5] = {};  // anchors in use
 
     // Path
     float _x = 0, _y = 0, _px = 0, _py = 0;  // the point on the path now and one tick ago
     float _vx = 1, _vy = 0;                  // direction of travel
+    float _cx = 0, _cy = 0, _hw = 1, _hh = 1;  // the outer ring: centre and half size
+    float _sx = 0, _sy = 0;                    // the path is this far off the spiral, and closing on it
     float _fx = 0, _fy = 0;                  // the sled position fitted to the measured lengths
     float _theta = 0, _rho = 0, _rho0 = 0, _pitch = 0, _rhoAllowed = 1;
     float _backTheta = 0;  // angle travelled on the way back
@@ -179,6 +198,7 @@ private:
     float _ringTotal = 0;  // angle of the outer ring travelled before the turn back
     float _heldTheta = 0;  // angle travelled while held at the allowed ring
     int   _forced    = 0;
+    bool  _mayForce  = true;
     float _laps      = 0;
     float _lx0 = 0, _ly0 = 0, _lx1 = 0, _ly1 = 0, _lLen = 0, _lPos = 0;  // lead-in / lead-out line
     float _segDist  = 0;                                                 // path travelled since the last stop

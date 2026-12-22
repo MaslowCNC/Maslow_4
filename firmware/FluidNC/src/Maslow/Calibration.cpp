@@ -1464,6 +1464,7 @@ bool Calibration::updateExtendDistanceFromAnchors() {
 namespace {
     constexpr float  BELT_EA_N          = 100000;  // belt stiffness: ~19 kg/mm on the Mini's ~0.55 m belts (BeltPull.h)
     constexpr float  SPIRAL_FRICTION_KG = 2.0f;    // sliding friction of a ~8 kg sled
+    constexpr float  SPIRAL_FRAME_FRACTION = 0.2f; // the outer ring: this much of the frame's width and height each way
     constexpr int    SPIRAL_CAPACITY    = 3000;    // samples, one per ~10 mm of path (~1,500 on a 4340 x 3230 frame)
     constexpr int    SPIRAL_FINAL_SLICE = 128;     // final-fit samples per loop, while the belts hold still
     constexpr float  SPIRAL_TRACE_MM    = 50;      // one "Waypoint N coordinates" line (the WebUI's trace) per this much path
@@ -1478,6 +1479,7 @@ namespace {
     constexpr unsigned long SPIRAL_TRACE_MS             = 20;
     constexpr int           SPIRAL_TRACE_CHUNK          = 32;  // rows written to the file per pass of the update loop
     constexpr char          SPIRAL_TRACE_FILE[]         = "/spiral_trace.bin";
+    constexpr int           SPIRAL_TRACE_ESTIMATES      = 64;  // anchor estimates kept in the file's header: the first of a run
 }
 
 // A trace of every belt through the spiral, for working out afterwards what the belts really did (the status report
@@ -1490,22 +1492,31 @@ struct SpiralTraceRow {
     int16_t  cur[4];        // motor current, ADC (the 50 ms average the current loops use)
     int16_t  pwm[4];        // motor command: < 0 reeling in. Held belts: the position loop's output before its 75 floor
     int16_t  aux[4];        // held: reading minus the path's target, 0.01 mm; pulling: target current, ADC
-    int16_t  pathX, pathY;  // the path point from the centre, 0.1 mm
+    int16_t  pathX, pathY;  // the path point from the ring's centre, 0.1 mm, in the frame of the estimate in use
     uint8_t  pulling;       // bit i: belt i is pulling
     uint8_t  feed;          // path speed, percent of the set speed
     uint8_t  boost[4];      // tension added to a held belt's plan, 0.1 kg; pulling: planned tension, 0.1 kg
-    uint8_t  pad[2];
+    uint8_t  estimate;      // how many of the header's estimates had been put to use (0: the anchors at the start)
+    uint8_t  pad;
 };
 static_assert(sizeof(SpiralTraceRow) == 56, "the trace reader expects 56-byte rows");
 
+struct SpiralTraceEstimate {
+    uint32_t ms;          // since the spiral started
+    float    anchors[5];  // tlX tlY trX trY brX
+};
+
 struct SpiralTraceHeader {
-    char     magic[4];  // "SPT1"
-    uint16_t headerSize, rowSize;
+    char     magic[4];             // "SPT1"
+    uint16_t headerSize, rowSize;  // the rows begin headerSize bytes into the file
     uint32_t rows;
     float    periodMs, mmPerRev, armExt, speed, tensionKg;
     float    anchors[5];  // tlX tlY trX trY brX at the start
     float    centerX, centerY;
     float    z[4];  // arm to anchor height, with the spoilboard and work thickness
+    // Since 2026-12-22: the anchor estimates the path was moved to, as they came
+    uint32_t            estimates;
+    SpiralTraceEstimate estimate[SPIRAL_TRACE_ESTIMATES];
 };
 
 struct SpiralTrace {
@@ -1584,6 +1595,8 @@ struct SpiralRun {
     float             loggedLaps = 0;
     float             tracedMm   = 0;
     int               traceCount = 0;
+    int               frameStage = 0;      // of a frame that wasn't known at the start: 0 a guess, 1 a first estimate, 2 known
+    int               usedCount  = 0;      // anchor estimates put to use so far, for the trace
     bool              holding    = false;  // the sweep is over: the belts hold still while the final fit runs
     SpiralOutput      lastOut;             // the belts' last commands, for the line logged when a run stops
     unsigned long     lastProgress = 0;
@@ -1629,6 +1642,9 @@ static void logSpiralProgress(SpiralRun& run, const SpiralOutput& out, const flo
         n += snprintf(buf + n, size - n, ", fit %.2f mm", fa.estimateRms());
     } else {
         n += snprintf(buf + n, size - n, ", no estimate yet");
+    }
+    if (!fa.frameKnown()) {
+        n += snprintf(buf + n, size - n, ", frame not known yet");
     }
     for (int arm = 0; arm < ARM_COUNT && n < size - 1; arm++) {
         if (out.mode[arm] == SpiralBeltMode::Pull) {
@@ -1692,17 +1708,21 @@ bool Calibration::spiralStart() {
     // The same area as the grid: 40 % of the frame (or the grid size the user set), inside a work area the user set
     float frameWidth = 0, frameHeight = 0;
     kinematics->getFrameSize(frameWidth, frameHeight);
-    float halfW = 0.2f * frameWidth, halfH = 0.2f * frameHeight;
-    if (calibration_grid_width_mm_X > 0 && calibration_grid_height_mm_Y > 0) {
+    float      halfW = SPIRAL_FRAME_FRACTION * frameWidth, halfH = SPIRAL_FRAME_FRACTION * frameHeight;
+    float      mostW = 0, mostH = 0;  // 0: no limit
+    const bool sizeSet = calibration_grid_width_mm_X > 0 && calibration_grid_height_mm_Y > 0;
+    if (sizeSet) {
         halfW = 0.5f * calibration_grid_width_mm_X;
         halfH = 0.5f * calibration_grid_height_mm_Y;
     }
     const float workAreaMarginMm = 100.0;
     if (Maslow.workAreaX > 0) {
-        halfW = std::min(halfW, 0.5f * (Maslow.workAreaX - 2 * (fabsf(Maslow.workAreaCenterOffsetX) + workAreaMarginMm)));
+        mostW = 0.5f * (Maslow.workAreaX - 2 * (fabsf(Maslow.workAreaCenterOffsetX) + workAreaMarginMm));
+        halfW = std::min(halfW, mostW);
     }
     if (Maslow.workAreaY > 0) {
-        halfH = std::min(halfH, 0.5f * (Maslow.workAreaY - 2 * (fabsf(Maslow.workAreaCenterOffsetY) + workAreaMarginMm)));
+        mostH = 0.5f * (Maslow.workAreaY - 2 * (fabsf(Maslow.workAreaCenterOffsetY) + workAreaMarginMm));
+        halfH = std::min(halfH, mostH);
     }
     if (halfW < 50 || halfH < 50) {
         log_warn("No room for a spiral (" << 2 * halfW << " x " << 2 * halfH << " mm): using the grid");
@@ -1723,6 +1743,9 @@ bool Calibration::spiralStart() {
     cfg.sweep.centerY            = cy;
     cfg.sweep.halfWidth          = halfW;
     cfg.sweep.halfHeight         = halfH;
+    cfg.sweep.frameFraction      = sizeSet ? 0 : SPIRAL_FRAME_FRACTION;  // the ring's size follows the anchor estimates
+    cfg.sweep.maxHalfWidth       = mostW;
+    cfg.sweep.maxHalfHeight      = mostH;
     cfg.sweep.firstRing          = BoardId::board() == BoardId::Board::Maslow41 ? 150 : 50;  // the grid's first ring
     cfg.sweep.speed              = spiralSpeed;
     cfg.sweep.turns              = spiralTurns;
@@ -1734,6 +1757,13 @@ bool Calibration::spiralStart() {
     cfg.solver.stretchPerKgPerMm = stretch;
     cfg.solver.tensionTerms      = 8;
     cfg.beltPerRevMm             = float(Maslow.axis[_TL].getMmPerRevolution());
+
+    // When the belts at the start don't fit the saved anchors, the frame is made a square that they do fit (see
+    // adjustFrameSizeToMatchFirstMeasurement()): the right distance from the middle to the corners, but only a guess of the
+    // shape. It stays in use until a run succeeds, so go by the anchors themselves: no measured frame is exactly square.
+    const double anchors[5] = { kinematics->getTlX(), kinematics->getTlY(), kinematics->getTrX(), kinematics->getTrY(), kinematics->getBrX() };
+    cfg.frameKnown     = !(anchors[0] == 0 && anchors[1] == anchors[4] && anchors[2] == anchors[4] && anchors[3] == anchors[4]);
+    spiral->frameStage = cfg.frameKnown ? 2 : 0;
     spiral->fa.configure(cfg);
 
     float d[ARM_COUNT], pos[ARM_COUNT];
@@ -1744,7 +1774,6 @@ bool Calibration::spiralStart() {
     for (int arm = 0; arm < ARM_COUNT; arm++) {
         pos[arm] = Maslow.axis[arm].getPosition();
     }
-    const double anchors[5] = { kinematics->getTlX(), kinematics->getTlY(), kinematics->getTrX(), kinematics->getTrY(), kinematics->getBrX() };
     spiral->fa.begin(millis(), d, pos, anchors, spiral->samples, SPIRAL_CAPACITY);
     spiral->lastProgress = millis();
 
@@ -1780,6 +1809,9 @@ bool Calibration::spiralStart() {
 
     log_info("Spiral Find Anchors: " << 2 * halfW << " x " << 2 * halfH << " mm, " << spiralTurns << " laps at " << spiralSpeed << " mm/s, "
                                      << cfg.sweep.tensionKg << " kg, " << unsigned(sizeof(SpiralRun) / 1024) << " KB of PSRAM");
+    if (!cfg.frameKnown) {
+        log_info("Spiral Find Anchors: the shape of the frame isn't known yet: small circles around the middle until the belts show it");
+    }
     return true;
 }
 
@@ -1835,6 +1867,24 @@ void Calibration::spiral_loop() {
             }
 
             const SpiralSweep& sweep = fa.sweep();
+            const double*      p     = fa.params();
+            if (fa.usedEstimates() != spiral->usedCount) {
+                spiral->usedCount = fa.usedEstimates();
+                if (spiralTrace && spiralTrace->head.estimates < SPIRAL_TRACE_ESTIMATES) {
+                    SpiralTraceEstimate& e = spiralTrace->head.estimate[spiralTrace->head.estimates++];
+                    e.ms                   = uint32_t(now - spiralTrace->start);
+                    for (int i = 0; i < 5; i++) {
+                        e.anchors[i] = float(p[i]);
+                    }
+                }
+                const int stage = fa.frameKnown() ? 2 : 1;
+                if (stage > spiral->frameStage) {
+                    spiral->frameStage = stage;
+                    log_info("Spiral Find Anchors: the frame is about "
+                             << int((p[2] - p[0] + p[4]) / 2 + 0.5) << " x " << int((p[1] + p[3]) / 2 + 0.5) << " mm (" << sweep.sampleCount()
+                             << " samples, fit rms " << fa.estimateRms() << " mm)" << (stage == 2 ? ": spiralling out" : ""));
+                }
+            }
             if (spiralTrace && now - spiralTrace->last >= SPIRAL_TRACE_MS) {
                 SpiralTrace*    t   = spiralTrace;
                 SpiralTraceRow& row = t->rows[t->count++ % SPIRAL_TRACE_ROWS];
@@ -1851,13 +1901,14 @@ void Calibration::spiral_loop() {
                     row.boost[arm] = uint8_t(std::max(0.0f, std::min(25.0f, pull ? out.pullKg[arm] : sweep.boost(arm))) * 10);
                     row.pulling |= uint8_t(pull ? 1 << arm : 0);
                 }
-                row.pathX  = int16_t(lroundf((sweep.targetX() - t->head.centerX) * 10));
-                row.pathY  = int16_t(lroundf((sweep.targetY() - t->head.centerY) * 10));
-                row.feed   = uint8_t(100 * sweep.speedNow() / std::max(t->head.speed, 1.0f));
-                row.pad[0] = row.pad[1] = 0;
+                row.pathX    = int16_t(lroundf((sweep.targetX() - sweep.centerX()) * 10));
+                row.pathY    = int16_t(lroundf((sweep.targetY() - sweep.centerY()) * 10));
+                row.feed     = uint8_t(100 * sweep.speedNow() / std::max(t->head.speed, 1.0f));
+                row.estimate = uint8_t(t->head.estimates);
+                row.pad      = 0;
             }
-            Maslow.x                 = sweep.targetX() - kinematics->getCenterX();
-            Maslow.y                 = sweep.targetY() - kinematics->getCenterY();
+            Maslow.x = sweep.targetX() - sweep.centerX();
+            Maslow.y = sweep.targetY() - sweep.centerY();
             if (sweep.pathMm() - spiral->tracedMm >= SPIRAL_TRACE_MM) {
                 spiral->tracedMm = sweep.pathMm();
                 log_info("Waypoint " << ++spiral->traceCount << " coordinates: X=" << Maslow.x << " Y=" << Maslow.y);
@@ -1866,9 +1917,8 @@ void Calibration::spiral_loop() {
                 spiral->lastProgress = now;
                 logSpiralProgress(*spiral, out, current);
             }
-            if (fa.estimates() > 0 && sweep.laps() >= spiral->loggedLaps + 0.5f) {
+            if (fa.usedEstimates() > 0 && sweep.laps() >= spiral->loggedLaps + 0.5f) {
                 spiral->loggedLaps = sweep.laps();
-                const double* p    = fa.params();
                 log_info("Spiral Find Anchors: lap " << sweep.laps() << ", " << sweep.sampleCount() << " samples, fit rms "
                                                      << fa.estimateRms() << " mm, spiral at " << int(100 * sweep.rho()) << " %, tl=("
                                                      << p[0] << "," << p[1] << ") tr=(" << p[2] << "," << p[3] << ") brX=" << p[4]);

@@ -16,9 +16,11 @@ Diagonals through the centre can't separate the anchors at all. A 1.5 times larg
 **Status:** experimental. It has run eight times, all on one Mini with a 24 V board (2026-11-23 and 24). Run 6, at
 15 mm/s, is the last result to trust: complete in 5 min 21 s with a 0.33 mm rms fit. Run 8, at 25 mm/s, completed
 with bad samples in it, and its fix has not been on a machine yet. On 2026-12-22 the branch was brought up to date
-with the 36 V firmware and the new web UI (`webui/`); it has not run on a 36 V board, or on a frame wider than it is
-tall, outside the simulation. See [On a 36 V board](#on-a-36-v-board), [What the later runs
-showed](#what-the-later-runs-showed) and [Before trusting it](#before-trusting-it).
+with the 36 V firmware and the new web UI (`webui/`). Two runs on a 36 V board that day, on a frame wider than it is
+tall, both stopped after a third of a lap: they began from default anchors, which the spiral could not do then. Now it
+can ([Starting without known anchors](#starting-without-known-anchors)), in the simulation; that start has not been on a
+machine yet. See also [On a 36 V board](#on-a-36-v-board), [What the later runs showed](#what-the-later-runs-showed) and
+[Before trusting it](#before-trusting-it).
 
 ## Turning it on
 
@@ -123,6 +125,47 @@ belt per turn of the encoder roller, so a 22-tooth and a 35-tooth machine both g
   quality gates (converged, rms ≤ 5 mm, worst residual ≤ 15 mm) before the anchors are saved, as today.
   Above 0.5 mm rms it warns.
 
+- With each estimate the ring moves to the middle of the frame just found and takes its size (40 % of it, unless you set
+  the grid's size). No belt is asked for a jump: the held belts' targets stay where they are, the path carries on from
+  the point where they have the sled, and it closes on the new ring at up to 5 mm/s, waiting when the path waits.
+
+## Starting without known anchors
+
+When the belts measured at the centre don't fit the anchors in the config (a new machine, or anchors put back to their
+defaults), Find Anchors guesses the frame: a square with the right distance from its middle to its corners. For a
+1212 x 687 mm frame that is a 985 mm square. The grid then needs six points to get a first real estimate, with moves
+between them that leave belts loose. The spiral needs none of that. After the measurement at the centre all four belts
+stay tight:
+
+- **Small circles first.** The middle of any rectangle is as far from all four corners, so near the middle the square
+  works whatever the real shape is: the sled goes round a stretched circle, and the two belts that are reeling in take
+  up the difference. What the guess gets wrong grows with the square of the distance from the middle, so the sled stays
+  on the first ring (50 mm on a Mini, 150 mm on a Maslow 4.1) until it knows the frame.
+- **The frame from those circles.** Every 2 s the samples so far are fitted three times, starting from a wide, a square
+  and a tall rectangle, with a slight preference for rectangles. The best fit is used once it is within 0.7 mm rms, the
+  sled has been 60 mm from side to side and from top to bottom, and no fit of another shape costs less than 4 times as
+  much. (From part of a small ring, a frame that is no rectangle can look like a tall one or a wide one.)
+- **Then as usual.** The ring moves to that frame, which is fitted from scratch every 2 s until the check above lets the
+  spiral grow. If nothing has fitted after three laps, the run stops: "the belt lengths don't fit any anchor positions".
+
+The guess is recognised by being exactly square, so a run that is started again after a failed one begins this way too.
+So does a frame entered by hand as an exact square, which costs it about half a minute.
+
+In a simulation whose belts can only pull (`tests/test_unit/SpiralDynamicMachine.h`; the older one puts the sled wherever
+the held belts' lengths say, even where a belt would have to push it), with 2-5 kg of friction, arms that on average
+pull up to 3.5 kg less than their current says and starts up to 15 % of the frame's shorter side off the middle:
+
+- On rectangular Mini frames the spiral knows the frame after about 20 s (42 s at the latest in 240 runs), with its
+  middle within 10 mm. A whole run takes about 6 minutes.
+- From the guess, 53 of 60 runs finish on a 1212 x 687 frame, 53 on 706 x 1202, 58 on 800 x 816 and 48 on a skewed
+  1485 x 985. Before, none of 40 did on either of the first two. Where the anchors of a finished run would put a move is
+  off by 0.04-0.12 mm rms on average, 2.6 mm in the worst run.
+- 27 of the 28 runs that stopped had more than 4 kg of friction or an average arm 3 kg weak, and all but two stopped after
+  the first lap. Runs from good anchors stop in the same way.
+- From stored anchors up to 5, 20 and 30 mm off, 138, 143 and 140 of 160 runs finish (before: 143, 135 and 121).
+- On frames of a Maslow 4's size the start works as well (32 of 32), but only two thirds of the runs get through the next
+  few minutes, from the guess and from good anchors alike. That has not been looked into.
+
 ## Memory
 
 One block in PSRAM while it runs: 3,000 samples × 48 bytes plus the run's state, about 150 KB of the
@@ -137,14 +180,15 @@ character arrays: a table of string pointers lands in RAM on this build.
 |---|---|
 | `Spiral Find Anchors: W x H mm, N laps at S mm/s, T kg, K KB of PSRAM` | start |
 | `Waypoint N coordinates: X=.. Y=..` | every 50 mm (the WebUI's Find Anchors trace, same format as the grid's) |
+| `Spiral Find Anchors: the shape of the frame isn't known yet: small circles around the middle until the belts show it` | start, when the frame was guessed |
+| `Spiral Find Anchors: the frame is about W x H mm (N samples, fit rms R mm)`, with `: spiralling out` once the spiral may grow | the first estimate used after that start |
 | `Spiral: lap L at P %, N samples, kept K % (take-up 9, current 21, ...), fit R mm \| TL hold +0.8 \| BL pull 9.6kg 846/815 pwm 92 \| ...` | every 5 s, and once more when a run stops itself |
-| `Spiral Find Anchors: lap L, N samples, fit rms R mm, spiral at P %, tl=(..) tr=(..) brX=..` | every half lap, once there is an estimate |
+| `Spiral Find Anchors: lap L, N samples, fit rms R mm, spiral at P %, tl=(..) tr=(..) brX=..` | every half lap, once an estimate is in use |
 | `Spiral Find Anchors: fitting N samples from M m of path, kept K % (...)` | the sweep is over |
 | `Spiral Find Anchors fit: rms=..mm max=..mm samples=N converged=.. arm tension errors (kg): ..` | the final fit |
 | `CLBM:[...]` | up to 100 of the samples, for offline checks |
 | `Find Anchors recompute complete: ...`, then the usual `Find Anchors complete` | saved |
 | `Spiral Find Anchors stopped: <reason>` (error) | a guard, the residual check or the no-data check stopped it |
-
 | `Spiral trace: N rows (S s) saved to /spiral_trace.bin` | a few seconds after any run ends, once the machine is idle |
 
 The `Spiral:` line is for tuning. `path at N % speed` appears while the path is waiting for the sled. A held belt
@@ -162,11 +206,13 @@ it to `/spiral_trace.bin` on the local filesystem when the run is over and the m
 a little per pass of the update loop (6 s on the 24 V Mini; longer on a board whose flash erases slowly). A job or a
 jog pauses it. Then the memory is freed. If it doesn't fit, the file is removed again. Little-endian: a
 `SpiralTraceHeader` (magic `SPT1`, header and row sizes, row count, belt per turn, arm extension, speed, tension, the
-five anchor coordinates, the centre, the four arm-to-anchor heights), then 56-byte `SpiralTraceRow`s, oldest first:
+five anchor coordinates and the centre at the start, the four arm-to-anchor heights, and since 2026-12-22 the first 64
+anchor estimates the path was moved to, with their times), then 56-byte `SpiralTraceRow`s, oldest first:
 time (ms), four belt lengths (float), four currents, four motor commands, four "aux" values (held: reading minus
-target in 0.01 mm; reeling: target current), the path point (0.1 mm from the centre), which belts are reeling, the
-path speed in percent, and per belt the added tension (held) or planned tension (reeling) in 0.1 kg. The structs are
-in `Calibration.cpp`.
+target in 0.01 mm; reeling: target current), the path point (0.1 mm from the ring's centre, in the frame of the estimate
+in use), which belts are reeling, the path speed in percent, per belt the added tension (held) or planned tension
+(reeling) in 0.1 kg, and how many of the header's estimates were in use by then. The header has grown, so go by its size
+field for where the rows begin. The structs are in `Calibration.cpp`.
 
 ## What the first run showed
 
@@ -229,15 +275,18 @@ still:
   3 mm from the path's rate within a second (`slackMm`, shown as "slack" in the progress lines). On the run's trace
   that check marks the whole event from 3 mm of slack on, and under 1 % of the rest.
 
+- **Two runs on a 36 V board (2026-12-22, a 1212 x 687 mm frame, 15 mm/s, both stopped at lap 0.31).** From default
+  anchors, so from a 985 mm square. The belts were tight and the estimates were on their way to the real frame (1009 x
+  967, 1055 x 916 and 1093 x 870 mm at 16.5, 20.6 and 24.6 s), but the ring stayed round the middle of the square, which in
+  the real frame is 117 mm left and 149 mm above the middle. With each estimate the path slid that way, 75 mm in 5 s,
+  until BR was 10 mm behind it ("could not follow its target"). Now the ring moves with the estimates, and the spiral
+  grows only once it knows the frame ([Starting without known anchors](#starting-without-known-anchors)).
+
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
 within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
 less tension than their currents say.
 
-The first estimate, from 20 samples, is used however uncertain it is, and it moves the path. In the simulation a Mini
-frame lying on its side completes 150 of 150 runs from stored anchors up to 20 mm off, but only 142 of 150 from up to
-30 mm: the others stop within about 15 s, right after that estimate ("was pulled out while pulling", "could not follow
-its target"). Larger frames do it too. Using an estimate only once it is certain enough for the ring the sled is on
-should fix that.
+From known anchors, the first estimate, from 20 samples, is still used however uncertain it is.
 
 ## Code
 
@@ -248,7 +297,7 @@ should fix that.
 | `Maslow/SpiralSolver.*` | the anchor solver (variable projection, float per sample, runs in slices) |
 | `Maslow/SpiralFindAnchors.*` | ties them together: estimates while moving, the growth check, the final fit |
 | `Maslow/Calibration.cpp` (`spiral_loop()` and around) | reads the belts, drives the motors, logs, saves |
-| `tests/test_unit/Spiral*`, `MovingPullTest.cpp` | native tests, including whole runs against a virtual machine |
+| `tests/test_unit/Spiral*`, `MovingPullTest.cpp` | native tests, including whole runs against two virtual machines: a quasi-static one, and one whose belts can only pull |
 | `docs/calibration-simulation/spiral-simulator*.js` | the design study (spiral vs grid, error sources) |
 
 The four classes have no hardware access, so `pio test -e tests -f test_unit` runs them all.
@@ -269,7 +318,9 @@ measured on a machine:
    (~1,500 with the arm terms) are estimated, not measured. Watch for `Slow ... took N ms` warnings.
 4. **Constants:** the belt stiffness (EA 100 kN), the sled's friction (2 kg), the 1.5 mm abort and the
    0.5 mm warning come from the bench notes and the simulation.
-5. **Model errors** (anchor heights, arm length, frame flex) are not simulated. On the real Mini they gave
+5. **Friction and weak arms.** The simulated runs that stop are nearly all ones with more than 4 kg of friction or arms
+   about 3 kg weaker than their current says. Neither is known for a real machine.
+6. **Model errors** (anchor heights, arm length, frame flex) are not simulated. On the real Mini they gave
    ~0.15 mm of residual with the balanced grid.
 
 A first run on the Mini, compared with a balanced grid run on the same setup, will show most of this.

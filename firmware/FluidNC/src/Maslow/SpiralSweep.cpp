@@ -77,13 +77,34 @@ void SpiralSweep::configure(const SpiralSweepConfig& config) {
 }
 
 void SpiralSweep::ringPoint(float rho, float theta, float& x, float& y) const {
-    x = _cfg.centerX + rho * _cfg.halfWidth * std::cos(theta);
-    y = _cfg.centerY + rho * _cfg.halfHeight * std::sin(theta);
+    x = _cx + rho * _hw * std::cos(theta);
+    y = _cy + rho * _hh * std::sin(theta);
+}
+
+float SpiralSweep::shift() const {
+    return std::hypot(_sx, _sy);
+}
+
+// The outer ring for these anchors: centred on them and, with frameFraction, sized to their frame
+void SpiralSweep::placeRing(const float ax[4], const float ay[4]) {
+    _cx = (ax[0] + ax[1] + ax[2] + ax[3]) / 4;
+    _cy = (ay[0] + ay[1] + ay[2] + ay[3]) / 4;
+    if (_cfg.frameFraction > 0) {
+        _hw = std::max(1.0f, _cfg.frameFraction * ((ax[1] - ax[0]) + (ax[3] - ax[2])) / 2);
+        _hh = std::max(1.0f, _cfg.frameFraction * ((ay[0] - ay[2]) + (ay[1] - ay[3])) / 2);
+        if (_cfg.maxHalfWidth > 0) {
+            _hw = std::min(_hw, _cfg.maxHalfWidth);
+        }
+        if (_cfg.maxHalfHeight > 0) {
+            _hh = std::min(_hh, _cfg.maxHalfHeight);
+        }
+    }
+    _rho0 = std::min(std::max(_cfg.firstRing / std::max(std::min(_hw, _hh), 1.0f), 0.05f), 0.6f);
 }
 
 void SpiralSweep::begin(unsigned long now, const float d[4], const double anchors[5], SpiralSample* buffer, int capacity) {
     for (int i = 0; i < 5; i++) {
-        _a[i] = _aTarget[i] = anchors[i];
+        _a[i] = anchors[i];
     }
     float ax[4], ay[4];
     anchorsOf(_a, ax, ay);
@@ -98,8 +119,12 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
     _cap   = buffer ? std::max(capacity, 0) : 0;
     _count = 0;
 
-    const float minHalf = std::max(std::min(_cfg.halfWidth, _cfg.halfHeight), 1.0f);
-    _rho0               = std::min(std::max(_cfg.firstRing / minHalf, 0.05f), 0.6f);
+    _hw = _cfg.halfWidth;
+    _hh = _cfg.halfHeight;
+    placeRing(ax, ay);
+    _cx = _cfg.centerX;
+    _cy = _cfg.centerY;
+    _sx = _sy = 0;
     // Out to the outer ring in outLaps, then the rest of the laps on the outer ring: that is where the readings say
     // most about the anchors (the middle says next to nothing). Half of them each way when it goes out and back.
     const float outLaps  = std::max(_cfg.outLaps, 0.25f);
@@ -112,6 +137,7 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
     _backTheta          = 0;
     _heldTheta          = 0;
     _forced             = 0;
+    _mayForce            = true;
     _laps               = 0;
     _rhoAllowed         = std::min(1.0f, _rho0 + 2 * _cfg.growStep);
 
@@ -167,14 +193,94 @@ void SpiralSweep::startLine(float x1, float y1, Phase phase) {
     _segDist = 0;
 }
 
-void SpiralSweep::setAnchors(const double anchors[5]) {
-    for (int i = 0; i < 5; i++) {
-        _aTarget[i] = anchors[i];
+bool SpiralSweep::setAnchors(const double anchors[5]) {
+    if (_phase != Phase::Out && _phase != Phase::Ring && _phase != Phase::Back) {
+        return false;
     }
+    emitWindow();  // the path points in it are in the old frame
+    float ax[4], ay[4];
+    anchorsOf(anchors, ax, ay);
+    const float cx = _cx, cy = _cy, hw = _hw, hh = _hh;
+    placeRing(ax, ay);
+
+    // Where the sled is in the new frame: first by all four lengths, then, with two belts held, where their targets put
+    // it. Those two set the path, so that is the point the path is at.
+    float x = _fx + _cx - cx, y = _fy + _cy - cy;
+    SpiralSolver::fitPosition(_dLast, ax, ay, x, y);
+    _fx = x;
+    _fy = y;
+    int held[4], nh = 0;
+    for (int i = 0; i < 4; i++) {
+        if (_rolesSet && !_pull[i]) {
+            held[nh++] = i;
+        }
+    }
+    if (nh == 2) {
+        float qx = x, qy = y;
+        bool  ok = true;
+        for (int it = 0; it < 6 && ok; it++) {
+            float ux[2], uy[2], r[2], sx, sy;
+            for (int k = 0; k < 2; k++) {
+                const float dx = qx - ax[held[k]], dy = qy - ay[held[k]], dist = std::max(std::hypot(dx, dy), 1.0f);
+                ux[k] = dx / dist;
+                uy[k] = dy / dist;
+                r[k]  = _dLast[held[k]] - _holdErr[held[k]] - dist;  // its target less the distance
+            }
+            const float det = ux[0] * uy[1] - uy[0] * ux[1];
+            ok              = std::fabs(det) > 0.2f;
+            if (ok) {
+                sx = (r[0] * uy[1] - r[1] * uy[0]) / det;
+                sy = (ux[0] * r[1] - ux[1] * r[0]) / det;
+                qx += sx;
+                qy += sy;
+            }
+        }
+        if (ok && std::hypot(qx - x, qy - y) < 3 * _cfg.holdErrorMm) {
+            x = qx;
+            y = qy;
+        }
+    }
+
+    // On the way out, carry on round the new ring's centre from there: the angle and the size of the ring are the sled's,
+    // as far as the spiral may go. On the outer ring the angle stays (it says how much of the ring is done).
+    if (_phase == Phase::Out) {
+        const float ex = (x - _cx) / _hw, ey = (y - _cy) / _hh, r = std::hypot(ex, ey);
+        if (r > 1e-3f) {
+            _theta += std::remainder(std::atan2(ey, ex) - _theta, TWO_PI);
+        }
+        _rhoAllowed = std::max(_rhoAllowed, std::max(_rho0, std::min(1.0f, r)));  // it is there already, with its belts tight
+        _mayForce   = true;
+        _rho        = std::min(std::max(r, _rho0), std::min(_rhoAllowed, 0.999f));
+    }
+    float px, py;
+    ringPoint(_rho, _theta, px, py);
+    _sx = x - px;
+    _sy = y - py;
+    _x = _px = x;
+    _y = _py = y;
+    if (std::hypot(_cx - cx, _cy - cy) + std::fabs(_hw - hw) + std::fabs(_hh - hh) > 10) {
+        _segDist = 0;  // the path turns a corner here: from a standstill
+    }
+    for (int i = 0; i < 4; i++) {
+        const float D = std::hypot(x - ax[i], y - ay[i]);
+        if (_rolesSet && !_pull[i]) {
+            _offset[i] = _dLast[i] - _holdErr[i] - D;  // the target stays where it was
+        }
+        _Dprev[i] = D;
+    }
+    for (int i = 0; i < 5; i++) {
+        _a[i] = anchors[i];
+    }
+    return true;
 }
 
 float SpiralSweep::nextRho() const {
     return std::min(1.0f, _rhoAllowed + _cfg.growStep);
+}
+
+void SpiralSweep::stayInside(float rings) {
+    _rhoAllowed = std::min(1.0f, rings * _rho0);
+    _mayForce   = false;
 }
 
 void SpiralSweep::allowRho(float rho) {
@@ -225,8 +331,7 @@ void SpiralSweep::advance(float ds) {
         case Phase::Out:
         case Phase::Ring:
         case Phase::Back: {
-            const float dpdth =
-                std::max(std::hypot(_rho * _cfg.halfWidth * std::sin(_theta), _rho * _cfg.halfHeight * std::cos(_theta)), 1e-3f);
+            const float dpdth = std::max(std::hypot(_rho * _hw * std::sin(_theta), _rho * _hh * std::cos(_theta)), 1e-3f);
             const float dth = ds / dpdth;
             _laps += dth / TWO_PI;
             bool toLeadOut = false;
@@ -235,7 +340,7 @@ void SpiralSweep::advance(float ds) {
                 float want = _rho + _pitch * dth / TWO_PI;
                 if (want > _rhoAllowed && _rhoAllowed < 1) {
                     _heldTheta += dth;
-                    if (_heldTheta >= TWO_PI) {
+                    if (_heldTheta >= TWO_PI && _mayForce) {
                         _rhoAllowed = std::min(1.0f, _rhoAllowed + _cfg.growStep);
                         _heldTheta  = 0;
                         _forced++;
@@ -254,7 +359,7 @@ void SpiralSweep::advance(float ds) {
                     // nudge a standing belt gets, has been raised since.
                     _phase            = Phase::Ring;
                     const float half  = TWO_PI / 2;
-                    const float side  = _cfg.halfWidth > _cfg.halfHeight ? TWO_PI / 4 : 0.0f;  // an end of the short axis
+                    const float side  = _hw > _hh ? TWO_PI / 4 : 0.0f;  // an end of the short axis
                     const float end   = _theta + TWO_PI * _ringEach;
                     const float atEnd = _cfg.outAndBack ? side + std::ceil((end - side) / half - 1e-3f) * half : end;
                     _ringLeft         = atEnd - _theta;
@@ -282,8 +387,11 @@ void SpiralSweep::advance(float ds) {
                 }
             }
             ringPoint(_rho, _theta, _x, _y);
+            _x += _sx;
+            _y += _sy;
             if (toLeadOut) {
-                startLine(_cfg.centerX, _cfg.centerY, Phase::LeadOut);
+                _sx = _sy = 0;
+                startLine(_cx, _cy, Phase::LeadOut);
             }
             return;
         }
@@ -404,9 +512,12 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     _last          = now;
     _t             = (now - _start) / 1000.0f;
 
-    const float blend = std::min(1.0f, dt / BLEND_S);
-    for (int i = 0; i < 5; i++) {
-        _a[i] += (_aTarget[i] - _a[i]) * blend;
+    // A ring that a new estimate has moved: the path closes on it, waiting when the path waits
+    const float off = std::hypot(_sx, _sy);
+    if (off > 0) {
+        const float keep = 1 - std::min(1.0f, std::min(off / BLEND_S, _cfg.shiftMmS) * _feed * dt / off);
+        _sx *= keep;
+        _sy *= keep;
     }
     float ax[4], ay[4];
     anchorsOf(_a, ax, ay);
@@ -415,8 +526,7 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     _px                  = _x;
     _py                  = _y;
     const bool  onSpiral = _phase == Phase::Out || _phase == Phase::Ring || _phase == Phase::Back;
-    const float dpdth =
-        onSpiral ? std::max(std::hypot(_rho * _cfg.halfWidth * std::sin(_theta), _rho * _cfg.halfHeight * std::cos(_theta)), 1e-3f) : 1;
+    const float dpdth    = onSpiral ? std::max(std::hypot(_rho * _hw * std::sin(_theta), _rho * _hh * std::cos(_theta)), 1e-3f) : 1;
     const float v  = pathSpeed(dpdth);
     const float ds = v * dt;
     advance(ds);

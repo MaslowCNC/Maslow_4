@@ -1,0 +1,187 @@
+// The spiral Find Anchors from a frame it doesn't know (SpiralFindAnchorsConfig::frameKnown false): the anchors it starts
+// with are a square that fits the belts at the start, as Calibration::adjustFrameSizeToMatchFirstMeasurement() makes. Run
+// against SpiralDynamicMachine.h, whose belts can only pull: on 36vmaslow.local (2026-12-22) both runs that began this way
+// stopped after a third of a lap, with BR further and further behind a path that was sliding out of the frame.
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "Maslow/SpiralFindAnchors.h"
+#include "SpiralDynamicMachine.h"
+#include "SpiralVirtualMachine.h"
+
+using spiraltest::DynamicMaslow;
+
+namespace {
+    const double WIDE[5]   = { 6.7, 685.1, 1217.3, 689.7, 1213.5 };   // 36vmaslow.local
+    const double TALL[5]   = { -1.1, 1203.3, 702.1, 1201.6, 704.6 };  // the Mini on the bench
+    const double SQUARE[5] = { 5, 820, 790, 812, 800 };
+    const double SKEWED[5] = { -40, 1010, 1500, 960, 1430 };  // further off a rectangle than any frame measured so far
+
+    double widthOf(const double* p) {
+        return ((p[2] - p[0]) + p[4]) / 2;
+    }
+    double heightOf(const double* p) {
+        return (p[1] + p[3]) / 2;
+    }
+
+    // The side of the square whose corners are d[i] from some point inside it
+    double squareSide(const float d[4]) {
+        double best = 0, bestError = 1e18, middle = 0;
+        for (int i = 0; i < 4; i++) {
+            middle += d[i] * d[i] / 2;
+        }
+        middle = std::sqrt(middle);
+        for (double side = 0.8 * middle; side < 1.1 * middle; side += 0.5) {
+            const float ax[4] = { 0, float(side), 0, float(side) }, ay[4] = { float(side), float(side), 0, 0 };
+            float       x = float(side / 2), y = x;
+            SpiralSolver::fitPosition(d, ax, ay, x, y);
+            double e = 0;
+            for (int i = 0; i < 4; i++) {
+                const double r = std::hypot(x - ax[i], y - ay[i]) - d[i];
+                e += r * r;
+            }
+            if (e < bestError) {
+                bestError = e;
+                best      = side;
+            }
+        }
+        return best;
+    }
+
+    struct Outcome {
+        SpiralFindAnchors::Status status = SpiralFindAnchors::Status::Idle;
+        std::string               failure;
+        double                    seconds = 0, laps = 0;
+        double                    usedAt = -1, knownAt = -1;        // s
+        double                    knownWidth = 0, knownHeight = 0;  // the frame it went by when it began to grow
+        double                    furthestBefore = 0;               // from the frame's centre until then, after the way in, mm
+        double                    slackSeconds   = 0;               // with more than 5 mm of a belt loose
+        double                    params[5]      = {};
+        double                    rms            = 0;
+    };
+
+    // From (dx, dy) off the middle, with the belts tight. slipMmPerS: BR's reading runs away at this rate.
+    Outcome run(const double* frame, double dx, double dy, double slipMmPerS = 0, double maxSeconds = 1000) {
+        DynamicMaslow m;
+        for (int i = 0; i < 5; i++) {
+            m.P[i] = frame[i];
+        }
+        const double cx = (frame[0] + frame[2] + frame[4]) / 4, cy = (frame[1] + frame[3]) / 4;
+        m.place(cx + dx, cy + dy);
+        float d[4], current[4];
+        m.readings(d, current);
+        const double side       = squareSide(d);
+        const double anchors[5] = { 0, side, side, side, side };
+
+        SpiralFindAnchorsConfig cfg;
+        cfg.frameKnown          = false;
+        cfg.beltPerRevMm        = float(m.mmPerRev);
+        cfg.sweep.centerX       = float(side / 2);
+        cfg.sweep.centerY       = float(side / 2);
+        cfg.sweep.halfWidth     = float(0.2 * side);
+        cfg.sweep.halfHeight    = float(0.2 * side);
+        cfg.sweep.frameFraction = 0.2f;
+        cfg.sweep.firstRing     = 50;
+        std::vector<SpiralSample> samples(3000);
+        SpiralFindAnchors         fa;
+        fa.configure(cfg);
+        fa.begin(0, d, d, anchors, samples.data(), int(samples.size()));
+
+        Outcome       r;
+        unsigned long now = 0;
+        while (fa.status() == SpiralFindAnchors::Status::Running && now < maxSeconds * 1000) {
+            now += 2;
+            m.readings(d, current);
+            d[3] += float(slipMmPerS * now / 1000.0);
+            const SpiralOutput& out = fa.update(now, d, d, current);
+            if (fa.status() != SpiralFindAnchors::Status::Running) {
+                break;
+            }
+            m.step(out, d, 0.002);
+            if (r.usedAt < 0 && fa.usedEstimates() > 0) {
+                r.usedAt = now / 1000.0;
+            }
+            if (r.knownAt < 0 && fa.sweep().phase() != SpiralSweep::Phase::LeadIn) {
+                r.furthestBefore = std::max(r.furthestBefore, std::hypot(m.x - cx, m.y - cy));
+            }
+            if (r.knownAt < 0 && fa.frameKnown()) {
+                r.knownAt     = now / 1000.0;
+                r.knownWidth  = widthOf(fa.params());
+                r.knownHeight = heightOf(fa.params());
+            }
+            for (int i = 0; i < 4; i++) {
+                if (m.slack(i) > 5) {
+                    r.slackSeconds += 0.002;
+                    break;
+                }
+            }
+        }
+        r.seconds = now / 1000.0;
+        r.laps    = fa.sweep().laps();
+        if (fa.status() == SpiralFindAnchors::Status::Swept) {
+            while (!fa.finalSolve(500)) {}
+        }
+        r.status  = fa.status();
+        r.failure = fa.failure();
+        r.rms     = fa.finalRms();
+        for (int i = 0; i < 5; i++) {
+            r.params[i] = fa.params()[i];
+        }
+        return r;
+    }
+
+    void expectFound(const char* name, const double* frame, double dx, double dy) {
+        const Outcome r = run(frame, dx, dy);
+        const double  w = widthOf(frame), h = heightOf(frame);
+        ASSERT_EQ(r.status, SpiralFindAnchors::Status::Done) << name << " after " << r.seconds << " s, lap " << r.laps << ": " << r.failure;
+        const double off = spiraltest::distortion(frame, r.params, w / 2, h / 2, 0.6 * w, 0.6 * h);
+        printf("  %s: frame first used at %.0f s, known at %.0f s as %.0f x %.0f (really %.0f x %.0f), %.1f min in all, distortion %.2f mm "
+               "rms\n",
+               name,
+               r.usedAt,
+               r.knownAt,
+               r.knownWidth,
+               r.knownHeight,
+               w,
+               h,
+               r.seconds / 60,
+               off);
+        EXPECT_GT(r.usedAt, 0);
+        EXPECT_LT(r.knownAt, 90) << name;
+        EXPECT_NEAR(r.knownWidth, w, 0.05 * w) << name;
+        EXPECT_NEAR(r.knownHeight, h, 0.05 * h) << name;
+        EXPECT_LT(r.furthestBefore, 0.2 * std::min(w, h)) << name << ": it went out too far before it knew the frame";
+        EXPECT_LT(r.slackSeconds, 10) << name;
+        EXPECT_LT(off, 0.3) << name;
+        EXPECT_LT(r.rms, 0.3) << name;
+    }
+}
+
+TEST(SpiralUnknownFrame, FindsAWideFrame) {
+    expectFound("wide", WIDE, 31, 100);  // where the sled stood before the second run of 2026-12-22
+    expectFound("wide", WIDE, -90, -40);
+}
+
+TEST(SpiralUnknownFrame, FindsATallFrame) {
+    expectFound("tall", TALL, 40, -60);
+}
+
+TEST(SpiralUnknownFrame, FindsASquareFrame) {
+    expectFound("square", SQUARE, -50, 50);
+}
+
+TEST(SpiralUnknownFrame, IsNotFooledByAFrameThatIsNoRectangle) {
+    expectFound("skewed", SKEWED, 60, 40);
+}
+
+TEST(SpiralUnknownFrame, StopsWhenTheBeltsFitNoFrame) {
+    // BR's reading runs away by 0.15 mm/s, as with a belt slipping on its pulley: no frame explains the lengths. It must
+    // not take one for good, and must give up rather than go round for ever.
+    const Outcome r = run(WIDE, 31, 100, 0.15, 600);
+    EXPECT_EQ(r.status, SpiralFindAnchors::Status::Failed);
+    EXPECT_LT(r.seconds, 240) << r.failure;
+}

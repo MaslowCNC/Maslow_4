@@ -202,3 +202,15 @@ TEST(SpiralSolver, StopsAtTheIterationLimit) {
     EXPECT_FALSE(s.converged());
     EXPECT_LT(anchorError(s.params()), anchorError(START));  // but closer than where it started
 }
+
+// Weighed towards a rectangle, the fit of a whole run on a frame a little off one must not give way
+TEST(SpiralSolver, TheRectangleWeightDoesNotBendAWellMeasuredFrame) {
+    auto               samples = makeSamples(300, NO_ERR, 0, 8);
+    SpiralSolver       s;
+    SpiralSolverConfig c = config(0);
+    c.rectangleWeight    = 0.02f;
+    s.configure(c);
+    solve(s, samples, START, 60);
+    EXPECT_LT(anchorError(s.params()), 0.5);
+    EXPECT_GT(s.cost(), 0);
+}

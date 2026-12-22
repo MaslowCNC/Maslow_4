@@ -198,7 +198,8 @@ TEST(SpiralClosedLoop, FindsTheDefaultFrameAnchors) {
 }
 
 TEST(SpiralClosedLoop, StopsWhenTheLengthsDontFit) {
-    // A belt slipping on its pulley: 1 mm more on BR every 4 s. No set of anchors explains the lengths. The belt
+    // A belt slipping on its pulley: 1 mm more on BR every 4 s, a little at a time (a jump of a whole millimetre can pull
+    // a belt out far enough for its current loop to stop the run). No set of anchors explains the lengths. The belt
     // guards are opened wide here, so this checks that the estimate while moving stops the run by itself.
     VirtualMaslow m;
     for (int i = 0; i < 5; i++) {
@@ -208,11 +209,11 @@ TEST(SpiralClosedLoop, StopsWhenTheLengthsDontFit) {
     SpiralFindAnchorsConfig cfg = configFor(MINI, 151, 50);
     cfg.sweep.holdErrorMm       = 100;
     cfg.sweep.payoutMm          = 100;
-    double  next                = 4;
+    double  next                = 0.4;
     Outcome o                   = run(m, MINI, cfg, 4000, [&](double t, VirtualMaslow& vm) {
         if (t >= next) {
-            vm.extraRead[3] += 1;
-            next += 4;
+            vm.extraRead[3] += 0.1;
+            next += 0.4;
         }
     });
     ASSERT_EQ(o.status, SpiralFindAnchors::Status::Failed);

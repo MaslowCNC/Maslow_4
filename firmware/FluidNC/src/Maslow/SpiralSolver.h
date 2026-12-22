@@ -47,6 +47,10 @@ struct SpiralSolverConfig {
     int   tensionTerms      = 8;                 // 0; 4: each arm's tension error; 8: and its drift over the run
     float priorKg           = 2.0f;              // the size expected for an arm's error (kg) and its drift (kg per 1000 s)
     float residualMm        = 0.15f;             // a typical residual, to weigh that prior against the data
+    // How strongly the frame is taken for a rectangle (mm of residual per mm that TL is off x = 0, TR off BR's x and the
+    // two top anchors are apart in height). 0: not at all. Part of a small ring can't tell the five numbers apart, and
+    // without this the fit can settle on a frame hundreds of mm wrong.
+    float rectangleWeight = 0;
 };
 
 class SpiralSolver {
@@ -73,6 +77,7 @@ public:
     const double* params() const { return _p; }  // the best parameters found
     double        rms() const;                   // rms of the distance residuals at params(), mm
     double        maxResidual() const { return _maxResidual; }
+    double        cost() const { return _ssr; }  // what the fit minimises: the squared residuals plus the priors (mm^2)
 
     // Marginal covariance of the five anchor parameters at params(), scaled by the residual variance (mm^2). Samples
     // along a path are correlated, so it is optimistic. False if the system was singular.

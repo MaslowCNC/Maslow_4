@@ -43,6 +43,23 @@ struct SpiralFindAnchorsConfig {
     // The free-running constant (970) with the 75 floor gave 0.050 and -0.27: 0.26 mm too little at 25 mm/s, which
     // kept the extra tension on and the path slowing for belts that were only where their loop puts them.
     float holdPwmPerRevS = 1105;
+    // With frameKnown false the anchors begin() gets are only a guess of the frame's shape: a square with the right distance
+    // from the middle to the corners. The middle of any rectangle is as far from all four anchors, so round it the spiral
+    // can start all the same: the held belts set its path, stretched one way and squeezed the other, and the pulling belts
+    // take up what the guess gets wrong, which grows with the square of the distance from the middle. So it stays within
+    // firstRings first rings, on the guess, until the lengths measured there give the frame.
+    // That estimate is fitted from three shapes of rectangle, weighed towards a rectangle, and used once it fits well
+    // enough, the sled has been far enough each way, and no fit of another shape comes near it (from part of a small
+    // ring, a frame well off a rectangle can look like a tall one or a wide one). The ring moves to that frame, which is
+    // fitted from scratch again every two seconds until the check above lets the spiral grow. Then the run goes on as usual.
+    bool  frameKnown      = true;
+    float firstRings      = 1;
+    float firstRmsMm      = 0.7f;  // mm rms, for the estimate to be used
+    float firstSpreadMm   = 60;    // how far the sled must have been from side to side and from top to bottom
+    float rivalCost       = 4;     // not used while another shape's fit costs less than this many times as much
+    int   firstIterations = 40;
+    float rectangleWeight = 0.02f;  // 20 mm off a rectangle costs as much as one sample 0.4 mm off
+    float noFrameLaps     = 3;      // still no frame after this many laps: stop
     // Until this many laps, estimates fit the anchors only: a few dozen samples from part of a lap can't tell an arm's
     // tension error from an anchor shift, and a loose first estimate moves the path
     float armTermsAfterLaps = 1.0f;
@@ -79,7 +96,9 @@ public:
     const SpiralSolver& solver() const { return _solver; }
     const SpiralOutput& output() const { return _out; }
     const double*       params() const { return _params; }  // the latest estimate: anchors, then tension terms
+    bool                frameKnown() const { return _frameKnown; }  // false: still close to the centre, the spiral may not grow
     int                 estimates() const { return _estimates; }
+    int                 usedEstimates() const { return _used; }  // those the path was moved to
     double              estimateRms() const { return _estimateRms; }
     double              finalRms() const { return _finalRms; }
     double              finalMaxResidual() const { return _finalMax; }
@@ -89,6 +108,10 @@ public:
 private:
     void holdAll(const float d[4]);
     void fail(const char* why, const char* detail = nullptr);
+    bool startEstimate(int samples);
+    void useEstimate();
+    bool mayGrow();
+    void firstEstimate(unsigned long now);
 
     SpiralFindAnchorsConfig _cfg;
     SpiralSweep             _sweep;
@@ -105,7 +128,17 @@ private:
     bool          _solving                          = false;
     unsigned long _nextSolve                        = 0;
     int           _estimates                        = 0;
+    int           _used                             = 0;
     double        _estimateRms                      = 0;
+    bool          _frameKnown                       = true;
+    bool          _haveFrame                        = false;  // unknown at the start: has had an estimate it could use
+    int           _shape                            = 0;      // which shape of rectangle the estimate is starting from
+    int           _firstSamples                     = 0;
+    double        _bestCost                         = 0;
+    double        _bestRms                          = 0;
+    double        _best[5]                          = {};
+    double        _shapeCost[3]                     = {};  // each shape's fit: its cost and the width it came to
+    double        _shapeWidth[3]                    = {};
     double        _finalRms = 0, _finalMax = 0;
     bool          _finalConverged = false;
 

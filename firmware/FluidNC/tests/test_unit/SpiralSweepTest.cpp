@@ -531,3 +531,81 @@ TEST(SpiralSweep, KeepsTheBeltsTightWithAWrongAnchorEstimate) {
     EXPECT_TRUE(h.sweep.done()) << h.sweep.failure();
     EXPECT_GT(lowest, 2.0) << "a belt went nearly slack (" << lowest << " kg) with anchors 40 mm off";
 }
+
+// A new estimate that moves the frame a long way (here from a square guess to the real, wide frame): the ring goes to the
+// new frame's centre and takes its size, but no belt is asked for a jump, and the path closes on the new ring slowly.
+TEST(SpiralSweep, ANewEstimateMovesTheRingNotTheBelts) {
+    const double side     = std::hypot(WIDE[4], WIDE[1]) / std::sqrt(2.0);
+    const double guess[5] = { 0, side, side, side, side };
+    Harness      h(WIDE, guess);
+    h.cfg.frameFraction = 0.2f;
+    h.m.armExt          = h.cfg.armExtMm;
+    // The sled really stands in the middle of the wide frame, which looks like the middle of the square too
+    h.m.place((WIDE[0] + WIDE[2] + WIDE[4]) / 4, (WIDE[1] + WIDE[3]) / 4);
+    h.begin(false);
+    h.sweep.stayInside(1);
+    while (h.now < 15000 && h.tick()) {}
+    ASSERT_EQ(h.sweep.phase(), SpiralSweep::Phase::Out) << h.sweep.failure();
+    EXPECT_LE(h.sweep.rho() * h.cfg.halfWidth, h.cfg.firstRing + 0.1f) << "it left the first ring before it knew the frame";
+    EXPECT_FLOAT_EQ(h.sweep.centerX(), h.cfg.centerX);
+
+    const SpiralCommand before = h.sweep.command();
+    ASSERT_TRUE(h.sweep.setAnchors(WIDE));
+    EXPECT_NEAR(h.sweep.centerX(), (WIDE[0] + WIDE[2] + WIDE[4]) / 4, 0.01);
+    EXPECT_NEAR(h.sweep.centerY(), (WIDE[1] + WIDE[3]) / 4, 0.01);
+    EXPECT_NEAR(h.sweep.halfWidth(), 0.2 * ((WIDE[2] - WIDE[0]) + WIDE[4]) / 2, 0.01);
+    EXPECT_NEAR(h.sweep.halfHeight(), 0.2 * (WIDE[1] + WIDE[3]) / 2, 0.01);
+
+    float last[4];
+    for (int i = 0; i < 4; i++) {
+        last[i] = before.holdMm[i];
+    }
+    SpiralBeltMode mode[4];
+    std::copy(before.mode, before.mode + 4, mode);
+    const double perTick = (h.cfg.speed + h.cfg.shiftMmS + h.cfg.offsetDecayMmS) * SpiralSweep::TICK_MS / 1000.0;
+    for (int k = 0; k < 300; k++) {
+        ASSERT_TRUE(h.tick()) << h.sweep.failure();
+        for (int i = 0; i < 4; i++) {
+            const SpiralCommand& cmd = h.sweep.command();
+            if (mode[i] == SpiralBeltMode::Hold && cmd.mode[i] == SpiralBeltMode::Hold) {
+                // (0.35 mm: how far the limit on a target's lead over its belt may move it by itself)
+                EXPECT_LT(std::fabs(cmd.holdMm[i] - last[i]), perTick + 0.35) << "belt " << i << ", tick " << k;
+            }
+            mode[i] = cmd.mode[i];
+            last[i] = cmd.holdMm[i];
+        }
+    }
+    h.sweep.allowRho(1);
+    while (h.tick()) {}
+    EXPECT_TRUE(h.sweep.done()) << h.sweep.failure();
+    EXPECT_LT(h.sweep.shift(), 0.1f);
+    EXPECT_NEAR(h.m.x, (WIDE[0] + WIDE[2] + WIDE[4]) / 4, 2.0);
+    EXPECT_NEAR(h.m.y, (WIDE[1] + WIDE[3]) / 4, 2.0);
+}
+
+TEST(SpiralSweep, TakesNoNewEstimateOnTheWayInOrOut) {
+    Harness h(MINI, MINI);
+    h.m.place(h.cfg.centerX + 80, h.cfg.centerY + 80);
+    h.begin();
+    const double moved[5] = { MINI[0] + 10, MINI[1] + 10, MINI[2] - 10, MINI[3] - 10, MINI[4] + 5 };
+    ASSERT_TRUE(h.tick());
+    ASSERT_EQ(h.sweep.phase(), SpiralSweep::Phase::LeadIn);
+    EXPECT_FALSE(h.sweep.setAnchors(moved));
+    EXPECT_FLOAT_EQ(h.sweep.centerX(), h.cfg.centerX);
+    while (h.tick() && h.sweep.phase() != SpiralSweep::Phase::LeadOut) {}
+    ASSERT_EQ(h.sweep.phase(), SpiralSweep::Phase::LeadOut) << h.sweep.failure();
+    EXPECT_FALSE(h.sweep.setAnchors(moved));
+}
+
+TEST(SpiralSweep, StaysOnTheFirstRingUntilThereIsAFrame) {
+    Harness h(MINI, MINI);
+    h.begin(false);
+    h.sweep.stayInside(1);
+    float widest = 0;
+    while (h.now < 120000 && h.tick()) {
+        widest = std::max(widest, h.sweep.rho() * std::min(h.cfg.halfWidth, h.cfg.halfHeight));
+    }
+    ASSERT_FALSE(h.sweep.failed()) << h.sweep.failure();
+    EXPECT_GT(h.sweep.laps(), 2.0f);  // not even after the whole lap at the limit that lets it grow otherwise
+    EXPECT_LE(widest, h.cfg.firstRing + 0.1f);
+}

@@ -11,6 +11,7 @@
 namespace {
     const char    BELT_NAMES[4][3] = { "TL", "TR", "BL", "BR" };  // not pointers: a pointer table lands in RAM
     constexpr int RING_CHECKS      = 16;                          // points of the next ring checked before the spiral may grow
+    constexpr int SHAPES           = 3;                           // rectangles the first estimate starts from
 }
 
 void SpiralFindAnchors::configure(const SpiralFindAnchorsConfig& config) {
@@ -40,6 +41,13 @@ void SpiralFindAnchors::begin(
     _solving        = false;
     _nextSolve      = now + _cfg.resolveMs;
     _estimates      = 0;
+    _used           = 0;
+    _frameKnown     = _cfg.frameKnown;
+    _haveFrame      = _frameKnown;
+    _shape          = 0;
+    if (!_frameKnown) {
+        _sweep.stayInside(_cfg.firstRings);
+    }
     _estimateRms    = 0;
     _finalRms       = 0;
     _finalMax       = 0;
@@ -132,42 +140,27 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
 
     // Anchor estimates while moving, a slice per loop
     if (!_solving && now >= _nextSolve && _sweep.sampleCount() >= _cfg.minSamples) {
-        SpiralSolverConfig sc = _cfg.solver;
-        if (_sweep.laps() < _cfg.armTermsAfterLaps) {
-            sc.tensionTerms = 0;
-        }
-        _solver.configure(sc);
-        _solving = _solver.start(_buf, _sweep.sampleCount(), _params, _cfg.onlineIterations);
+        _shape        = 0;
+        _firstSamples = _sweep.sampleCount();
+        _solving      = startEstimate(_sweep.sampleCount());
         if (!_solving) {
             _nextSolve = now + _cfg.resolveMs;
         }
     }
     if (_solving && _solver.run(_cfg.sliceSamples)) {
-        _solving         = false;
+        _solving = false;
+        if (!_frameKnown) {
+            firstEstimate(now);
+            return _out;
+        }
         _nextSolve       = now + _cfg.resolveMs;
         const double rms = _solver.rms();
         if (std::isfinite(rms) && rms < 5.0) {
             _estimateRms = rms;
             _estimates++;
             if (rms <= _cfg.acceptRmsMm) {
-                for (int i = 0; i < _solver.paramCount(); i++) {
-                    _params[i] = _solver.params()[i];
-                }
-                _sweep.setAnchors(_params);
-
-                // Grow when the move error predicted on the next ring is small enough
-                const float r     = _sweep.nextRho();
-                double      worst = 0;
-                for (int k = 0; k < RING_CHECKS; k++) {
-                    float x, y;
-                    _sweep.ringPoint(r, 6.28318531f * k / RING_CHECKS, x, y);
-                    worst = std::max(worst, _solver.predictedMoveSigma(x, y));
-                }
-                if (2 * _cfg.covInflate * worst < _cfg.gateMm) {
-                    _sweep.allowRho(r);
-                }
+                useEstimate();
             }
-
             if (_sweep.laps() >= _cfg.abortAfterLaps && rms > _cfg.abortRmsMm) {
                 char detail[48];
                 snprintf(detail, sizeof(detail), "rms %.2f mm after %.1f laps", rms, double(_sweep.laps()));
@@ -177,6 +170,117 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
         }
     }
     return _out;
+}
+
+bool SpiralFindAnchors::startEstimate(int samples) {
+    SpiralSolverConfig sc = _cfg.solver;
+    if (_sweep.laps() < _cfg.armTermsAfterLaps || !_frameKnown) {
+        sc.tensionTerms = 0;
+    }
+    if (_frameKnown) {
+        _solver.configure(sc);
+        return _solver.start(_buf, samples, _params, _cfg.onlineIterations);
+    }
+    // The guess's distance from the middle to a corner, in a wide, a square and a tall rectangle: the diagonal at 30, 45
+    // and 60 degrees. (Numbers, not cos() and sin(): in double precision those are 5 KB of flash used nowhere else.)
+    sc.rectangleWeight = _cfg.rectangleWeight;
+    const double gw = ((_params[2] - _params[0]) + _params[4]) / 2, gh = (_params[1] + _params[3]) / 2;
+    const double diagonal = std::sqrt(gw * gw + gh * gh);
+    const double w        = diagonal * (_shape == 0 ? 0.8660 : _shape == 1 ? 0.7071 : 0.5);
+    const double h        = diagonal * (_shape == 0 ? 0.5 : _shape == 1 ? 0.7071 : 0.8660);
+    double       start[SpiralSolver::MAX_PARAMS] = { 0, h, w, h, w };
+    for (int i = 0; i < 5 && _shape == SHAPES; i++) {
+        start[i] = _best[i];  // the best of the three once more, for its covariance
+    }
+    _solver.configure(sc);
+    return _solver.start(_buf, samples, start, _cfg.firstIterations);
+}
+
+// Puts the solver's estimate to use, and lets the spiral grow when it can
+void SpiralFindAnchors::useEstimate() {
+    for (int i = 0; i < _solver.paramCount(); i++) {
+        _params[i] = _solver.params()[i];
+    }
+    if (_sweep.setAnchors(_params)) {
+        _used++;
+    }
+    mayGrow();
+}
+
+// The spiral may grow when the move error the solver predicts on the next ring is small enough
+bool SpiralFindAnchors::mayGrow() {
+    const float r     = _sweep.nextRho();
+    double      worst = 0;
+    for (int k = 0; k < RING_CHECKS; k++) {
+        float x, y;
+        _sweep.ringPoint(r, 6.28318531f * k / RING_CHECKS, x, y);
+        worst = std::max(worst, _solver.predictedMoveSigma(x, y));
+    }
+    if (2 * _cfg.covInflate * worst < _cfg.gateMm) {
+        _sweep.allowRho(r);
+        return true;
+    }
+    return false;
+}
+
+// One of the fits for a frame that isn't known yet has finished: on to the next shape, or see whether the best will do
+void SpiralFindAnchors::firstEstimate(unsigned long now) {
+    const double cost = std::isfinite(_solver.cost()) ? _solver.cost() : 1e18;
+    if (_shape == 0 || cost <= _bestCost || _shape == SHAPES) {
+        _bestCost = cost;
+        _bestRms  = cost < 1e18 ? _solver.rms() : 1e9;
+        for (int i = 0; i < 5; i++) {
+            _best[i] = _solver.params()[i];
+        }
+    }
+    auto width = [](const double* p) { return ((p[2] - p[0]) + p[4]) / 2; };
+    if (_shape < SHAPES) {
+        _shapeCost[_shape]  = cost;
+        _shapeWidth[_shape] = width(_solver.params());
+    }
+    if (++_shape <= SHAPES) {
+        _solving = startEstimate(_firstSamples);
+        return;
+    }
+    _nextSolve = now + _cfg.resolveMs / 2;
+
+    // How far the sled has been each way, in the frame just fitted
+    float ax[4] = { float(_best[0]), float(_best[2]), 0, float(_best[4]) }, ay[4] = { float(_best[1]), float(_best[3]), 0, 0 };
+    float lowX = 1e9f, highX = -1e9f, lowY = 1e9f, highY = -1e9f;
+    for (int i = 0; i < _firstSamples; i++) {
+        float x = _buf[i].warmX, y = _buf[i].warmY;
+        SpiralSolver::fitPosition(_buf[i].d, ax, ay, x, y);
+        lowX  = std::min(lowX, x);
+        highX = std::max(highX, x);
+        lowY  = std::min(lowY, y);
+        highY = std::max(highY, y);
+    }
+    bool good = _bestRms <= _cfg.firstRmsMm && std::min(highX - lowX, highY - lowY) >= _cfg.firstSpreadMm;
+    for (int k = 0; k < SHAPES; k++) {
+        const bool different = std::fabs(_shapeWidth[k] - width(_best)) > 0.05 * std::fabs(width(_best));
+        good                 = good && !(different && _shapeCost[k] < _cfg.rivalCost * _bestCost);
+    }
+    if (_bestRms < 5) {
+        _estimateRms = _bestRms;
+        _estimates++;
+    }
+    if (good && _sweep.setAnchors(_best)) {
+        for (int i = 0; i < SpiralSolver::MAX_PARAMS; i++) {
+            _params[i] = i < 5 ? _best[i] : 0.0;
+        }
+        _used++;
+        _haveFrame  = true;
+        _frameKnown = mayGrow();
+    }
+    if (_sweep.laps() >= _cfg.noFrameLaps && !_frameKnown) {
+        if (_haveFrame) {
+            _frameKnown = true;  // good fits all along: carry on
+        } else {
+            char detail[48];
+            snprintf(detail, sizeof(detail), "rms %.2f mm after %.1f laps", _bestRms, double(_sweep.laps()));
+            fail("the belt lengths don't fit any anchor positions", detail);
+        }
+    }
 }
 
 bool SpiralFindAnchors::finalSolve(int budget) {

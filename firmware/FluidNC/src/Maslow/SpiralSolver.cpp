@@ -321,6 +321,25 @@ void SpiralSolver::passDone() {
         ssr += w * w * P[a] * P[a];
     }
 
+    if (_cfg.rectangleWeight > 0) {
+        // The deviations from a rectangle: tlX, trX - brX, tlY - trY
+        constexpr int A[3] = { 0, 2, 1 }, B[3] = { -1, 4, 3 };
+        const double  w2 = double(_cfg.rectangleWeight) * _cfg.rectangleWeight;
+        for (int k = 0; k < 3; k++) {
+            const int    a = A[k], b = B[k];
+            const double r = P[a] - (b >= 0 ? P[b] : 0.0);
+            _aS[a * _np + a] += w2;
+            _ag[a] += w2 * r;
+            if (b >= 0) {
+                _aS[b * _np + b] += w2;
+                _aS[a * _np + b] -= w2;
+                _aS[b * _np + a] -= w2;
+                _ag[b] -= w2 * r;
+            }
+            ssr += w2 * r * r;
+        }
+    }
+
     if (_trial && !(ssr < _ssr)) {
         // The step made things worse: damp more and try again from the same point
         _lambda *= LAMBDA_UP;
