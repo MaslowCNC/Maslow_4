@@ -3,19 +3,22 @@
 Find Anchors normally stops at 17 to 89 grid points and pulls the belts tight at each one. With
 `Maslow_Spiral` on, it measures while it moves instead. After the usual measurement at the centre, the
 sled spirals out to the edge of the grid's area in about a lap, goes round the outer ring, turns back
-at one side and goes round it the other way, then returns to the centre. All four belts stay tight the
-whole time, and the anchor estimate improves as it goes.
+at an end of the ring's short axis (a side of a tall frame, the top or bottom of a wide one) and goes
+round it the other way, then returns to the centre. All four belts stay tight the whole time, and the
+anchor estimate improves as it goes.
 
 Why the outer ring: with 400 samples and 0.3 mm of random noise, a spiral spread over the whole area pins
 the anchors to 0.81 mm (all five numbers together), the outer ring alone to 0.45 mm. Samples near the
 centre add nothing. A rectangle is no better than the ellipse (0.43 mm) and has corners to stop at.
 Diagonals through the centre can't separate the anchors at all. A 1.5 times larger ring would give
-0.20 mm, but the pulls are already at their limit at the top and bottom of this one.
+0.20 mm, but on the machine one pull is already at its limit round most of this one.
 
-**Status:** experimental. The first run on a machine (a Mini, 2026-11-23) followed the path for 18 s and then
-stopped itself: a belt that was paying out had lost its tension, because the belts reeling in held their target
-currents without reaching the planned tension. See [What the first run showed](#what-the-first-run-showed) and
-[Before trusting it](#before-trusting-it).
+**Status:** experimental. It has run eight times, all on one Mini with a 24 V board (2026-11-23 and 24). Run 6, at
+15 mm/s, is the last result to trust: complete in 5 min 21 s with a 0.33 mm rms fit. Run 8, at 25 mm/s, completed
+with bad samples in it, and its fix has not been on a machine yet. On 2026-12-22 the branch was brought up to date
+with the 36 V firmware and the new web UI (`webui/`); it has not run on a 36 V board, or on a frame wider than it is
+tall, outside the simulation. See [On a 36 V board](#on-a-36-v-board), [What the later runs
+showed](#what-the-later-runs-showed) and [Before trusting it](#before-trusting-it).
 
 ## Turning it on
 
@@ -28,26 +31,38 @@ $/Maslow_Spiral=false
 | Setting | Default | |
 |---|---|---|
 | `Maslow_Spiral` | true (on this branch) | use the spiral for Find Anchors |
-| `Maslow_Spiral_Speed` | 25 (on trial on this branch; tuned at 15) | mm/s along the path (5–30) |
+| `Maslow_Spiral_Speed` | 15 | mm/s along the path (5–30). 25 was on trial for runs 7 and 8 and still needs work |
 | `Maslow_Spiral_Turns` | 4 | laps in all: about one out, the rest on the outer ring, half each way (2–8) |
 
 **The spiral settings are never saved.** On this branch the spiral is on after every restart (send
 `$/Maslow_Spiral=false` to use the grid until the next restart), the other two are at their defaults, and
 `$CO` and `$CD` leave them out. Firmware without the spiral treats a key it does not know as a config
 error and boots into a config alarm, so a `maslow.yaml` that carried them would break every other build.
-They do not show in the web UI's settings either.
+The web UIs list them with the other Maslow settings (Settings › Advanced in the new one). A change there works
+at once, but it too is gone after a restart.
 
-The measuring tension is `Maslow_Measure_Tension` if it is set, otherwise 9 kg. The area is the grid's: 40 %
-of the frame, or the grid width and height you set, inside the work area you set. It works on horizontal
-machines only: on a vertical one Find Anchors uses the grid and says so.
+The measuring tension is `Maslow_Measure_Tension` if it is set, otherwise 9 kg (that setting is saved only while it is
+above 0, for the same reason). The area is the grid's: 40 % of the frame, or the grid width and height you set, inside
+the work area you set. It works on horizontal machines only: on a vertical one Find Anchors uses the grid and says so.
 
 **Stopping.** Stop (`$STOP`) during the spiral, as during any Find Anchors, ends in Belts Extended: the belts
 stay hooked and their lengths stay known, so Find Anchors can be started again from wherever the sled is.
 The spiral's own safety stops end there too.
 
-Run Find Anchors as usual: Retract, Extend, Apply Tension, then Find Anchors. On a 4340 x 3230 frame the
-simulation takes about 17 minutes, against about 29 for the 89-point grid. On the Mini the two take about the
-same time (~5 minutes).
+Run Find Anchors as usual: Retract, Extend, Apply Tension, then Find Anchors (in the new web UI it is under Settings ›
+State until the page asks for it). When a run stops itself, that page says why. On a 4340 x 3230 frame the simulation
+takes about 20 minutes, against about 29 for the 89-point grid. On the Mini the two take about the same time (~5
+minutes).
+
+## On a 36 V board
+
+Nothing here has its own 36 V numbers. The firmware scales the belt motors on that board (`DCMotor`: duty x 24/36,
+measured current x 1.4), so the PWM and current values below keep the meaning they had on the 24 V machine they were
+measured on. That is by design and has not been checked with the spiral. On the first run, compare the `Spiral:` lines
+with [run 6](#what-the-later-runs-showed): pulling belts near their target current, held belts within about 1 mm.
+
+The held belts always use a proportional loop with the gains of the Legacy preset, whatever `Maslow_Belt_PID` is set
+to: the path leads each held belt by exactly what that loop needs. Jobs and jogs keep the chosen preset.
 
 ## How the belts are driven
 
@@ -137,15 +152,16 @@ current (ADC) and PWM.
 
 ## The trace
 
-Every run records all four belts 50 times a second (the last 2 min 40 s) in a second PSRAM block of 440 KB, and
-writes it to `/spiral_trace.bin` on the local filesystem when the run is over and the machine is idle, a little
-per pass of the update loop (about 6 s). Then the memory is freed. Little-endian: a `SpiralTraceHeader` (magic
-`SPT1`, header and row sizes, row count, belt per turn, arm extension, speed, tension, the five anchor
-coordinates, the centre, the four arm-to-anchor heights), then 56-byte `SpiralTraceRow`s, oldest first: time
-(ms), four belt lengths (float), four currents, four motor commands, four "aux" values (held: reading minus
-target in 0.01 mm; reeling: target current), the path point (0.1 mm from the centre), which belts are reeling,
-the path speed in percent, and per belt the added tension (held) or planned tension (reeling) in 0.1 kg. The
-structs are in `Calibration.cpp`.
+Every run records all four belts 50 times a second (the last 2 min 40 s) in a second PSRAM block of 440 KB, and writes
+it to `/spiral_trace.bin` on the local filesystem when the run is over and the machine is idle with its steppers off,
+a little per pass of the update loop (6 s on the 24 V Mini; longer on a board whose flash erases slowly). A job or a
+jog pauses it. Then the memory is freed. If it doesn't fit, the file is removed again. Little-endian: a
+`SpiralTraceHeader` (magic `SPT1`, header and row sizes, row count, belt per turn, arm extension, speed, tension, the
+five anchor coordinates, the centre, the four arm-to-anchor heights), then 56-byte `SpiralTraceRow`s, oldest first:
+time (ms), four belt lengths (float), four currents, four motor commands, four "aux" values (held: reading minus
+target in 0.01 mm; reeling: target current), the path point (0.1 mm from the centre), which belts are reeling, the
+path speed in percent, and per belt the added tension (held) or planned tension (reeling) in 0.1 kg. The structs are
+in `Calibration.cpp`.
 
 ## What the first run showed
 
@@ -191,9 +207,9 @@ still:
   anchors (BL -1.5, BR +3.3 with the grid's). At 25 mm/s the held belts ran 1.24 mm behind their targets where the
   model said 0.98, so nearly every held belt had the full 6 kg of extra tension planned, the path kept slowing
   (50-85 % of the data lost to waiting), and the fit was 0.43 mm against 0.30. The lag is now the measured one
-  (`holdPwmPerRevS`, `holdFloorPwm`). The stop: the turn back came at the top of the full ring, where TL needs 13 kg
-  before any extra; stopped there, TL stood on its 14.4 kg limit and the nudge was capped just above it. The cap is
-  now 1600 ADC.
+  (`holdPwmPerRevS`, `holdFloorPwm`). The stop: the turn back came at the upper left of the full ring, where TL needs
+  13 kg before any extra; stopped there, TL stood on its 14.4 kg limit and the nudge was capped just above it. The cap
+  is now 1600 ADC, and the turn back comes at the end of the ring's short axis.
 
 - **Run 8 (25 mm/s, the path with the outer ring both ways, 274 s, completed).** The way out took 1.87 laps (the
   estimates held it at 55 % for most of the first lap), the turn back came at the left side at lap 3.75, and the run
@@ -211,6 +227,12 @@ still:
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
 within 12 mm at 59 %), and the held belts need 4-6 kg of extra planned tension for most of a lap, so the pulls deliver
 less tension than their currents say.
+
+The first estimate, from 20 samples, is used however uncertain it is, and it moves the path. In the simulation a Mini
+frame lying on its side completes 150 of 150 runs from stored anchors up to 20 mm off, but only 142 of 150 from up to
+30 mm: the others stop within about 15 s, right after that estimate ("was pulled out while pulling", "could not follow
+its target"). Larger frames do it too. Using an estimate only once it is certain enough for the ring the sled is on
+should fix that.
 
 ## Code
 
