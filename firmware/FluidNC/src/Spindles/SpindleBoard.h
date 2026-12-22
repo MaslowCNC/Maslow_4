@@ -151,6 +151,7 @@ namespace Spindles {
         size_t  _rx_len     = 0;
         uint8_t _last_fault = 0;
         uint8_t _tool_state = 0;  // Z: from the latest status line, 0 if absent
+        bool    _in_service_status = false;  // serviceStatus() is running (it must not re-enter)
 
         // Set when the spindle board reports a fault; cleared only by a deliberate M3/M4.
         // While set, speeds queued by the stepper ISR are dropped: the blocks still in the

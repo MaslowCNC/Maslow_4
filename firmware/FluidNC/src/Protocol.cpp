@@ -1503,6 +1503,9 @@ void protocol_send_event(const Event* evt, void* arg) {
     EventItem item { evt, arg };
     xQueueSend(event_queue, &item, 0);
 }
+bool protocol_feedhold_pending() {
+    return feedHoldPending.load(std::memory_order_acquire);
+}
 void protocol_handle_events() {
     feed_watchdog();
     EventItem item;

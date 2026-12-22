@@ -2,6 +2,8 @@
 // Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file.
 
 #include "SpindleBoard.h"
+#include "FaultStop.h"
+#include "StatusLine.h"
 #include "G474Flasher.h"
 
 #include "../Machine/MachineConfig.h"  // config->_uarts
@@ -378,17 +380,29 @@ namespace Spindles {
         }
         _trip_file->write((const uint8_t*)_rx_buf, _rx_len);
         _trip_file->write((const uint8_t*)"\n", 1);
+        // Each time the file reaches a new 4 KB block the flash erases it first, blocking this loop
+        // for ~65 ms (board 3): ~35 "Slow Maslow.update" warnings per recording.  Like creating the
+        // file, it is a deliberate flash write made only at rest (checked above).
+        Maslow.resetUpdateWatchdog();
         _trip_lines++;
         if (strncmp(_rx_buf, "[TRIP] ===== end of trip recording", 34) == 0) {
             closeTripFile(nullptr);
         }
     }
 
+    // Closing writes the file's last block and its directory entry, which has taken up to ~1 s
+    // (2026-12-11: 1038 ms, and the idle update watchdog stopped the machine).  Every caller closes
+    // only at rest, so the watchdog is refreshed after it as after the writes; if one ever closes
+    // while moving, the watchdog still sees the stall.
     void SpindleBoard::closeTripFile(const char* why) {
         if (!_trip_file) {
             return;
         }
+        bool atRest = flashWriteSafe();
         delete _trip_file;
+        if (atRest) {
+            Maslow.resetUpdateWatchdog();
+        }
         _trip_file   = nullptr;
         _trip_paused = false;
         if (why) {
@@ -486,14 +500,16 @@ namespace Spindles {
             return;
         }
         switch (_recovery) {
-            case FaultRecovery::WaitForHold:
+            case FaultRecovery::WaitForHold: {
                 // The belts have stopped (or nothing was moving): end the job like the Stop button.
-                if ((st == State::Hold && sys.suspend().bit.holdComplete) || st == State::Idle) {
+                // Not before the fault's feed hold has been acted on (see faultStopStep).
+                FaultStop step = faultStopStep(st, sys.suspend().bit.holdComplete, protocol_feedhold_pending());
+                if (step != FaultStop::Wait) {
                     log_info(name() << ": machine stopped after the spindle fault - ending the job ($STOP)");
                     // In a hold the main loop is suspended inside it, so ask the hold itself to end
                     // the job; it then runs $STOP, which saves the positions as the Stop button
                     // does (the Z stays put until the re-home below).  When already Idle, run $STOP directly.
-                    if (st == State::Hold) {
+                    if (step == FaultStop::StopFromHold) {
                         rtStopFromHold = true;
                     } else {
                         rtMaslowStop = true;
@@ -502,6 +518,7 @@ namespace Spindles {
                     _recovery_since_ms = now;
                 }
                 break;
+            }
             case FaultRecovery::WaitForIdle: {
                 static uint32_t idle_since = 0;
                 if (st != State::Idle || _belt_motion_active) {
@@ -550,6 +567,19 @@ namespace Spindles {
         if (!_uart) {
             return;
         }
+        // Not re-entered.  The ZHOMED handler below runs G-code (G92.1, G10), and a work-offset
+        // change waits in protocol_buffer_synchronize(), which runs update() and so this again.
+        // Re-entered, it appended the next line to the ZHOMED still in _rx_buf and handled that
+        // as a second ZHOMED, whose G10 L20 P0 Z0 wiped the work Z zero the fault recovery had
+        // just restored (2026-12-11).  Lines that arrive meanwhile wait in the UART.
+        if (_in_service_status) {
+            return;
+        }
+        struct Guard {
+            bool& flag;
+            explicit Guard(bool& f) : flag(f) { flag = true; }
+            ~Guard() { flag = false; }
+        } guard(_in_service_status);
         while (_uart->available()) {
             char c = (char)_uart->read();
             if (c == '\r') {
@@ -639,14 +669,15 @@ namespace Spindles {
                         log_warn(name() << ": ignoring spindle ZHOMED while machine is busy (state " << (int)st << ")");
                     }
                 }
-                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>,L:<bits>,Z:<tool state>"
+                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>,L:<bits>,Z:<tool state>".  Only a whole,
+                // well-formed status line counts (see statusLineFault): a clipped one once read as F:0 and
+                // made the fault the board still held look new.
                 if (strncmp(_rx_buf, "T:", 2) == 0) {
                     const char* z = strstr(_rx_buf, ",Z:");
                     _tool_state   = z ? (uint8_t)strtol(z + 3, nullptr, 10) : 0;
                 }
-                const char* f = strstr(_rx_buf, "F:");
-                if (f) {
-                    uint8_t fault = (uint8_t)strtol(f + 2, nullptr, 10);
+                uint8_t fault;
+                if (statusLineFault(_rx_buf, fault)) {
                     if (fault != 0 && _last_fault == 0) {
                         log_error("SpindleBoard reported fault " << (int)fault);
                         // The spindle has stopped, so the machine must stop too.  Pause it the way

@@ -18,11 +18,15 @@ namespace foc {
         constexpr float SQRT3     = 1.7320508f;
         constexpr float INV_SQRT3 = 0.57735027f;
         constexpr float DT        = PWM_PERIOD_S;
-        // The highest duty: the low side then stays on >= 1 us per period (bootstrap refresh).  Above
-        // REBUILD_ABOVE_DUTY the highest-duty phase's sample is not used (senseCurrents).  modulate() fits the
+        // The highest duty: the low side then stays on >= 1 us per period (bootstrap refresh).  modulate() fits the
         // three duties into 0..DUTY_MAX; voltageLimit() keeps the current loops inside that.
         constexpr float DUTY_MAX  = 0.98f;
-        constexpr float REBUILD_ABOVE_DUTY = 1.0f - 2.0f * SENSE_SETTLE_S / PWM_CARRIER_PERIOD_S;   // config.h
+        // Duties at which a phase's low side has been on for those times when the ADCs sample (config.h SENSE_WINDOW_S):
+        // the highest the modulator uses while it can, the highest whose sample counts in full, and the one from which it
+        // does not count.
+        constexpr float WINDOW_DUTY = 1.0f - 2.0f * SENSE_WINDOW_S / PWM_CARRIER_PERIOD_S;
+        constexpr float FULL_DUTY   = 1.0f - 2.0f * SENSE_FULL_S / PWM_CARRIER_PERIOD_S;
+        constexpr float NONE_DUTY   = 1.0f - 2.0f * SENSE_NONE_S / PWM_CARRIER_PERIOD_S;
         // The duties computed now load at the next peak (hw.cpp alignUpdateToPeak) and hold for the period
         // after it, centred on its valley: 1.5 periods after the sample the angle was measured at.  So the
         // period that ends at a sample ran on the duties computed two interrupts earlier (Motor::duty_prev,
@@ -146,6 +150,7 @@ namespace foc {
         volatile bool  g_req_open     = false;
         volatile float g_align_volts  = 0;   // > 0: voltage-mode align test at angle 0
         volatile float g_align_va = 0, g_align_vb = 0;   // the align vector (alpha, beta), V
+        volatile float g_align_top = 0;       // > 0: the align test's highest duty (#ALIGN's third argument)
 
         volatile uint8_t g_fault       = FaultNone;
         volatile int8_t  g_fault_motor = -1;
@@ -266,7 +271,7 @@ namespace foc {
             hw::writeDuty(1, 0, 0, 0);
             g_enabled = false;
             g_mode    = Mode::Off;
-            g_align_volts = 0;
+            g_align_volts = g_align_top = 0;
             g_req_closed = g_req_open = false;
         }
 
@@ -282,29 +287,35 @@ namespace foc {
         }
 
         // Measured currents of motor k this period.  combine: the drive is on, so the three true currents sum to
-        // zero and the samples are combined on that basis (#ALIGN / #GCAL read each channel as it is).
-        void senseCurrents(int k, const uint16_t raw[3], bool combine) {
+        // zero and the samples are combined on that basis (#ALIGN / #GCAL read each channel as it is).  Not inlined: the
+        // interrupt would hold it once per motor, and the one-motor test build has no flash left for that.
+        __attribute__((noinline)) void senseCurrents(int k, const uint16_t raw[3], bool combine) {
             Motor& m = mot[k];
             float  i[3];
             for (int p = 0; p < 3; p++) i[p] = SENSE_SIGN * ((float)raw[p] - m.off[p]) * SENSE_A_PER_LSB * m.gain[p];
             if (combine) {
-                int hi = 0;
-                if (m.duty_prev[1] > m.duty_prev[hi]) hi = 1;
-                if (m.duty_prev[2] > m.duty_prev[hi]) hi = 2;
-                if (m.duty_prev[hi] > REBUILD_ABOVE_DUTY) {
-                    // The highest-duty phase has the shortest low-side time, so its sample sits closest to
-                    // the switching edge; rebuild it from the other two (they sum to zero).  ESC1 bench.
-                    i[hi] = -(i[(hi + 1) % 3] + i[(hi + 2) % 3]);
-                } else {
-                    // All three samples are clear of the edges: take out what they have in common.  A shift of all
-                    // three channels together then cancels - on the v1.1 board ~15 % of motor 1's current appears on
-                    // all of motor 2's channels (BRINGUP.md) - where the rebuild above doubles it onto one phase,
-                    // which turns with the motor: a DC offset to the flux observer and a once-per-turn wobble.
-                    float z = (i[0] + i[1] + i[2]) * (1.0f / 3.0f);
-                    i[0] -= z;
-                    i[1] -= z;
-                    i[2] -= z;
+                // Take out what the three samples have in common, which is all error.  The v1.1 board puts amps of it
+                // there: the vacuum's pulses, the other motor's current, a steady part that grows with speed (BRINGUP.md).
+                int top = 0;
+                if (m.duty_prev[1] > m.duty_prev[top]) top = 1;
+                if (m.duty_prev[2] > m.duty_prev[top]) top = 2;
+                const int   a = (top + 1) % 3, b = (top + 2) % 3;
+                const float half_diff = 0.5f * (i[a] - i[b]);   // never holds any of it, at any duty
+                float       it        = (2.0f * i[top] - i[a] - i[b]) * (1.0f / 3.0f);
+                if (m.duty_prev[top] > FULL_DUTY) {
+                    // The highest-duty phase's sample is close to its switching edge: it counts less and less, down to
+                    // nothing at NONE_DUTY, and last period's current, turned with the rotor, makes up the rest.
+                    // (Working it out as minus the other two would put twice the common error on it: board 3 read 10 A
+                    // peaks on 1.5 A of current that way at 20000 RPM.)
+                    const float count = fmaxf((NONE_DUTY - m.duty_prev[top]) * (1.0f / (NONE_DUTY - FULL_DUTY)), 0.0f);
+                    const float s = m.dir * g_omega_cmd * DT, c = 1.0f - 0.5f * s * s;   // a period's turn: up to 0.13 rad
+                    const float al = m.ial * c - m.ibe * s, be = m.ibe * c + m.ial * s;
+                    const float last = top == 0 ? al : -0.5f * al + (top == 1 ? 0.5f : -0.5f) * SQRT3 * be;
+                    it = last + count * (it - last);
                 }
+                i[top] = it;
+                i[a]   = half_diff - 0.5f * it;
+                i[b]   = -half_diff - 0.5f * it;
             }
             m.ia  = i[0];
             m.ib  = i[1];
@@ -505,20 +516,23 @@ namespace foc {
             }
             float d[3] = { 0.5f + (va - vcm) * inv + comp[0], 0.5f + (vb - vcm) * inv + comp[1],
                            0.5f + (vc - vcm) * inv + comp[2] };
-            // Centred (min-max SVPWM) while the duties fit under DUTY_MAX.  Above that all three move
-            // down together - the line voltages do not change - so the top one sits at DUTY_MAX and the
-            // bottom one may reach 0: its low side then stays on all period, with no switching and so no
-            // dead time to make up.  That uses the whole 0..DUTY_MAX range, DUTY_MAX / sqrt(3) * Vbus less
-            // the compensation (~20.5 V on 36.4 V), where centred duties stopped at (2 DUTY_MAX - 1) /
-            // sqrt(3) * Vbus (~20.2 V).  The low-side sampling only gains: the zero vector sampled
-            // (all low sides on) grows.
-            float hi = fmaxf(d[0], fmaxf(d[1], d[2]));
-            if (hi > DUTY_MAX) {
-                float sh = hi - DUTY_MAX;
-                d[0] -= sh;
-                d[1] -= sh;
-                d[2] -= sh;
+            // Centred (min-max SVPWM) while the top duty leaves its phase's current sample time to settle (WINDOW_DUTY).
+            // Above that all three move down together - the line voltages do not change - until the top one is back
+            // there or the bottom one reaches 0: its low side then stays on all period, with no switching and so no
+            // dead time to make up.  Past that the top one rises again, up to DUTY_MAX.  The motor gets the whole
+            // 0..DUTY_MAX range, DUTY_MAX / sqrt(3) * Vbus less the compensation (~20.5 V on 36.4 V), where centred
+            // duties stopped at (2 DUTY_MAX - 1) / sqrt(3) * Vbus (~20.2 V), and the sampling the longest window with
+            // all low sides on that this voltage allows.  The price is up to 8 % more PWM ripple current.
+            float hi = fmaxf(d[0], fmaxf(d[1], d[2])), sh = 0.0f;
+            if (g_align_top > 0.0f) {
+                sh = hi - g_align_top;   // #ALIGN with a top duty: the window is what is being measured
+            } else if (hi > WINDOW_DUTY) {
+                float lo = fminf(d[0], fminf(d[1], d[2]));
+                sh       = fmaxf(fminf(hi - WINDOW_DUTY, lo), hi - DUTY_MAX);
             }
+            d[0] -= sh;
+            d[1] -= sh;
+            d[2] -= sh;
             for (int x = 0; x < 3; x++) {
                 m.duty_prev[x] = m.duty[x];
                 m.duty[x]      = clampf(d[x], 0.0f, DUTY_MAX);
@@ -1292,12 +1306,16 @@ namespace foc {
     Tuning& tuning() { return g_tun; }
     void setVbus(float v) { g_vbus = v; }
 
-    bool startAlignTest(float volts) {
-        if (volts <= 0 || volts > 3.0f) { g_enable_fail = "align voltage outside 0-3 V"; return false; }
+    bool startAlignTest(float volts, float top) {
+        if (volts <= 0 || volts > 3.0f || top < 0 || top > DUTY_MAX) {
+            g_enable_fail = "align voltage outside 0-3 V or top duty outside 0-0.98";
+            return false;
+        }
         if (!enable()) return false;
         __disable_irq();
         g_align_va    = volts;
         g_align_vb    = 0;
+        g_align_top   = top;
         g_align_volts = volts;
         __enable_irq();
         return true;
