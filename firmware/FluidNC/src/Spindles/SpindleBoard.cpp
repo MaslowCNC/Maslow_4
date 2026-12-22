@@ -2,6 +2,9 @@
 // Use of this source code is governed by a GPLv3 license that can be found in the LICENSE file.
 
 #include "SpindleBoard.h"
+#include "FaultStop.h"
+#include "StatusLine.h"
+#include "G474Flasher.h"
 
 #include "../Machine/MachineConfig.h"  // config->_uarts
 #include "../System.h"                 // sys
@@ -12,6 +15,7 @@
 #include "../Maslow/Maslow.h"          // Maslow.resetUpdateWatchdog
 #include "../Settings.h"               // Sta/SSID and Sta/Password, looked up by name
 #include "../FluidPath.h"               // LocalFS
+#include "../Maslow/BoardId.h"          // the 36 V board's G474 spindle
 
 #include <cstdio>   // snprintf
 #include <cstdlib>  // strtol
@@ -101,10 +105,17 @@ namespace Spindles {
             }
         }
 
-        log_warn(name() << ": NO response from spindle board during boot. Check the link wiring "
-                           "(XY TX gpio.15 -> spindle RX gpio.39, XY RX gpio.16 <- spindle TX gpio.38), "
-                           "a shared ground between the boards, and 115200 baud. "
-                           "Will confirm automatically if the spindle board responds later.");
+        if (BoardId::board() == BoardId::Board::Unified36V) {
+            log_warn(name() << ": NO response from the spindle MCU (STM32G474) during boot. If it was never "
+                               "flashed, use $Spindle/G474=FLASH <file.bin>; otherwise check its link "
+                               "(XY TX gpio.15 -> G474 RX PA3, XY RX gpio.16 <- G474 TX PA2). "
+                               "Will confirm automatically if it responds later.");
+        } else {
+            log_warn(name() << ": NO response from spindle board during boot. Check the link wiring "
+                               "(XY TX gpio.15 -> spindle RX gpio.39, XY RX gpio.16 <- spindle TX gpio.38), "
+                               "a shared ground between the boards, and 115200 baud. "
+                               "Will confirm automatically if the spindle board responds later.");
+        }
     }
 
     void SpindleBoard::config_message() {
@@ -143,7 +154,7 @@ namespace Spindles {
     }
 
     void SpindleBoard::sendSpeed(uint32_t rpm) {
-        if (!_uart || rpm == _last_sent_rpm) {
+        if (!_uart || _flasher || rpm == _last_sent_rpm) {
             return;
         }
         _last_sent_rpm = rpm;
@@ -155,7 +166,7 @@ namespace Spindles {
     }
 
     void SpindleBoard::sendPhase(float deg) {
-        if (!_uart) {
+        if (!_uart || _flasher) {
             return;
         }
         if (_deg_sent && fabsf(deg - _last_sent_deg) < 0.05f) {
@@ -171,7 +182,7 @@ namespace Spindles {
     }
 
     void SpindleBoard::sendFan(int level) {
-        if (!_uart) {
+        if (!_uart || _flasher) {
             return;
         }
         if (level < 0) {
@@ -191,7 +202,7 @@ namespace Spindles {
     }
 
     void SpindleBoard::sendBeltCooling(bool active) {
-        if (!_uart || (int)active == _last_sent_belt) {
+        if (!_uart || _flasher || (int)active == _last_sent_belt) {
             return;
         }
         _last_sent_belt = (int)active;
@@ -200,13 +211,17 @@ namespace Spindles {
     }
 
     void SpindleBoard::sendHoldRelease() {
-        if (!_uart) {
+        if (!_uart || _flasher) {
             return;
         }
         _uart->write((const uint8_t*)"D\n", 2);
     }
 
     void SpindleBoard::sendHome() {
+        if (_flasher) {
+            log_error(name() << ": cannot home spindle Z - the spindle MCU is being flashed");
+            return;
+        }
         if (!_uart) {
             log_error(name() << ": cannot home spindle Z - no link to the spindle board");
             return;
@@ -216,6 +231,10 @@ namespace Spindles {
     }
 
     void SpindleBoard::sendRemoveTool() {
+        if (_flasher) {
+            log_error(name() << ": cannot remove tool - the spindle MCU is being flashed");
+            return;
+        }
         if (!_uart) {
             log_error(name() << ": cannot remove tool - no link to the spindle board");
             return;
@@ -238,6 +257,11 @@ namespace Spindles {
 #endif
 
     void SpindleBoard::sendEnableOTA() {
+        if (BoardId::board() == BoardId::Board::Unified36V) {
+            log_error(name() << ": the 36 V board's spindle MCU (STM32G474) has no WiFi - update it with "
+                                "$Spindle/G474=FLASH <file.bin> instead");
+            return;
+        }
         if (!_uart) {
             log_error(name() << ": cannot enable spindle OTA - no link to the spindle board");
             return;
@@ -266,6 +290,10 @@ namespace Spindles {
     }
 
     void SpindleBoard::sendTripRequest(bool test) {
+        if (_flasher) {
+            log_error(name() << ": cannot request the trip recording - the spindle MCU is being flashed");
+            return;
+        }
         if (!_uart) {
             log_error(name() << ": cannot request the trip recording - no link to the spindle board");
             return;
@@ -352,17 +380,29 @@ namespace Spindles {
         }
         _trip_file->write((const uint8_t*)_rx_buf, _rx_len);
         _trip_file->write((const uint8_t*)"\n", 1);
+        // Each time the file reaches a new 4 KB block the flash erases it first, blocking this loop
+        // for ~65 ms (board 3): ~35 "Slow Maslow.update" warnings per recording.  Like creating the
+        // file, it is a deliberate flash write made only at rest (checked above).
+        Maslow.resetUpdateWatchdog();
         _trip_lines++;
         if (strncmp(_rx_buf, "[TRIP] ===== end of trip recording", 34) == 0) {
             closeTripFile(nullptr);
         }
     }
 
+    // Closing writes the file's last block and its directory entry, which has taken up to ~1 s
+    // (2026-12-11: 1038 ms, and the idle update watchdog stopped the machine).  Every caller closes
+    // only at rest, so the watchdog is refreshed after it as after the writes; if one ever closes
+    // while moving, the watchdog still sees the stall.
     void SpindleBoard::closeTripFile(const char* why) {
         if (!_trip_file) {
             return;
         }
+        bool atRest = flashWriteSafe();
         delete _trip_file;
+        if (atRest) {
+            Maslow.resetUpdateWatchdog();
+        }
         _trip_file   = nullptr;
         _trip_paused = false;
         if (why) {
@@ -412,6 +452,10 @@ namespace Spindles {
         if (!_uart) {
             return;
         }
+        if (_flasher) {
+            serviceFlasher();
+            return;
+        }
         _belt_motion_active = beltMotionActive;
         if (_rpm_dirty) {
             _rpm_dirty = false;
@@ -430,8 +474,8 @@ namespace Spindles {
         serviceFaultRecovery();
     }
 
-    // How long the machine must sit Idle after $STOP before the Z is re-homed.  $STOP's own Z
-    // raise passes through Idle on its way into a Cycle, so a single Idle reading is not enough.
+    // How long the machine must sit Idle after $STOP before the Z is re-homed, so the belts have
+    // settled.  ($STOP no longer raises the Z; the re-home below is what lifts the bit clear.)
     static const uint32_t RECOVERY_IDLE_MS = 1000;
     // Give up on a step that has not completed in this long (e.g. the operator took over).
     static const uint32_t RECOVERY_STEP_TIMEOUT_MS = 30000;
@@ -456,14 +500,16 @@ namespace Spindles {
             return;
         }
         switch (_recovery) {
-            case FaultRecovery::WaitForHold:
+            case FaultRecovery::WaitForHold: {
                 // The belts have stopped (or nothing was moving): end the job like the Stop button.
-                if ((st == State::Hold && sys.suspend().bit.holdComplete) || st == State::Idle) {
+                // Not before the fault's feed hold has been acted on (see faultStopStep).
+                FaultStop step = faultStopStep(st, sys.suspend().bit.holdComplete, protocol_feedhold_pending());
+                if (step != FaultStop::Wait) {
                     log_info(name() << ": machine stopped after the spindle fault - ending the job ($STOP)");
                     // In a hold the main loop is suspended inside it, so ask the hold itself to end
-                    // the job; it then runs $STOP, which raises the Z and saves the positions as the
-                    // Stop button does.  When already Idle, run $STOP directly.
-                    if (st == State::Hold) {
+                    // the job; it then runs $STOP, which saves the positions as the Stop button
+                    // does (the Z stays put until the re-home below).  When already Idle, run $STOP directly.
+                    if (step == FaultStop::StopFromHold) {
                         rtStopFromHold = true;
                     } else {
                         rtMaslowStop = true;
@@ -472,6 +518,7 @@ namespace Spindles {
                     _recovery_since_ms = now;
                 }
                 break;
+            }
             case FaultRecovery::WaitForIdle: {
                 static uint32_t idle_since = 0;
                 if (st != State::Idle || _belt_motion_active) {
@@ -520,6 +567,19 @@ namespace Spindles {
         if (!_uart) {
             return;
         }
+        // Not re-entered.  The ZHOMED handler below runs G-code (G92.1, G10), and a work-offset
+        // change waits in protocol_buffer_synchronize(), which runs update() and so this again.
+        // Re-entered, it appended the next line to the ZHOMED still in _rx_buf and handled that
+        // as a second ZHOMED, whose G10 L20 P0 Z0 wiped the work Z zero the fault recovery had
+        // just restored (2026-12-11).  Lines that arrive meanwhile wait in the UART.
+        if (_in_service_status) {
+            return;
+        }
+        struct Guard {
+            bool& flag;
+            explicit Guard(bool& f) : flag(f) { flag = true; }
+            ~Guard() { flag = false; }
+        } guard(_in_service_status);
         while (_uart->available()) {
             char c = (char)_uart->read();
             if (c == '\r') {
@@ -609,10 +669,15 @@ namespace Spindles {
                         log_warn(name() << ": ignoring spindle ZHOMED while machine is busy (state " << (int)st << ")");
                     }
                 }
-                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>"
-                const char* f = strstr(_rx_buf, "F:");
-                if (f) {
-                    uint8_t fault = (uint8_t)strtol(f + 2, nullptr, 10);
+                // Expected: "T:<state>,P:<deg>,R:<rpm>,F:<code>,L:<bits>,Z:<tool state>".  Only a whole,
+                // well-formed status line counts (see statusLineFault): a clipped one once read as F:0 and
+                // made the fault the board still held look new.
+                if (strncmp(_rx_buf, "T:", 2) == 0) {
+                    const char* z = strstr(_rx_buf, ",Z:");
+                    _tool_state   = z ? (uint8_t)strtol(z + 3, nullptr, 10) : 0;
+                }
+                uint8_t fault;
+                if (statusLineFault(_rx_buf, fault)) {
                     if (fault != 0 && _last_fault == 0) {
                         log_error("SpindleBoard reported fault " << (int)fault);
                         // The spindle has stopped, so the machine must stop too.  Pause it the way
@@ -658,6 +723,110 @@ namespace Spindles {
             _trip_refetch = false;
             sendTripRequest(false);
         }
+    }
+
+    uint8_t SpindleBoard::toolStateReport() const {
+        if (_recovery != FaultRecovery::None) {
+            return 7;
+        }
+        if (_last_rx_ms == 0 || millis() - _last_rx_ms > LINK_SILENCE_MS || _tool_state > 6) {
+            return 0;
+        }
+        return _tool_state;
+    }
+
+    // ---------------------------------------------------------------- 36 V board (G474 spindle)
+
+    bool SpindleBoard::startFlash(const char* path, Channel& out) {
+        if (BoardId::board() != BoardId::Board::Unified36V) {
+            log_string(out, "Spindle flashing over the link is only for the 36 V board (STM32G474 spindle)");
+            return false;
+        }
+        if (!_uart) {
+            log_string(out, "No link to the spindle board");
+            return false;
+        }
+        if (_flasher) {
+            log_string(out, "The spindle MCU is already being flashed");
+            return false;
+        }
+        if (!path || !*path) {
+            log_string(out, "Usage: $Spindle/G474=FLASH <file.bin on the local filesystem>");
+            return false;
+        }
+        State st = sys.state();
+        if (!machineAtRest() || (st != State::Idle && st != State::Alarm) || _current_state != SpindleState::Disable) {
+            log_string(out, "Refused: the machine must be at rest (Idle or Alarm) with the spindle off");
+            return false;
+        }
+        _flasher = new G474Flasher(_uart, path);
+        log_info(name() << ": flashing the spindle MCU from " << path << " (the Z drivers are off meanwhile)");
+        return true;
+    }
+
+    void SpindleBoard::serviceFlasher() {
+        if (_flasher->service()) {
+            return;
+        }
+        if (_flasher->succeeded()) {
+            log_info(name() << ": spindle MCU flashed; waiting for it to start");
+        } else {
+            log_error(name() << ": spindle flash FAILED: " << _flasher->error());
+        }
+        delete _flasher;
+        _flasher = nullptr;
+        // The flasher already put the link back in 8N1 and emptied it before releasing the G474 from
+        // reset; reconfiguring or flushing here could cut into the G474's first line.
+        _rx_len = 0;
+        // The spindle restarted: send it everything again, and expect a fresh hello.
+        _last_sent_rpm  = 0xFFFFFFFF;
+        _last_sent_fan  = -1;
+        _last_sent_belt = -1;
+        _deg_sent       = false;
+        _hold_released  = false;
+        _link_confirmed = false;
+        _last_rx_ms     = 0;
+        _last_fault     = 0;
+    }
+
+    bool SpindleBoard::resetSpindleMcu(Channel& out) {
+        if (BoardId::board() != BoardId::Board::Unified36V) {
+            log_string(out, "Only the 36 V board's XY board can reset its spindle MCU");
+            return false;
+        }
+        if (_flasher) {
+            log_string(out, "Refused: the spindle MCU is being flashed");
+            return false;
+        }
+        // Drop any partial line first, so the restarted G474's first line is read on its own.
+        _uart->flushRx();
+        _rx_len = 0;
+        G474Flasher::resetToApplication();
+        _last_sent_rpm  = 0xFFFFFFFF;
+        _last_sent_fan  = -1;
+        _last_sent_belt = -1;
+        _deg_sent       = false;
+        _last_fault     = 0;
+        log_info(name() << ": spindle MCU reset");
+        return true;
+    }
+
+    bool SpindleBoard::sendRaw(const char* line, Channel& out) {
+        if (!_uart) {
+            log_string(out, "No link to the spindle board");
+            return false;
+        }
+        if (_flasher) {
+            log_string(out, "Refused: the spindle MCU is being flashed");
+            return false;
+        }
+        if (!line || !*line) {
+            log_string(out, "Usage: $Spindle/G474=SEND <line>, e.g. $Spindle/G474=SEND #STAT");
+            return false;
+        }
+        _uart->write((const uint8_t*)line, strlen(line));
+        _uart->write((const uint8_t*)"\n", 1);
+        return true;
     }
 
     // Configuration registration

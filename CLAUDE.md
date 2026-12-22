@@ -12,10 +12,13 @@ layer on top, plus the ESP3D-WEBUI browser UI that the machine serves itself.
   - `FluidNC/src/ProcessSettings.cpp`: where `$` commands are registered (Maslow ones near the end).
   - `FluidNC/data/`: the default filesystem (`maslow.yaml`, `index.html.gz`).
   - `FluidNC/test/`: googletest unit tests (`native` env).
-- `ESP3D-WEBUI/www/js/` holds the web UI (plain JS, built with gulp). Maslow logic is in `maslow.js`, `tablet.js`, `debugging.js`.
+- `webui/` is the web UI the board serves (Preact + Vite, one gzipped page, 145 KB budget). It imports
+  `machine.js` and `wscommands.js` from `ESP3D-WEBUI/www/js/`.
+- `ESP3D-WEBUI/www/js/` holds the old web UI (plain JS, built with gulp). Maslow logic is in `maslow.js`, `tablet.js`, `debugging.js`.
 - `docs/` holds the GitHub Pages site, including `calibration-simulation/` (the JS copy of the calibration math).
 - `scripts/` holds `flash-maslow.sh` (build + flash), `maslow_serial.py` (talk to a USB-connected machine),
-  `report_monitor.mjs` (measure status-report size and drops over WiFi), and release tooling.
+  `report_monitor.mjs` (measure status-report size and drops over WiFi), `pid-tuning/` (belt PID test
+  runs and scoring, used by the `/pid-tuning` skill), and release tooling.
 - `CAD/`, `assets/`: hardware files and docs images.
 
 ## Build and test
@@ -26,8 +29,10 @@ PlatformIO may live in a venv: use `pio` if it's on PATH, else `~/.platformio-ve
 scripts/flash-maslow.sh build            # firmware only
 scripts/flash-maslow.sh build --fs       # + web UI and filesystem image
 # firmware unit tests (pio test -e native) currently do not build on Linux: missing Queue.h in X86TestSupport
-cd ESP3D-WEBUI && npm ci && npm run build:en   # web UI -> dist/index.html.gz
-cd ESP3D-WEBUI && bun test               # web UI tests (www/js/tests, needs bun)
+cd webui && npm ci && npm run build:board      # web UI -> dist/index.html.gz, fails over 145 KB
+cd webui && node --test --test-force-exit "src/**/*.test.js"   # web UI tests
+cd ESP3D-WEBUI && npm ci && npm run build:en   # old web UI -> dist/index.html.gz
+cd ESP3D-WEBUI && bun test               # old web UI and machine.js tests (www/js/tests, needs bun)
 cd ESP3D-WEBUI && npm run dev            # UI at http://localhost:8484, proxied to maslow.local; rebuilds on refresh
 ```
 
@@ -96,6 +101,28 @@ architecture rules". They apply to every agent. Follow them.
 - The web UI's update check (`checkupdatesdlg.js`, Preferences > Update stream) picks a release by
   GitHub's pre-release flag: Release takes the newest full release, Experimental the newest
   pre-release, Nightly the release tagged `nightly`. `release.yml` sets the flag from the tag: any
-  `-` suffix makes a pre-release (never "Latest"), a bare `vX.Y.Z` the latest full release. Whether
-  the picked release is an update is decided by strict semver
-  (`v1.28.0-exp.1` < `-exp.2` < `-exp.10` < `v1.28.0`).
+  `-` suffix makes a pre-release (never "Latest"), a bare `vX.Y.Z` the latest full release. If the
+  running build is from another stream (a commit hash in its version = nightly or local build, a
+  `-` suffix = experimental, bare = release), the picked release is always offered, even if older.
+  Within a stream, strict semver decides (`v1.28.0-exp.1` < `-exp.2` < `-exp.10` < `v1.28.0`).
+- Nightlies: `nightly.yml` runs daily at 05:00 UTC and on demand (Actions > Nightly Firmware > Run
+  workflow). It builds `Maslow-Main` only if `firmware/`, `ESP3D-WEBUI/` or the packaging changed
+  since the commit the `nightly` tag points at (a manual run can force it). It moves the `nightly`
+  tag to the built commit and replaces the one rolling `nightly` release, named `Nightly YYYY-MM-DD
+  (<commit>)` (always a pre-release, never "Latest"). Its mirror is `web-assets/nightly/` on the
+  `nightly-web-assets` branch, force-pushed as a single commit, not on `Maslow-Main`. Only the
+  Nightly stream offers it. To a nightly or local build, it is offered when the GitHub compare API
+  says its commit (the `Commit:` line in the release notes) is ahead of, or diverged from, the
+  machine's build. Don't create or edit the `nightly` tag or release by hand. The version scripts
+  (`firmware/git-version.py`, `ESP3D-WEBUI/gulpfile.js`) pass `--exclude nightly` to `git describe`,
+  so a build never reports `nightly` as its version.
+- Reproducing a bug on an old nightly: each nightly replaces the last one's files, but its version
+  names the commit it was built from (`fluidnc v1.28.0-pre.1 (maslow-main-6e01711a0)`; the UI's
+  is the `-g6e01711a0` part). Ask for both, since the UI can be installed separately. The Actions
+  run usually still has the exact binaries (GitHub keeps run artifacts 90 days by default):
+  ```bash
+  gh run list --repo MaslowCNC/Maslow_4 --workflow nightly.yml --commit "$(git rev-parse 6e01711a0)"
+  gh run download <run-id> --repo MaslowCNC/Maslow_4 -n release-input-wifi_s3
+  ```
+  After that, rebuild from the commit: `git checkout 6e01711a0 && scripts/flash-maslow.sh build --fs`.
+  Same source, though not byte-identical (CI installs the newest PlatformIO tools).

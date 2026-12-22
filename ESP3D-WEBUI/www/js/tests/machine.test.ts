@@ -142,6 +142,24 @@ describe("belt operations", () => {
     await op;
   });
 
+  test("retract ending in UNKNOWN (a belt wasn't zeroed) fails it", async () => {
+    reply(idle(4));
+    const op = g.machine.retractBelts();
+    reply("ok", home(1));
+    await tick();
+    reply("[MSG:ERR: Retract stopped: the Bottom Left belt was not zeroed because its encoder failed 9 of 812 reads while the belt was pulled in. Check its encoder cable, then Retract All again]", idle(0));
+    await expect(op).rejects.toMatchObject({ reason: "failed", detail: "retract belts failed: now UNKNOWN" });
+  });
+
+  test("calibrate stopped by a failing encoder (UNKNOWN) fails it", async () => {
+    reply(idle(4));
+    const op = g.machine.calibrate();
+    reply("ok", home(6));
+    await tick();
+    reply(idle(0));
+    await expect(op).rejects.toMatchObject({ reason: "failed", detail: "calibrate failed: now UNKNOWN" });
+  });
+
   test("a refused request fails after two fresh reports show no change", async () => {
     reply(idle(0));
     const op = g.machine.extendBelts();
@@ -156,6 +174,31 @@ describe("belt operations", () => {
     reply(idle(0));
     await expect(op).rejects.toMatchObject({ reason: "failed", detail: "extend belts didn't start: the machine stayed in UNKNOWN" });
     await expect(op.accepted).resolves.toBeUndefined();
+  });
+
+  test("done extending: sends $EXTDONE, done when EXTENDEDOUT and Idle, and ends the extend", async () => {
+    reply(idle(2));
+    const extend = g.machine.extendBelts();
+    reply("ok", home(3));
+    await tick();
+    const op = g.machine.doneExtending();
+    let done = false;
+    op.then(() => (done = true));
+    expect(lastSent()).toBe("$EXTDONE\n");
+    reply("ok", home(3)); // a report from before the command
+    await tick();
+    expect(done).toBe(false);
+    reply(idle(4));
+    await op;
+    await extend;
+    expect(g.machine.runningCount()).toBe(0);
+  });
+
+  test("done extending refused when not extending", async () => {
+    reply(idle(7));
+    const op = g.machine.doneExtending();
+    reply("error:3");
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 3 });
   });
 
   test("apply tension falling back to EXTENDEDOUT fails it", async () => {
@@ -360,6 +403,67 @@ describe("stop, pause, resume", () => {
   });
 });
 
+describe("alarms", () => {
+  // After an emergency stop the firmware reports Alarm and has already left Ready to Cut
+  const alarm = "<Alarm|MPos:0,0,0|FS:0,0|MS:4>";
+  const idle = "<Idle|MPos:0,0,0|FS:0,0|MS:4>";
+
+  test("clear alarm sends $X and is done once a report after the ok has left Alarm", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    let done = false;
+    op.then(() => (done = true));
+    expect(lastSent()).toBe("$X\n");
+    reply("ok");
+    await op.accepted;
+    expect(lastSent()).toBe("?"); // asks for a fresh report
+    reply(alarm); // already on its way before the unlock
+    await tick();
+    expect(done).toBe(false);
+    reply("[MSG:Caution: Unlocked]", idle);
+    await op;
+    expect(g.machine.runningCount()).toBe(0);
+  });
+
+  test("clear alarm fails if the machine is still in Alarm two reports after the ok", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    reply("ok");
+    await op.accepted;
+    reply(alarm, alarm);
+    await expect(op).rejects.toMatchObject({
+      reason: "failed",
+      detail: "The machine is still in alarm. The message log says why",
+    });
+  });
+
+  test("a refused $X (a config alarm) rejects with its error code", async () => {
+    reply(alarm);
+    const op = g.machine.clearAlarm();
+    reply("error:152");
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 152 });
+    await expect(op.accepted).rejects.toMatchObject({ reason: "rejected" });
+  });
+
+  test("a job can't start or resume in Alarm, nor before Apply Tension, and says what to do", async () => {
+    reply(alarm);
+    await expect(g.machine.runFile("/part.nc")).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't run /part.nc: the machine is in alarm. Clear the alarm first",
+    });
+    await expect(g.machine.resumeFile("/part.nc", 12)).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't resume /part.nc: the machine is in alarm. Clear the alarm first",
+    });
+    reply(idle);
+    await expect(g.machine.resumeFile("/part.nc", 12)).rejects.toMatchObject({
+      reason: "not-ready",
+      detail: "Can't resume /part.nc: the belts need tension. Apply Tension first",
+    });
+    expect(g.ws_source.sent).toEqual([]);
+  });
+});
+
 describe("settings and failures", () => {
   test("getSetting returns the value from the reply", async () => {
     const op = g.machine.getSetting("kinematics/MaslowKinematics/fixedZ");
@@ -373,6 +477,35 @@ describe("settings and failures", () => {
     expect(lastSent()).toBe("$/Maslow_Park_Z=2\n");
     reply("ok");
     await op;
+  });
+
+  test("setFlashSetting keeps spaces and backslashes, and escapes % for the firmware's decode", async () => {
+    const op = g.machine.setFlashSetting("Sta/SSID", "My Home\\Net 5G");
+    expect(lastSent()).toBe("$Sta/SSID=My Home\\Net 5G\n");
+    reply("ok");
+    await op;
+    const pw = g.machine.setFlashSetting("Sta/Password", "100% sure pass");
+    expect(lastSent()).toBe("$Sta/Password=100%25 sure pass\n");
+    reply("ok");
+    await pw;
+  });
+
+  test("a refused setting says why in plain words", async () => {
+    const op = g.machine.setFlashSetting("Hostname", "maslow2");
+    reply("error:8");
+    await expect(op).rejects.toMatchObject({
+      reason: "rejected",
+      code: 8,
+      detail: expect.stringContaining("can't change settings while the machine is moving"),
+    });
+    const cfg = g.machine.setSetting("Maslow_Park_Z", 2);
+    reply("error:999");
+    await expect(cfg).rejects.toMatchObject({ code: 999, detail: "the machine refused it (error 999)" });
+  });
+
+  test("a value with a line break is refused without sending", async () => {
+    await expect(g.machine.setFlashSetting("AP/SSID", "a\nb")).rejects.toMatchObject({ reason: "not-ready" });
+    expect(g.ws_source.sent.length).toBe(0);
   });
 
   test("not-sent when the socket is closed", async () => {
@@ -429,7 +562,7 @@ describe("runFile", () => {
     reply("<Idle|MPos:0,0,0|MS:7>");
     const b = g.machine.runFile("/part.nc");
     reply("ok", run(3));
-    g.machine.stop();
+    g.machine.stop().catch(() => {}); // never answered here; a later test's stop() ends it
     await expect(b).rejects.toMatchObject({ reason: "reset" });
   });
 
@@ -442,6 +575,18 @@ describe("runFile", () => {
     op.catch(() => {});
     reply("error:60");
     await expect(op.accepted).rejects.toMatchObject({ reason: "rejected", code: 60 });
+  });
+});
+
+describe("tool state", () => {
+  test("TS gives the Mini's tool state, and null without the field", () => {
+    expect(g.machine.state.tool).toBe(null);
+    reply("<Idle|MPos:0,0,0|MS:7|TS:3>");
+    expect(g.machine.state.tool).toBe(g.machine.TOOL.LOADED);
+    reply("<Idle|MPos:0,0,0|MS:7|TS:7>");
+    expect(g.machine.state.tool).toBe(g.machine.TOOL.FAULT_RECOVERY);
+    reply("<Idle|MPos:0,0,0|MS:7>");
+    expect(g.machine.state.tool).toBe(null);
   });
 });
 
@@ -569,6 +714,154 @@ describe("files", () => {
     expect(requests.map((r) => r.url)).toEqual([
       "/upload?path=%2Fjobs%2F&action=rename&filename=a.nc&newname=b.nc",
       "/upload?path=%2Fjobs%2F&action=createdir&filename=new",
+    ]);
+  });
+});
+
+describe("park, alarm, spindle board", () => {
+  test("park reads the park settings, raises Z, then moves XY in machine coordinates", async () => {
+    reply("[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]");
+    const op = g.machine.park();
+    expect(lastSent()).toBe("$/Maslow_Park_X\n");
+    reply("$/Maslow_Park_X=-100.500", "ok");
+    await tick();
+    expect(lastSent()).toBe("$/Maslow_Park_Y\n");
+    reply("$/Maslow_Park_Y=250", "ok");
+    await tick();
+    expect(lastSent()).toBe("$/Maslow_Park_Z\n");
+    reply("$/Maslow_Park_Z=10", "ok");
+    await tick();
+    expect(lastSent()).toBe("G90 G21 G0 Z10\n");
+    reply("ok", "<Run|MPos:0,0,5>");
+    await op.accepted;
+    await tick();
+    expect(lastSent()).toBe("G90 G21 G53 G0 X-100.5 Y250\n");
+    let done = false;
+    op.then(() => (done = true));
+    reply("ok", "<Run|MPos:-50,100,10>");
+    await tick();
+    expect(done).toBe(false);
+    reply("<Idle|MPos:-100.5,250,10>");
+    await op;
+  });
+
+  test("park uses the defaults for unset values and puts inches back", async () => {
+    reply("[GC:G0 G54 G17 G20 G90 G94 M5 M9 T0 F0 S0]");
+    const op = g.machine.park();
+    reply("$/Maslow_Park_X=", "ok");
+    await tick();
+    reply("$/Maslow_Park_Y=", "ok");
+    await tick();
+    reply("$/Maslow_Park_Z=", "ok");
+    await tick();
+    expect(lastSent()).toBe("G90 G21 G0 Z2\n");
+    reply("ok");
+    await tick();
+    expect(lastSent()).toBe("G90 G21 G53 G0 X0 Y0\n");
+    reply("ok");
+    await tick();
+    expect(lastSent()).toBe("G20\n");
+    reply("ok", "<Run|MPos:1,1,2>", "<Idle|MPos:0,0,2>");
+    await op;
+  });
+
+  test("park needs known belts", async () => {
+    reply("<Idle|MPos:0,0,0|MS:4>");
+    await expect(g.machine.park()).rejects.toMatchObject({ reason: "not-ready" });
+    expect(g.ws_source.sent).toEqual([]);
+  });
+
+  test("stop during park's Z move sends no XY move", async () => {
+    const op = g.machine.park();
+    reply("$/Maslow_Park_X=0", "ok");
+    await tick();
+    reply("$/Maslow_Park_Y=0", "ok");
+    await tick();
+    reply("$/Maslow_Park_Z=2", "ok");
+    await tick();
+    expect(lastSent()).toBe("G90 G21 G0 Z2\n");
+    g.machine.stop().catch(() => {}); // only the park matters here
+    await expect(op).rejects.toMatchObject({ reason: "reset" });
+    reply("ok", "<Idle|MPos:0,0,2>"); // the Z line's answer, if it still comes
+    await tick();
+    expect(g.ws_source.sent.filter((l: string) => l.includes("G53"))).toEqual([]);
+  });
+
+  test("clearAlarm sends $X only in Alarm; done when the machine leaves Alarm", async () => {
+    await expect(g.machine.clearAlarm()).rejects.toMatchObject({ reason: "not-ready" });
+    expect(g.ws_source.sent).toEqual([]);
+    reply("<Alarm|MPos:0,0,0|FS:0,0|MS:7>");
+    const op = g.machine.clearAlarm();
+    expect(lastSent()).toBe("$X\n");
+    let done = false;
+    op.then(() => (done = true));
+    reply("ok", "<Alarm|MPos:0,0,0|FS:0,0|MS:7>"); // a report from before the $X
+    await op.accepted;
+    await tick();
+    expect(done).toBe(false);
+    reply("<Idle|MPos:0,0,0|FS:0,0|MS:7>");
+    await op;
+  });
+
+  test("spindle board commands are done on ok (no status field for the board yet)", async () => {
+    const home = g.machine.homeSpindleZ();
+    expect(lastSent()).toBe("$Spindle/Home\n");
+    reply("ok");
+    await home;
+    const remove = g.machine.removeTool();
+    expect(lastSent()).toBe("$Spindle/RemoveTool\n");
+    reply("error:3");
+    await expect(remove).rejects.toMatchObject({ reason: "rejected", code: 3 });
+  });
+});
+
+describe("spindle and motor test", () => {
+  test("the spindle speed comes from the report's FS field", () => {
+    reply("<Idle|MPos:0,0,0|FS:0,12000|MS:7>");
+    expect(g.machine.state.spindleSpeed).toBe(12000);
+    reply("<Idle|MPos:0,0,0|FS:0,0|MS:7>");
+    expect(g.machine.state.spindleSpeed).toBe(0);
+  });
+
+  test("spindleOn sends M3 at 12000 RPM by default, spindleOff sends M5; done on ok", async () => {
+    const on = g.machine.spindleOn();
+    expect(lastSent()).toBe("M3 S12000\n");
+    reply("ok");
+    await on;
+    const off = g.machine.spindleOff();
+    expect(lastSent()).toBe("M5\n");
+    reply("ok");
+    await off;
+  });
+
+  test("the spindle can't be switched during a job or while moving", async () => {
+    reply("<Run|MPos:0,0,0|FS:500,12000|MS:7|SD:10,/sd/a.nc,5>");
+    await expect(g.machine.spindleOn()).rejects.toMatchObject({ reason: "not-ready" });
+    await expect(g.machine.spindleOff()).rejects.toMatchObject({ reason: "not-ready" });
+    reply("<Jog|MPos:0,0,0|FS:500,0|MS:7>");
+    await expect(g.machine.spindleOn()).rejects.toMatchObject({ reason: "not-ready" });
+    expect(g.ws_source.sent).toEqual([]);
+  });
+
+  test("testMotors runs $TEST only with slack belts and reads the results", async () => {
+    await expect(g.machine.testMotors()).rejects.toMatchObject({ reason: "not-ready" }); // tensioned (MS:7)
+    expect(g.ws_source.sent).toEqual([]);
+    reply("<Idle|MPos:0,0,0|FS:0,0|MS:4>");
+    const op = g.machine.testMotors();
+    expect(lastSent()).toBe("$TEST\n");
+    reply(
+      "[MSG:INFO: Firmware Version: v1.0]",
+      "[MSG:INFO: All tests passed on Top Left]",
+      "[MSG:WARN: Encoder not found on Top Right]",
+      "[MSG:WARN: Magnet not detected on Bottom Left]",
+      "[MSG:INFO: All tests passed on Bottom Right]",
+      "ok",
+    );
+    const r = await op;
+    expect(r.passed).toEqual(["Top Left", "Bottom Right"]);
+    expect(r.failed).toEqual([
+      { arm: "Top Right", problem: "Encoder not found" },
+      { arm: "Bottom Left", problem: "Magnet not detected" },
     ]);
   });
 });

@@ -60,9 +60,15 @@ public:
     int  getCurrentState();
     bool isRecoveringBelts() const { return recoveringBelts; }  // Apply Tension recovering belts from UNKNOWN
     void printCurrentState();
+    void requireApplyTension();  // READY_TO_CUT -> EXTENDEDOUT at an e-stop (and again when one is cleared)
     bool requestStateChange(int newState);
+    void stopFindingAnchors();    // $STOP during Find Anchors
+    void stopReleasingTension();  // $STOP during Release Tension
     void stopTakingSlack();  // $STOP during Apply Tension
-    void stopFindAnchors();  // $STOP during Find Anchors
+    void stopRetracting();   // $STOP during Retract
+    void stopExtending();    // $STOP during Extend
+    bool finishExtending();  // $EXTDONE: the belts are attached, end Extend where they are
+    bool stopOnEncoderFailure();  // ends a belt operation whose belt length can't be trusted
 
     // Set extended state variables (used when restoring from NVS)
     void setExtendedState(bool tl, bool tr, bool bl, bool br);
@@ -88,19 +94,18 @@ public:
     //back in while all four belts stay tight, and the anchors are estimated as it goes, instead of stopping at grid
     //points (SpiralFindAnchors.h). Horizontal machines only.
     bool    spiralFindAnchors = true;  // on by default on this branch; never saved (MachineConfig.cpp)
-    float   spiralSpeed       = 25;  // mm/s along the path (Maslow_Spiral_Speed). Tuned and run at 15; 25 is on trial
-    int32_t spiralTurns       = 4;   // laps, out and back together (Maslow_Spiral_Turns)
-    void    releaseSpiral();         // frees the spiral's memory; safe when there is none
-    void    serviceSpiralTrace();    // writes a finished run's trace to /spiral_trace.bin, a little per call
+    float   spiralSpeed       = 15;    // mm/s along the path (Maslow_Spiral_Speed). 25 finishes sooner but still needs work
+    int32_t spiralTurns       = 4;     // laps, out and back together (Maslow_Spiral_Turns)
+    void    releaseSpiral();           // frees the spiral's memory; safe when there is none
+    void    serviceSpiralTrace();      // writes a finished run's trace to /spiral_trace.bin, a little per call
 
     bool axisHomed[ARM_COUNT]    = { false, false, false, false };
 
-    //Variables used by extension
-    float extendDist = 1700;
+    //Variables used by extension. 0: pay the belts out until $EXTDONE (the user says they're attached)
+    float extendDist = 0;
 
     //Variables used by calibration
     bool  orientation;
-    float acceptableCalibrationThreshold = 0.5;
     float applyTensionBeltRetractionLimitMm = 300.0;
     bool  applyTensionAllowLimiting         = true;
     int32_t calibrationGridSize            = 9;
@@ -204,6 +209,7 @@ private:
         int         state;
         const char* name;
     };
+    // Indexed by state number. 9 was CALIBRATION_COMPUTING (removed, number not reused).
     StateName stateNames[11] = { { UNKNOWN, "Unknown" },
                                  { RETRACTING, "Retracting Belts" },
                                  { RETRACTED, "Belts Retracted" },
@@ -213,6 +219,6 @@ private:
                                  { CALIBRATION_IN_PROGRESS, "Finding Anchor" },
                                  { READY_TO_CUT, "Ready To Cut" },
                                  { RELEASE_TENSION, "Releasing Tension" },
-                                 { CALIBRATION_COMPUTING, "Find Anchors Computing" },
+                                 { 9, "Unused" },
                                  { TENSIONED, "Tensioned" } };
 };

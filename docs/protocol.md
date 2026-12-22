@@ -309,20 +309,21 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
 | [`$ALL`][ALL] | `Maslow/retract` | retract all belts (state 1 → 2) | yes |
-| [`$EXT`][EXT] | `Maslow/extend` | extend all belts (3 → 4) | yes |
+| [`$EXT`][EXT] | `Maslow/extend` | extend all belts (3 → 4). With `Maslow_Extend_Dist` set, each belt pays out to that length and Extend ends by itself. With `Maslow_Extend_Dist` 0 (the default), the belts pay out as they're pulled by hand until `$EXTDONE` or `$STOP`; a belt stops paying out at its axis's `max_travel_mm` (log warning `The XX belt reached its longest …`) | yes |
+| [`$EXTDONE`][EXTDONE] | `Maslow/extendDone` | Done extending: the user has attached all four belts. Ends Extend where the belts are, as reaching the distance does: EXTENDEDOUT (4), belt positions saved, Idle. Log line `Done extending: belts at TL:… TR:… BL:… BR:…`. Also finishes a set distance early. `ok` if Extend already ended (state 4); `error:3` in any other state | yes (new UI) |
 | [`$TKSLK`][TKSLK] | `Maslow/takeSlack` | take up slack and find the frame (5); from UNKNOWN, pull the belts not restored at boot tight and restore them from their saved lengths (`error:9` if no belt is known) | yes |
 | [`$CMP`][CMP] | `Maslow/comply` | release tension (8) | yes |
-| [`$CAL`][CAL] | `Maslow/calibrate` | run calibration (6) | yes |
+| [`$CAL`][CAL] | `Maslow/calibrate` | run calibration (6); resets Z the way `$SETZSTOP` does at the start, except on a Mini | yes |
 | [`$TLI`][TLI] [`$TRI`][TRI] [`$BLI`][BLI] [`$BRI`][BRI] | `Maslow/calibrateXXI` | pull that arm's belt in at full power for 200 ms (clears a jam) | no |
 | [`$TLO`][TLO] [`$TRO`][TRO] [`$BLO`][BLO] [`$BRO`][BRO] | `Maslow/calibrateXXO` | push that arm's belt out for 200 ms | no |
-| [`$SETZSTOP`][SETZSTOP] | `Maslow/setZStop` | make the current Z the Z stop | yes |
+| [`$SETZSTOP`][SETZSTOP] | `Maslow/setZStop` | make the current Z the Z stop; on a Mini it changes nothing and answers `error:5` with a log line, since the spindle board sets the Z zero at its homing beam | yes |
 
 **Stopping:**
 
 | Command | Name | What it does | UI sends it |
 |---|---|---|---|
-| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts; during Find Anchors it ends in EXTENDEDOUT (4), like a failed run. Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
-| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off; the machine ignores further commands until power-cycled | no |
+| [`$STOP`][STOP] | `Maslow/stop` | stop belts, spindle and any job; sync positions; save state. Z stays where it is. During Apply Tension it ends in EXTENDEDOUT (4), or UNKNOWN (0) when recovering belts; during Retract, in UNKNOWN (0), the belt lengths unknown; during Extend, in EXTENDEDOUT (4), the belt lengths kept (log line `Extend stopped: belt lengths kept`). During Find Anchors it ends in EXTENDEDOUT (4) with the anchors unchanged; during Release Tension, where a finished release would (EXTENDEDOUT, or UNKNOWN when it started from UNKNOWN). Queued like other `$` commands, so it waits behind running motion (backlog). The UI sends 0x18 first and `$STOP` after the restart (section 3, how to stop) | yes |
+| [`$ESTOP`][ESTOP] | `Maslow/estop` | emergency stop: Alarm state, motors and spindle off, MS leaves READY_TO_CUT for EXTENDEDOUT; motion stays disabled until `$X` (clicking the UI's Alarm status), then Apply Tension | no |
 
 **State and diagnostics (read-only):**
 
@@ -341,12 +342,15 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | [`$CALRESET`][CALRESET] | `Maslow/resetCalibration` | forget calibration, go to state 4 (refused from READY_TO_CUT, see the backlog) | no |
 | [`$SFON`][SFON] / [`$SFOFF`][SFOFF] | `Maslow/safetyON` / `safetyOFF` | turn Maslow's `safety_control()` checks (run on every update) on / off | no |
 | [`$TELEM[=0\|1]`][TELEM], [`$TELEMDUMP[=file]`][TELEMDUMP] | `Maslow/setTelemetry`, `Maslow/telemetryDump` | record / dump arm telemetry | no |
+| `$BPID[=P300 I0 D0 V0 B0 M300 F75 T10 S2]` | `Maslow/beltPID` | log the belt position loop's gains (`Belt PID: …`), or set any of them: P/I/D gains, V velocity feed-forward, B constant output toward reeling in (0–300), M limit on the I term, F PWM floor, T velocity filter (ms), S split I term: above 0 (default 2), each belt keeps one I term for paying out and one for reeling in, used by the target's direction and fully on above S mm/s; 0 is a single I term (0–50). With S and I above 0, `$BPID` also logs what each has learned (`Belt PID learned …`). Not saved: P, I and V come from the config items `Maslow_Belt_PID` (Legacy, M4 Recommended or Custom) and `Maslow_Belt_PID_P/I/V`, applied at start-up and whenever one of them is set (`$/Maslow_Belt_PID=M4 Recommended` (or `=1`) fills in P300 I300 V20; setting a gain makes it Custom; logs `Belt PID config: …`). They are written to the file only when not Legacy, and like `$BPID=` can't be set while a job or jog runs (`error:8`). The rest come from the firmware defaults. `error:8` while a job or jog runs | no |
+| `$BLOG[=<seconds>\|save\|off]` | `Maslow/beltLog` | debug capture of the belt loop at every encoder read, kept in PSRAM: `=<seconds>` makes room and records from the next belt motion until full; `=save` writes `/sd/beltlog.csv` (`us,arm,target,position,pwm,line`); `=off` frees it; no value logs the sample count | no |
 
 [reg]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1622-L1656
 [MDIAG]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1164
 [MADC]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1184
 [ALL]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1210
 [EXT]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1222
+[EXTDONE]: https://github.com/MaslowCNC/Maslow_4/blob/firmwareRewrite/firmware/FluidNC/src/ProcessSettings.cpp
 [STOP]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1234
 [TELEMDUMP]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1263
 [TELEM]: https://github.com/MaslowCNC/Maslow_4/blob/3448d81fdf596451218280f18a7ec3e971985f5e/firmware/FluidNC/src/ProcessSettings.cpp#L1271
@@ -385,10 +389,20 @@ plus a log line `Motion is disabled: <reason>` when Maslow has blocked motion.
 | output of a running job's own lines, and the job's failure line (`[MSG:ERR: N (…) in SD at line L]`) | during an SD job or macro | **all channels** (Maslow; it used to go only to the channel that started the job) |
 | bare `PING` | every 10 s on WebSockets | each WebSocket |
 
+When a runtime alarm or Maslow emergency stop interrupts motion, the firmware saves the
+stopped machine Z position to non-volatile storage for the next power-up. Startup and
+unhomed locks and I/O expander reset alarms do not trigger a save.
+
+No alarm leaves the spindle running: Maslow switches it off on every way into `Alarm`, whatever
+the spindle's `off_on_alarm` says. A Maslow emergency stop (position error, `$ESTOP`) also
+moves `MS` from READY_TO_CUT (7) to EXTENDEDOUT (4) at once, and the state stays `Alarm` until
+`$X`. After that, Apply Tension (`$TKSLK`) checks the belts and brings the machine back to
+READY_TO_CUT, so a stopped job can be resumed.
+
 ### 5.1 Status report
 
 ```
-<State[|N:seq]|MPos:x,y,z[|Bf:blocks,bytes][|Ln:n]|FS:feed,spindle|MS:n[|Pn:pins][|WCO:x,y,z][|Ov:f,r,s[|A:SCFM]]|BL:tl,tr,bl,br|BE:tl,tr,bl,br|MC:tl,tr,bl,br[|SD:pct,file[,line]][|STOPPED:line,file]>
+<State[|N:seq]|MPos:x,y,z[|Bf:blocks,bytes][|Ln:n]|FS:feed,spindle|MS:n[|TS:n][|Pn:pins][|WCO:x,y,z][|Ov:f,r,s[|A:SCFM]]|BL:tl,tr,bl,br|BE:tl,tr,bl,br|MC:tl,tr,bl,br[|SD:pct,file[,line]][|STOPPED:line,file]>
 ```
 
 Example while jogging, a report that carries the belts:
@@ -410,6 +424,7 @@ Example while jogging, a report that carries the belts:
 | `Ov:feed,rapid,spindle` | every 10th / 20th report | overrides in % |
 | `A:SCFM` | with Ov, when on | S/C spindle CW/CCW, F flood, M mist |
 | `MS:n` | yes (Maslow) | Maslow calibration state, 0–10 (section 5.3) |
+| `TS:n` | on a machine with a spindle board (Maslow Mini) | the tool and Z state: 0 unknown (no word from the spindle board, or its firmware is older), 1 needs homing (an over-current lost the Z zero; Z moves are refused until Home Z), 2 homing Z, 3 a tool is loaded, 4 no tool, 5 loading a tool (one broke the beam; pulling it in), 6 removing the tool, 7 recovering from a spindle fault (stopping the job, then re-homing Z) |
 | `N:seq` | only on a WebSocket opened with `?report_seq` (Maslow) | this channel's report sequence number, +1 per report; a jump means reports were dropped. For measuring delivery (`scripts/report_monitor.mjs`); the UI doesn't ask for it |
 | `BL:tl,tr,bl,br` | yes (Maslow) | belt lengths, mm, 2 decimals; `?` for a belt whose length is unknown (not restored at boot and not retracted since) |
 | `BE:tl,tr,bl,br` | yes (Maslow) | each belt's position error (encoder position minus target), mm, 3 decimals |
@@ -471,8 +486,9 @@ The calibration state machine (`MaslowEnums.h`):
 | 1 | RETRACTING | 6 | CALIBRATION_IN_PROGRESS |
 | 2 | RETRACTED | 7 | READY_TO_CUT |
 | 3 | EXTENDING | 8 | RELEASE_TENSION |
-| 4 | EXTENDEDOUT | 9 | CALIBRATION_COMPUTING (never reached) |
-| | | 10 | TENSIONED |
+| 4 | EXTENDEDOUT | 10 | TENSIONED |
+
+9 was `CALIBRATION_COMPUTING` (the hand-off to the browser-side anchor solve). It was removed and the number is not reused.
 
 `TENSIONED` (Maslow): Apply Tension pulled the belts tight and measured them, but the lengths
 don't fit the saved anchors (they can't be solved, or the center deviates more than 25 mm). The
@@ -525,3 +541,60 @@ state from `MS` only. Older firmware (before `MS`) has only this line.
   `ok`" helper with a timeout. Until then they run outside the channel's ordering (section 2).
 - **A reply can follow a reset** (section 3, soft reset). A client that sends a new line right
   after 0x18 could match that stray reply to it. Waiting for the start message avoids it.
+
+## 7. Receiving a file from another web page
+
+[Abundance](https://abundance.maslowcnc.com) is served over https, and a browser won't let an
+https page make requests to the machine, which is plain http (mixed content). An https page may
+open an http page in a new tab, though, and the two can talk with `window.postMessage`. So
+Abundance opens our UI and hands it the G-code, and our UI uploads the file to its own machine
+with `/upload`, as the Upload button does. This needs nothing from the firmware. The code is in
+`ESP3D-WEBUI/www/js/jobreceiver.js`.
+
+The sender (Abundance):
+
+1. Opens the machine's UI and keeps the window: `const w = window.open("http://maslow.local/", "maslow")`.
+   Don't pass `noopener`, which would cut the link between the two tabs.
+2. Posts `{type: "maslow:hello"}` to `w` every 500 ms until `maslow:ready` comes back. The UI
+   doesn't answer until it has connected to the machine, and a message posted while the tab is
+   still loading is lost, so the sender has to repeat it. Give up after about 30 s.
+3. Posts the file and waits for `maslow:result` with the same `id`.
+
+Use the machine's origin (`new URL(address).origin`) as the `targetOrigin` of every `postMessage`,
+and check that replies have that `event.origin` and come from `w` (`event.source === w`).
+
+| Message | Direction | Fields |
+|---|---|---|
+| `maslow:hello` | to the UI | none |
+| `maslow:ready` | from the UI | `version` (1) |
+| `maslow:gcode` | to the UI | `id` (any value, echoed in the result), `name` (file name), `gcode` (a string or a Blob) |
+| `maslow:result` | from the UI | `version`, `id`, `ok`. When `ok`: `name` and `path` of the file on the SD card. When not: `reason` and `detail` (a sentence for the user) |
+
+`reason` is one of:
+
+| `reason` | Meaning |
+|---|---|
+| `invalid` | `gcode` was empty or not a string or Blob |
+| `not-ready` | the UI has not finished connecting to the machine |
+| `busy` | the machine is running a job or moving, or another upload is in progress |
+| `rejected`, `bad-reply`, `failed` | the upload itself failed (`machine.files.upload`) |
+
+What the UI does with a file:
+
+- It uploads it into the folder the file list is showing (the SD card root unless the user has
+  opened another one) and loads it for preview, exactly like a file chosen with the Upload button.
+  A file of the same name is replaced.
+- **It never starts a job.** The user presses Play.
+- The name is reduced to a plain file name: no path, characters outside `A-Z a-z 0-9 . _ - space`
+  become `_`, `.nc` is added unless it already ends in a G-code extension, and it is cut to 60
+  characters. The result carries the name actually used.
+- **Several files from one project** (the sheets of a Cut Layout) are sent one message each, in
+  order, each after the previous one's `ok` result. Their ids tie them together: the first file's
+  `id` is the batch id `X`, the following ones `X-1`, `X-2`, … (the file's 0-based place in the
+  batch). The new UI (`webui/src/flow/jobqueue.js`) treats a file whose id is the current batch id
+  plus `-n` as the next in a job queue: the batch's first file stays chosen, and after a job from
+  the queue finishes the next file is chosen (never run). Any other id starts over. The messages
+  and replies are the same as for a single file; nothing new is sent.
+- Messages are accepted only from `https://abundance.maslowcnc.com`, and from `http://localhost`
+  or `http://127.0.0.1` on any port for people developing Abundance. Anything else is ignored
+  without a reply. Replies go only to the origin that asked.

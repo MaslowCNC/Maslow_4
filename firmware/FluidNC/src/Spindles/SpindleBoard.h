@@ -26,6 +26,8 @@
 #include "../FileStream.h"
 
 namespace Spindles {
+    class G474Flasher;
+
     class SpindleBoard : public Spindle {
     public:
         SpindleBoard(const char* name) : Spindle(name) {}
@@ -65,7 +67,27 @@ namespace Spindles {
         // recording is saved to the local filesystem as TRIP_FILE either way.
         void sendTripRequest(bool test);
 
+        // 36 V board only: flash the spindle MCU (STM32G474) from a .bin on the local filesystem
+        // through its ROM bootloader ($Spindle/G474=FLASH <file>).  Refused unless the machine is at
+        // rest with the spindle off.  Runs in the background from update(); the link carries no
+        // spindle traffic until it finishes.
+        bool startFlash(const char* path, Channel& out);
+        bool flashing() const { return _flasher != nullptr; }
+
+        // 36 V board only: restart the spindle MCU (pulse its NRST with BOOT0 low).  $Spindle/G474=RESET.
+        bool resetSpindleMcu(Channel& out);
+
+        // Send one raw line to the spindle board ($Spindle/G474=SEND <line>), e.g. the G474 firmware's
+        // "#STAT" maintenance commands.  Refused while flashing.
+        bool sendRaw(const char* line, Channel& out);
+
         static constexpr const char* TRIP_FILE = "/spindle_trip.csv";
+
+        // The tool state for the status report's TS: field (docs/protocol.md): the spindle board's
+        // own code from its status line (1 needs homing, 2 homing, 3 tool loaded, 4 no tool,
+        // 5 loading a tool, 6 removing the tool), 7 while this board recovers from a spindle fault,
+        // and 0 when unknown (no recent status line, or spindle firmware without the Z: field).
+        uint8_t toolStateReport() const;
 
         // The single active instance, so the Maslow loop can stream Z to it
         // without depending on the spindle factory internals.
@@ -120,10 +142,16 @@ namespace Spindles {
         volatile uint32_t _pending_rpm = 0;
         volatile bool     _rpm_dirty   = false;
 
+        // Present only while $Spindle/G474=FLASH runs (heap: ~0.4 KB for that time).
+        G474Flasher* _flasher = nullptr;
+        void         serviceFlasher();
+
         // Status return-link parsing
         char    _rx_buf[400];  // the trip recording's CSV header line is ~330 chars
         size_t  _rx_len     = 0;
         uint8_t _last_fault = 0;
+        uint8_t _tool_state = 0;  // Z: from the latest status line, 0 if absent
+        bool    _in_service_status = false;  // serviceStatus() is running (it must not re-enter)
 
         // Set when the spindle board reports a fault; cleared only by a deliberate M3/M4.
         // While set, speeds queued by the stepper ISR are dropped: the blocks still in the

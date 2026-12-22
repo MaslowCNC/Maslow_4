@@ -504,6 +504,11 @@ const tabletShowBoardControls = () => {
   if (spindleControls) {
     spindleControls.style.display = maslowIsMini() ? "" : "none";
   }
+  // The Mini's spindle board homes Z on its beam and owns the Z zero, so $SETZSTOP refuses there
+  const zStopButton = id("tablettab_cal_zstop");
+  if (zStopButton) {
+    zStopButton.style.display = maslowIsMini() ? "none" : "";
+  }
 };
 
 // Teeth on the encoder roller, by [ESP800] board. A wrong encoderTeeth scales every belt length.
@@ -756,10 +761,13 @@ const showStoppedJob = (s) => {
       el.style.display = want;
     }
   };
+  // In Alarm the status (showing Alarm) keeps its place, because clicking it clears the alarm:
+  // [Resume from line N] [Stop] [Alarm]. Discard comes back once the alarm is cleared.
+  const alarmed = s.grbl === "Alarm";
   display(play, !showing);
-  display(status, !showing);
+  display(status, !showing || alarmed);
   display(resume, showing);
-  display(discard, showing);
+  display(discard, showing && !alarmed);
 };
 if (typeof machine !== "undefined") {
   machine.on("state", showStoppedJob);
@@ -920,13 +928,34 @@ const sendMove = (cmd, options = {}) => {
 }
 
 const moveHome = () => {
-  if (!checkHomed()) {
-    return;
-  }
-
+  tabletClick();
+  // machine.moveTo refuses X/Y until belt lengths are known; runButtonAction shows why.
   checkZHomeAndProceed(() => {
-    move({ X: 0, Y: 0 });
+    runButtonAction(
+      id("tablettab_move_to_xy_home"),
+      "Move XY to Home",
+      () => machine.moveTo({ x: 0, y: 0 })
+    );
   });
+}
+
+// Allowed in any Maslow state, like a Z jog: machine.moveTo only refuses X/Y without belt lengths.
+const moveZHome = () => {
+  tabletClick();
+  const go = () => runButtonAction(
+    id("tablettab_move_to_z_home"),
+    "Move Z to Home",
+    () => machine.moveTo({ z: 0 })
+  );
+
+  // Z home is the work Z origin, at machine Z = WCO[2]. Only warn if that is below the machine minimum.
+  const machineZ = MPOS && MPOS.length >= 3 ? MPOS[2] : null;
+  const workZeroZ = WCO && WCO.length >= 3 ? WCO[2] : null;
+  if (machineZ !== null && workZeroZ !== null && workZeroZ < Z_HOME_MIN_SAFE_MM) {
+    checkZHomeAndProceed(go, workZeroZ - machineZ);
+  } else {
+    go();
+  }
 }
 
 function saveSerialMessages() {
@@ -1009,17 +1038,14 @@ function tabletShowMessage(msg, collecting) {
 
 function tabletShowResponse(response) { }
 
-const showAlarmRecoveryWarning = () => alertdlg(
-  "Alarm Reset",
-  "Maslow position may not be accurate. We suggest a Retract, Extend cycle after resetting the alarm.",
-  null,
-  translate_text_item("Continue")
-);
+// Clear an alarm from the status button (it shows Alarm) or the GRBL panel's clear button. After
+// an emergency stop the firmware has already left Ready to Cut, so the action button then offers
+// Apply Tension, which checks the belts before the job can be resumed.
+const clearAlarmFrom = (button) => runButtonAction(button, "Clear Alarm", () => machine.clearAlarm());
 
 function clearAlarm() {
-  if (getText('systemStatus') === 'Alarm') {
-    id('systemStatus').classList.remove('system-status-alarm')
-    SendPrinterCommand('$X', true, showAlarmRecoveryWarning, null, 114, 1)
+  if (typeof machineAlarmed === 'function' && machineAlarmed()) {
+    clearAlarmFrom(id('systemStatus'))
   }
 }
 
@@ -1161,6 +1187,8 @@ const stopRed = "#ce654c";
 //   it Idle for seconds after that; the spinner stays until the first move (Run or Hold).
 const jobHasMoved = (s) => s.grbl === "Run" || s.grbl === "Hold";
 const jobIsRunning = (s) => !!s.job || s.grbl === "Run" || s.grbl === "Hold";
+const shouldShowJobBounds = (s, { ready, loaded, hasBounds }) =>
+  ready && loaded && !jobIsRunning(s) && hasBounds;
 const playButtonMode = (s, { loaded, starting }) => {
   if (starting) {
     return "starting";
@@ -1180,7 +1208,20 @@ const playButtonMode = (s, { loaded, starting }) => {
 let jobStarting = false;
 
 if (typeof globalThis !== "undefined") {
-  globalThis.__tabletJobTestApi = { playButtonMode, jobHasMoved };
+  globalThis.__tabletJobTestApi = { playButtonMode, jobHasMoved, jobIsRunning, shouldShowJobBounds };
+}
+
+let boundsJobRunning = typeof machine !== "undefined" && jobIsRunning(machine.state);
+if (typeof machine !== "undefined") {
+  machine.on("state", (s) => {
+    const isRunning = jobIsRunning(s);
+    if (isRunning !== boundsJobRunning) {
+      boundsJobRunning = isRunning;
+      if (typeof updateJobBoundsDisplay === "function") {
+        updateJobBoundsDisplay();
+      }
+    }
+  });
 }
 
 function setRunControls() {
@@ -1375,18 +1416,7 @@ function tabletGrblState(grbl, response) {
 
   const digits = gCodeModal.units === 'G20' ? 4 : 2;
 
-  if (WPOS) {
-    WPOS.forEach((pos, index) => {
-      setTextContent(`wpos-${axisNames[index]}`, Number(pos * factor).toFixed(index > 2 ? 2 : digits));
-    })
-  }
-
-  if (MPOS) {
-    MPOS.forEach((pos, index) => {
-      const axisName = axisNames[index].toUpperCase();
-      setTextContent(`mpos-${axisNames[index]}`, `|${axisName}m: ${Number(pos * factor).toFixed(index > 2 ? 2 : digits)}|`);
-    })
-  }
+  updatePositionDisplay(WPOS, MPOS, factor, digits);
 
   // On the first status update that has both WCO and MPOS data, proactively
   // show the Z safety popup if machine Z is already above the safe threshold.
@@ -1397,6 +1427,19 @@ function tabletGrblState(grbl, response) {
     checkZHomeAndProceed(() => {}, 0);
   }
 }
+
+const updatePositionDisplay = (wpos, mpos, factor, digits) => {
+  ["x", "y", "z"].forEach((axis, index) => {
+    if (wpos) {
+      setTextContent(`wpos-${axis}`, Number(wpos[index] * factor).toFixed(digits));
+    }
+    if (mpos) {
+      setTextContent(`mpos-${axis}`, Number(mpos[index] * factor).toFixed(digits));
+    }
+  });
+};
+
+globalThis.__tabletPositionTestApi = { updatePositionDisplay };
 
 let gCodeFilename = '';
 
@@ -1781,7 +1824,7 @@ const handleMaslowActionButtonClick = () => {
   if (typeof maslowStatus === 'undefined') {
     return;
   }
-  
+
   // Execute action based on Maslow state
   switch (maslowStatus.state) {
     case 0: // UNKNOWN - Apply Tension if some belt lengths are known, else Retract
@@ -1838,7 +1881,9 @@ const tabletCalOpenOptionalSettings = () => openModal("optional-settings-popup")
 // report), not its own click history: a job or a stop also turns the spindle on and off, and a
 // button that only remembered its last click would send M3 to a spindle that is already running.
 let tabletSpindleOn = false;
-const TABLET_SPINDLE_RPM = 12000; // the spindle board's top commanded speed
+// Spindle On speed: the 36 V board's G474 drive runs to 24000 RPM (20000 leaves voltage headroom for a cut); the 24 V
+// Mini's spindle board tops out at 12000.
+const tabletSpindleRpm = () => (maslowBoard === "unified36v" ? 20000 : 12000);
 
 const tabletShowSpindleState = (on) => {
   tabletSpindleOn = on;
@@ -1855,8 +1900,9 @@ const tabletToggleSpindle = () => {
     sendCommand("M5");
     addMessage("Spindle OFF");
   } else {
-    sendCommand(`M3 S${TABLET_SPINDLE_RPM}`);
-    addMessage(`Spindle ON (${TABLET_SPINDLE_RPM} RPM)`);
+    const rpm = tabletSpindleRpm();
+    sendCommand(`M3 S${rpm}`);
+    addMessage(`Spindle ON (${rpm} RPM)`);
   }
   tabletShowSpindleState(!tabletSpindleOn);
 };
@@ -2197,6 +2243,7 @@ function tabletInit() {
     // Buttons - Fourth Row
     id("tablettab_set_z_home").addEventListener("click", openSetZHomePopup);
     id("tablettab_move_to_xy_home").addEventListener("click", moveHome);
+    id("tablettab_move_to_z_home").addEventListener("click", moveZHome);
     id("tablettab_toggle_units").addEventListener("click", toggleUnits);
     id("tablettab_set_xy_home").addEventListener("click", openSetHomePopup);
 
@@ -2297,6 +2344,9 @@ const showGCode = (gcode, append = false, updateToolpath = true) => {
   const isLoadStatusText = gcode === "Loading GCode file..." || gcode.startsWith("Error loading GCode file:");
   if (!append && gcode !== "" && !isLoadStatusText && typeof clearFindAnchorsTrace === "function") {
     clearFindAnchorsTrace();
+    if (typeof resetToolpathZoom === "function") {
+      resetToolpathZoom(); // a new file starts fitted
+    }
   }
 
   gCodeLoaded = gcode !== "";
@@ -2910,7 +2960,11 @@ const runButtonAction = async (button, label, action) => {
     await op.accepted;
   } catch (err) {
     addMessage(`${label} not sent: ${err.detail ?? err.reason}`);
-    showButtonWarning(button, err.reason === "rejected" ? "Rejected" : "Not sent");
+    if (err.reason === "not-ready") {
+      alertdlg(label, err.detail); // refused for a reason the user needs to read, not a lost click
+    } else {
+      showButtonWarning(button, err.reason === "rejected" ? "Rejected" : "Not sent");
+    }
     return;
   } finally {
     button.classList.remove("machine-action-busy");
@@ -2928,16 +2982,16 @@ const runButtonAction = async (button, label, action) => {
   }
 };
 
-/** Swap a button's text for a short warning, then put it back. */
+/** Swap a button's contents for a short warning, then put them back (icons included). */
 const showButtonWarning = (button, text) => {
   if (button.classList.contains("machine-action-warning")) {
     return;
   }
-  const original = button.textContent;
+  const original = [...button.childNodes];
   button.textContent = text;
   button.classList.add("machine-action-warning");
   scheduleCallback(() => {
-    button.textContent = original;
+    button.replaceChildren(...original);
     button.classList.remove("machine-action-warning");
   }, BUTTON_WARNING_MS);
 };

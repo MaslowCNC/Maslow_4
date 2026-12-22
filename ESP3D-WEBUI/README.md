@@ -103,7 +103,7 @@ The UI can be compiled using modern tools! Here's how to get started:
 # 1. Install dependencies
 npm install
 
-# 2. Build for English (recommended - ~124KB)
+# 2. Build for English (recommended - ~153 KiB)
 gulp package --lang en
 
 # 3. Output files will be in:
@@ -115,10 +115,10 @@ gulp package --lang en
 
 ### Available Languages
 ```bash
-# Single language builds (fit on ESP32):
-gulp package --lang en      # English (~122KB)
-gulp package --lang fr      # French (~122KB) 
-gulp package --lang es      # Spanish (~125KB)
+# Single language builds (subject to the 160 KiB build size check):
+gulp package --lang en
+gulp package --lang fr
+gulp package --lang es
 gulp package --lang de      # German
 gulp package --lang it      # Italian
 gulp package --lang ja      # Japanese
@@ -166,8 +166,8 @@ Both methods create a downloadable "Updated UI.zip" file with installation instr
 - **Python**: v3.12+ (for testing server)
 
 ### Build Output
-- **Compressed**: `dist/index.html.gz` (~122-125KB)
-- **Uncompressed**: `dist/index.html` (~535KB)
+- **Compressed**: `dist/index.html.gz` (~153 KiB for English; 160 KiB maximum)
+- **Uncompressed**: `dist/index.html` (~650 KiB)
 - **Build time**: ~3 seconds per language
 
 ### Contribution / Development

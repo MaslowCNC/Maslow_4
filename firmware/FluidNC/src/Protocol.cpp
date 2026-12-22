@@ -350,9 +350,15 @@ void start_polling() {
                                 (1 << SUPPORT_TASK_CORE),  // affinity mask
                                 &pollingTask       // task handle
         );
+        // Maslow: 6144 instead of 16000.  This task only forwards queued lines to
+        // Channel::print_msg().  $Tasks on a 36 V board showed its stack 2.2 KB deep with
+        // telnet clients, and at most 2.5 KB under WebSocket and HTTP load, with clients
+        // that stop reading, during a firmware update, and for $CD dumps to a file on
+        // flash or on the SD card.  The rest was 10 KB of internal RAM that nothing used.
+        // Check $Tasks again if a channel's write path gets deeper.
         xTaskCreateAffinitySet(output_loop,  // task
                                 "output",     // name for task
-                                16000,
+                                6144,
                                 // 8192,              // size of task stack
                                 0,                 // parameters
                                 2,                 // priority
@@ -672,6 +678,10 @@ static void protocol_do_alarm(void* alarmVoid) {
         alarm_msg(lastAlarm);
         report_error_message(Message::MustReboot);
         return;
+    }
+    // Startup and homing locks do not have a new Z position to save.
+    if (lastAlarm != ExecAlarm::Init && lastAlarm != ExecAlarm::Unhomed) {
+        Maslow.requestAlarmZSave();
     }
     if (lastAlarm == ExecAlarm::HardLimit || lastAlarm == ExecAlarm::HardStop) {
         protocol_disable_steppers();
@@ -1492,6 +1502,9 @@ void protocol_send_event(const Event* evt, void* arg) {
     }
     EventItem item { evt, arg };
     xQueueSend(event_queue, &item, 0);
+}
+bool protocol_feedhold_pending() {
+    return feedHoldPending.load(std::memory_order_acquire);
 }
 void protocol_handle_events() {
     feed_watchdog();

@@ -2,7 +2,16 @@
   <div id="tablet-listener" tabindex="0">
     <div class="maslow">
       <div class="display tablettab-canvas-wrapper">
-        <canvas id="small-toolpath" class="previewer" style="width: 100%; height: 100%"></canvas>
+        <div class="toolpath-view">
+          <canvas id="small-toolpath" class="previewer" style="width: 100%; height: 100%"></canvas>
+          <div class="toolpath-zoom">
+            <button type="button" id="toolpath_zoom_in" title="Zoom in (drag to move the view)">+</button>
+            <button type="button" id="toolpath_zoom_out" title="Zoom out">&minus;</button>
+            <button type="button" id="toolpath_clear_trace" title="Clear movement trace">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M7,21q-0.82,0-1.41-0.59T5,19V6H4V4H9V3h6V4h5V6H19V19q0,0.82-0.59,1.41T17,21H7ZM17,6H7V19H17V6ZM9,17h2V8H9v9Zm4,0h2V8H13v9ZM7,6V19V6Z"/></svg>
+            </button>
+          </div>
+        </div>
         <textarea id="tablettab_gcode" style="border: none" class="gcode" rows="8" placeholder="GCode File Display"
           spellcheck="false" readonly>
         </textarea>
@@ -114,23 +123,48 @@
             <div id="tablettab_set_xy_home" class="maslow-grid-item maslow-grid-item-btn"
               style="background-color: #f2f0e4;" title="Set XY home position">Define XY Home</div>
           </div>
-          <div id="tablettab-position-display" class="maslow-grid-container" style="grid-template-columns: auto;">
+          <div id="tablettab-position-display" class="maslow-grid-container"
+            style="grid-template-columns: 25% minmax(0, 1fr) minmax(0, 1fr);">
+            <!-- A Z, then the same house as the XY home button (hBtn in toolpath-displayer.js) -->
+            <div id="tablettab_move_to_z_home" class="maslow-grid-item maslow-grid-item-btn"
+              style="background-color: #f2f0e4; border-right: 2px solid grey; aspect-ratio: auto;"
+              title="Move Z to Home" aria-label="Move Z to Home">
+              <svg width="62" height="32" viewBox="-100 54 284 146" aria-hidden="true" stroke="black" stroke-width="0.5">
+                <path fill="#9784b5" d="M-95 57H-5V77L-70 177.5H-5V197.5H-95V177.5L-30 77H-95Z" />
+                <path fill="#b7a1d0" d="M55.7 197.5H152.2L152.6 74.1 132.4 73.7 131.4 110.3 103.5 84 54.3 131.4Z" />
+                <rect fill="#dad0e6" stroke="none" x="74.1" y="146.2" width="29.8" height="51" />
+                <path fill="#9784b5" d="M103.5 84 167.3 145 181.1 132.2 103 57 25 131.4 40.6 145Z" />
+              </svg>
+            </div>
             <div class="maslow-grid-item">
-              <table style="width:100%">
+              <table style="width:100%; table-layout:fixed">
                 <tr>
-                  <td>X:</td>
+                  <td>Xh:</td>
                   <td id="wpos-x">0.000</td>
                 </tr>
                 <tr>
-                  <td>Y:</td>
+                  <td>Yh:</td>
                   <td id="wpos-y">0.000</td>
                 </tr>
                 <tr>
-                  <td>Z:</td>
+                  <td>Zh:</td>
                   <td id="wpos-z">0.000</td>
                 </tr>
+              </table>
+            </div>
+            <div class="maslow-grid-item">
+              <table style="width:100%; table-layout:fixed">
                 <tr>
-                  <td id="active-state"></td>
+                  <td>Xm:</td>
+                  <td id="mpos-x">0.000</td>
+                </tr>
+                <tr>
+                  <td>Ym:</td>
+                  <td id="mpos-y">0.000</td>
+                </tr>
+                <tr>
+                  <td>Zm:</td>
+                  <td id="mpos-z">0.000</td>
                 </tr>
               </table>
             </div>
@@ -161,7 +195,8 @@
           <div id="tablettab-playback-controls" class="maslow-grid-container" style="grid-template-columns: 33% 33% 33%;">
             <div id="tablettab_gcode_play" class="maslow-grid-item maslow-grid-item-btn"
               style="background-color: #4aa85c;"><canvas id="playBtn" style="width: 100%; height: 100%"></canvas></div>
-            <!-- After a stop, Resume and Discard take the places of Start and the status -->
+            <!-- After a stop, Resume and Discard take the places of Start and the status. In Alarm the status
+                 stays in place of Discard: clicking it clears the alarm. -->
             <div id="tablettab_gcode_resume" class="maslow-grid-item maslow-grid-item-btn job-resume" style="display: none;"
               title="Run the stopped job again from this line">
               <span>Resume from</span>

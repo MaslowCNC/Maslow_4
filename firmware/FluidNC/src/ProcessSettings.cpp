@@ -33,6 +33,7 @@
 #include "Maslow/Maslow.h"
 #include "Maslow/Calibration.h"
 #include "Maslow/BoardId.h"
+#include "Maslow/BeltLog.h"
 
 #include "FluidPath.h"
 #include "HashFS.h"
@@ -1182,6 +1183,31 @@ static Error maslow_diag(const char* value, AuthenticationLevel auth_level, Chan
 // motor_test() never sees current on TL, runs its full 100 ms pulse (the visible belt
 // twitch at every boot) and then reports "Motor not found on Top Left".  Report what a
 // real conversion does on each channel so that guard can be judged against the hardware.
+// $MBENCH=<arm>,<pwm>,<ms>  Bench test of one belt motor, open loop, no encoder needed.
+// arm = TL|TR|BL|BR, pwm = -1023..1023 (raw duty, sign = direction), ms = 20..3000.
+// An optional 4th field of 1 sends pwm through the normal supply-scaled path instead.
+static Error maslow_bench(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (!value) {
+        log_info("Usage: $MBENCH=<TL|TR|BL|BR>,<pwm -1023..1023>,<ms 20..3000>");
+        return Error::InvalidValue;
+    }
+    if (sys.state() != State::Idle && sys.state() != State::Alarm) {
+        return Error::IdleError;
+    }
+    char arm[3] = {};
+    int  pwm = 0, ms = 0, scaled = 0;
+    if (sscanf(value, "%2[A-Za-z],%d,%d,%d", arm, &pwm, &ms, &scaled) < 3 || abs(pwm) > 1023 || ms < 20 || ms > 3000) {
+        log_info("Usage: $MBENCH=<TL|TR|BL|BR>,<pwm -1023..1023>,<ms 20..3000>[,1 = supply-scaled]");
+        return Error::InvalidValue;
+    }
+    int idx = strcasecmp(arm, "TL") == 0 ? _TL : strcasecmp(arm, "TR") == 0 ? _TR : strcasecmp(arm, "BL") == 0 ? _BL : strcasecmp(arm, "BR") == 0 ? _BR : -1;
+    if (idx < 0) {
+        return Error::InvalidValue;
+    }
+    Maslow.axis[idx].benchRun(pwm, ms, scaled == 1);
+    return Error::Ok;
+}
+
 static Error maslow_adc_diag(const char* value, AuthenticationLevel auth_level, Channel& out) {
     static const char* names[4] = { "Top Left", "Top Right", "Bottom Left", "Bottom Right" };
     log_info("ADC current-sense probe:");
@@ -1232,6 +1258,15 @@ static Error maslow_extend_ALL(const char* value, AuthenticationLevel auth_level
     Maslow.calibration.requestStateChange(EXTENDING);
     return Error::Ok;
 }
+// $EXTDONE: the user has attached all four belts. Ends Extend where the belts are (EXTENDEDOUT), which is
+// how Extend ends when Maslow_Extend_Dist is 0, and finishes it early otherwise. Ok if it already ended.
+static Error maslow_extend_done(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (Maslow.using_default_config) {
+        return Error::ConfigurationInvalid;
+    }
+    Maslow.resetUpdateWatchdog();
+    return Maslow.calibration.finishExtending() ? Error::Ok : Error::InvalidStatement;
+}
 static Error maslow_stop(const char* value, AuthenticationLevel auth_level, Channel& out) {
     if (Maslow.using_default_config) {
         return Error::ConfigurationInvalid;
@@ -1259,8 +1294,11 @@ static Error maslow_stop(const char* value, AuthenticationLevel auth_level, Chan
     // Saving here guarantees positions are always persisted.
     Maslow.saveZPos();
     Maslow.saveBeltPositions();
+    Maslow.calibration.stopFindingAnchors();    // leave CALIBRATION_IN_PROGRESS for EXTENDEDOUT (anchors unchanged)
+    Maslow.calibration.stopReleasingTension();  // leave RELEASE_TENSION as a finished release would
     Maslow.calibration.stopTakingSlack();  // leave TAKING_SLACK (EXTENDEDOUT saves the belts itself)
-    Maslow.calibration.stopFindAnchors();  // leave CALIBRATION_IN_PROGRESS the same way
+    Maslow.calibration.stopRetracting();   // leave RETRACTING (the belt lengths are unknown)
+    Maslow.calibration.stopExtending();    // leave EXTENDING for EXTENDEDOUT (the belt lengths are known)
     Maslow.stop();  // Complete cleanup (calibration state, arm reset, etc.)
     return Error::Ok;
 }
@@ -1280,6 +1318,133 @@ static Error maslow_telemetry_set(const char* value, AuthenticationLevel auth_le
         Maslow.set_telemetry(*value == '1');
     }
     log_info("M4 telmetry set to " << (Maslow.telemetry_enabled ? "on" : "off"));
+    return Error::Ok;
+}
+
+// Belt position control gains, for tuning without a reflash.  Not saved: a reboot restores the
+// defaults.  $BPID logs them; $BPID=P300 I0 D0 V0 B0 M300 F75 T10 sets any of them (see
+// MotorUnit::Control): P, I, D gains, V velocity feed-forward, B bias toward reeling in, M limit on
+// the I term, F PWM floor, T velocity filter in ms.  Changes are refused while the belts are moving.
+static void log_belt_pid() {
+    const auto& c = MotorUnit::control;
+    log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " B" << c.bias << " M" << c.iMax << " F" << c.floor << " T" << c.tauMs
+                            << " S" << c.split);
+    if (c.split > 0 && c.i > 0) {
+        auto& a = Maslow.axis;
+        log_info("Belt PID learned (PWM paying out / reeling in): TL " << a[_TL].learnedI(0) << " / " << a[_TL].learnedI(1) << ", TR "
+                                                                        << a[_TR].learnedI(0) << " / " << a[_TR].learnedI(1) << ", BL "
+                                                                        << a[_BL].learnedI(0) << " / " << a[_BL].learnedI(1) << ", BR "
+                                                                        << a[_BR].learnedI(0) << " / " << a[_BR].learnedI(1));
+    }
+}
+
+static bool beltsMoving() {
+    return state_is(State::Cycle) || state_is(State::Jog) || state_is(State::Hold) || Job::active();
+}
+
+static Error maslow_belt_pid(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (value && *value) {
+        if (beltsMoving()) {
+            return Error::IdleError;
+        }
+        MotorUnit::Control c = MotorUnit::control;
+        const char*        p = value;
+        while (*p) {
+            if (*p == ' ' || *p == ',') {
+                p++;
+                continue;
+            }
+            char   key = toupper(*p++);
+            char*  end;
+            double v = strtod(p, &end);
+            if (end == p || !std::isfinite(v) || v < 0) {
+                return Error::BadNumberFormat;
+            }
+            p = end;
+            switch (key) {
+                case 'P':
+                    c.p = v;
+                    break;
+                case 'I':
+                    c.i = v;
+                    break;
+                case 'D':
+                    c.d = v;
+                    break;
+                case 'V':
+                    c.v = v;
+                    break;
+                case 'B':
+                    if (v > 300) {
+                        return Error::InvalidValue;
+                    }
+                    c.bias = v;
+                    break;
+                case 'M':
+                    c.iMax = std::min(v, 1023.0);
+                    break;
+                case 'F':
+                    if (v > 300) {
+                        return Error::InvalidValue;
+                    }
+                    c.floor = int(v);
+                    break;
+                case 'T':
+                    if (v < 1 || v > 200) {
+                        return Error::InvalidValue;
+                    }
+                    c.tauMs = v;
+                    break;
+                case 'S':
+                    if (v > 50) {
+                        return Error::InvalidValue;
+                    }
+                    c.split = v;
+                    break;
+                default:
+                    return Error::InvalidValue;
+            }
+        }
+        MotorUnit::control = c;
+        for (int arm = _TL; arm < ARM_COUNT; arm++) {
+            Maslow.axis[arm].resetPID();
+        }
+    }
+    log_belt_pid();
+    return Error::Ok;
+}
+
+// Debug capture of the belt loop at every encoder read (BeltLog.h).  $BLOG=<seconds> makes room and
+// records from the next belt motion until full; $BLOG=save writes it to beltlog.csv on the SD card;
+// $BLOG=off frees it; $BLOG logs how far it got.
+static Error maslow_belt_log(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    std::string why;
+    if (value && *value) {
+        if (beltsMoving()) {
+            return Error::IdleError;
+        }
+        if (strcasecmp(value, "off") == 0) {
+            BeltLog::stop();
+        } else if (strcasecmp(value, "save") == 0) {
+            if (!BeltLog::save("beltlog.csv", why)) {
+                log_warn("Belt log not saved: " << why.c_str());
+                return Error::FsFailedCreateFile;
+            }
+            log_info("Belt log saved: " << BeltLog::count() << " samples in /sd/beltlog.csv");
+            return Error::Ok;
+        } else {
+            char*  end;
+            double seconds = strtod(value, &end);
+            if (end == value || *end || !(seconds > 0) || seconds > 600) {
+                return Error::BadNumberFormat;
+            }
+            if (!BeltLog::start(seconds, why)) {
+                log_warn("Belt log not started: " << why.c_str());
+                return Error::InvalidValue;
+            }
+        }
+    }
+    log_info("Belt log: " << BeltLog::count() << " of " << BeltLog::capacity() << " samples");
     return Error::Ok;
 }
 
@@ -1534,6 +1699,10 @@ static Error maslow_estop(const char* value, AuthenticationLevel auth_level, Cha
 
 /** Sets the 'bottom' Z position, this is a 'stop' beyond which travel cannot continue */
 static Error maslow_set_zStop(const char* value, AuthenticationLevel auth_level, Channel& out) {
+    if (Maslow.zHomedBySpindleBoard()) {
+        Maslow.setZStop();  // logs why Z is left alone
+        return Error::SettingDisabled;
+    }
     sys.set_state(State::Homing);
     Maslow.setZStop();
     sys.set_state(State::Idle);
@@ -1637,10 +1806,14 @@ void make_user_commands() {
     new UserCommand("32", "FakeLaserMode", fakeLaserMode, notIdleOrAlarm);
     new UserCommand("MDIAG", "Maslow/diag", maslow_diag, anyState);
     new UserCommand("MADC", "Maslow/adc", maslow_adc_diag, anyState);
+    new UserCommand("MBENCH", "Maslow/bench", maslow_bench, anyState);
     new UserCommand("ALL", "Maslow/retract", maslow_retract_ALL, anyState);
     new UserCommand("EXT", "Maslow/extend", maslow_extend_ALL, anyState);
+    new UserCommand("EXTDONE", "Maslow/extendDone", maslow_extend_done, anyState);
     new UserCommand("TELEMDUMP", "Maslow/telemetryDump", maslow_telemetry_dump, anyState);
     new UserCommand("TELEM", "Maslow/setTelemetry", maslow_telemetry_set, anyState);
+    new UserCommand("BPID", "Maslow/beltPID", maslow_belt_pid, anyState);
+    new UserCommand("BLOG", "Maslow/beltLog", maslow_belt_log, anyState);
     new UserCommand("CMP", "Maslow/comply", maslow_set_comply, anyState);
     new UserCommand("CAL", "Maslow/calibrate", maslow_start_calibration, anyState);
 
@@ -1707,6 +1880,18 @@ Error do_command_or_setting(std::string_view key, std::string_view value, Authen
             }
             std::string s(value);
             return cp->action(s.c_str(), auth_level, out);
+        }
+    }
+
+    // The belt PID config items ($/Maslow_Belt_PID, _P, _I, _V) take effect at once and clear the
+    // learned I terms, so like $BPID= they can't be set while the belts are moving
+    if (!value.empty() && beltsMoving()) {
+        std::string_view name = key;
+        if (!name.empty() && name.front() == '/') {
+            name.remove_prefix(1);
+        }
+        if (string_util::starts_with_ignore_case(name, "Maslow_Belt_PID")) {
+            return Error::IdleError;
         }
     }
 
