@@ -37,7 +37,7 @@ const ACT = [
   ["extend", "Extend belts", "Lets the belts pay out so you can pull them to the anchors and attach them."],
   ["tension", "Apply tension", "Takes up the slack and checks the position against the saved anchors."],
   ["release", "Release tension", "Slackens the belts a little so you can reach the work piece. The belt lengths are kept."],
-  ["findAnchors", "Find anchors", "Measures the frame to find each anchor point. About 11 minutes."],
+  ["findAnchors", "Find anchors", "Measures the frame to find each anchor point. Takes several minutes."],
   ["toolCheck", "Check the tool", "Raises the spindle through the light beam to see if a bit is loaded."],
   ["removeTool", "Remove tool", "Raises the spindle until the bit clears the light beam, so you can take it out. Maslow Mini only."],
   ["rehomeZ", "Reset Z", "Raises the spindle to the top-of-travel light beam and makes that machine Z 0. Set Z again afterwards. Maslow Mini only."],

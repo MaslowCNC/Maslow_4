@@ -10,6 +10,7 @@
 // TS field (machine.state.tool); without it (the 4.1, or older firmware) the tool check can only be skipped.
 
 import { stoppedResult } from "../flow/stop.js";
+import { watchFindAnchors } from "../flow/findanchors.js";
 import { restarted, jobFailed, holding, spindleFault, wrongEncoderTeeth, encoderTeethSaved } from "../flow/incidents.js";
 import { encoderTeethCheck, TEETH_PATH, EXTEND_PATH } from "./encoderteeth.js";
 import { readGcode, boundaryPath } from "../gcode/reader.js";
@@ -103,6 +104,7 @@ export function createMachine({ host = location.host } = {}) {
   const listeners = new Set();
   let m = null;            // Tristan's machine object, once loaded
   let ws = null;
+  const anchors = watchFindAnchors();   // why Find anchors ended without new anchors: its result, s.result
   let s = {
     connected: false, linkOpen: false, everConnected: false, hotspot: false, connectId: 0, closed: null, readOnly: false,
     incident: null,          // something the user must acknowledge before the flow goes on (flow/incidents.js)
@@ -791,6 +793,7 @@ export function createMachine({ host = location.host } = {}) {
         if (!s.statusSeen) { s = { ...s, statusSeen: true }; checkRestart(); }
       } else if (line !== "ok" && line !== "PING") {
         if (line.startsWith("ALARM:") || line.startsWith("[MSG:ERR:")) s = { ...s, error: { reason: line } };
+        s = { ...s, result: anchors.line(line, s.maslow, s.result) };
         const rec = recoveryLine(line);
         if (typeof rec === "string") s = { ...s, lostBelts: [...new Set([...s.lostBelts, rec])] };
         else if (rec) s = { ...s, noRecover: { belts: s.lostBelts }, lostBelts: [] };
@@ -860,9 +863,9 @@ export function createMachine({ host = location.host } = {}) {
     await import("../../../ESP3D-WEBUI/www/js/machine.js");
     m = globalThis.machine;
     m.on("state", (ms) => {
-      const wasFinding = s.maslow === 6;   // CALIBRATION_IN_PROGRESS
-      set(fromMachine(ms));
-      if (wasFinding && s.maslow !== 6) readFrame();
+      const before = s.maslow, next = fromMachine(ms);
+      set({ ...next, result: anchors.state(before, next.maslow, s.result) });
+      if (before === 6 && s.maslow !== 6) readFrame();   // 6: CALIBRATION_IN_PROGRESS
     });
     setInterval(health, 1000);
     connect();
@@ -935,6 +938,7 @@ export function createMachine({ host = location.host } = {}) {
   // Run a machine.js action and follow its Operation in state.op. start() returns the Operation.
   function run(action, start) {
     s = { ...s, op: { action, phase: "starting", maslowAt: s.maslow }, result: null };   // a new action replaces the last result
+    const sentAt = Date.now();
     log(`${action}: sent`);
     emit();
     const op = typeof start === "string" ? m[start]() : start();
@@ -948,8 +952,13 @@ export function createMachine({ host = location.host } = {}) {
       (err) => {
         // Ended by our own Stop: not a failure
         if (err.reason === "reset") { if (mine()) set({ op: null }); return; }
-        const detail = err.detail || err.reason;
+        let detail = err.detail || err.reason;
         log(`${action}: ${detail}`);
+        if (action === "findAnchors") {
+          // Once it had started, its result says why it ended, here as on every other page
+          if (s.result?.step === "anchors") { if (mine()) set({ op: null }); else emit(); return; }
+          detail = anchors.recent(sentAt) || detail;   // refused: the firmware's reason
+        }
         // A job that ended on an error is an incident to acknowledge, not just a message
         if ((action === "run" || action === "continueJob") && err.reason === "failed") {
           set({ op: null, incident: jobFailed(detail, m.state.stopped?.line) });

@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import { jobFit, jobDepth, jobHeight, stickoutInUse, Z_TRAVEL } from "./fit.js";
 import { SEAT_TO_WORK, helperZ } from "./screens.js";
 import { stopActs } from "./stop.js";
+import { anchorsFailure } from "./findanchors.js";
 import { editText, editedMm, fmtU, fmtProse, numMode, unitName } from "../units.js";
 import { matchSuggestion, stickoutSuggestions } from "../device/tools.js";
 import { QueueLine } from "../ui/queue.jsx";
@@ -90,7 +91,10 @@ export const JOG_ENDS = { top: "Top of travel: Z stops at the light beam. Higher
 export function ask(k, ctx) {
   const q0 = askFor(k, ctx);
   // A step's own Stop button shows only while Stop would act (flow/stop.js)
-  const q = stopActs(ctx.d) ? q0 : { ...q0, buttons: q0.buttons.filter(b => b.style !== "stopping") };
+  const q1 = stopActs(ctx.d) ? q0 : { ...q0, buttons: q0.buttons.filter(b => b.style !== "stopping") };
+  // Find anchors gave up: the machine's reason leads. A failing encoder ends it in Unknown
+  const why = ["noanchors", "unknown", "recover"].includes(k) && anchorsFailure(ctx.d);
+  const q = why ? { ...q1, alert: true, text: `${why}. ${q1.text}` } : q1;
   const op = ctx.d.op;
   if (!op) return q;
   if (op.phase === "starting") {
