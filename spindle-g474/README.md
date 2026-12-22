@@ -39,7 +39,7 @@ the KiCad netlist (needs `kicad-cli`).
 | Commutation | SimpleFOC open loop in a FreeRTOS task, calibrated voltage LUT | FOC in the ADC interrupt at 20 kHz (`foc.cpp`) |
 | Standstill Z hold / moves, spin-up | voltage vector from the LUT, +1 V while the Z moves | current vector (I/f): 2.5 A hold, 3 A spin-up, +1 A while the Z moves, driven as a voltage (R·I + back-EMF feed-forward) with a slow trim onto the current, so the rotors keep the back-EMF damping the ESP32 drive had |
 | Running | open loop | closed loop above 2000 RPM on the MXLEMMING flux observer (ESC1 bench): each rotor's angle is held on its reference by a PID (the Z is the rotors' relative angle), its bandwidth halved at the 1500 RPM hand-back and full from 4000 RPM |
-| Current sense | ESP32 ADC on the MP6541A SOx | 6 shunts → OPAMP1-6 (PGA ×16) → ADC1-5 injected, sampled at the PWM peak; all three phases with their common part removed while each low side has been on ≥ 3.5 µs, above that (top duty > 0.86) the highest-duty phase rebuilt from the other two |
+| Current sense | ESP32 ADC on the MP6541A SOx | 6 shunts → OPAMP1-6 (PGA ×16) → ADC1-5 injected, sampled at the PWM peak, with what the three phases have in common taken out; the duties are moved down together to keep each low side on ≥ 3.5 µs before the sample while the voltage allows, and under 2 µs the top phase's sample gives way to last period's current, turned with the rotor |
 | Over-current | software RMS (6 A), driver OCP via nFAULT | comparators COMP1/2/4 + COMP6/7/5 (DAC3/DAC4 thresholds, 20 A) into the TIM1/TIM8 break inputs; software 15 A × 3 periods per sample; 9 A RMS for 200 ms |
 | Other protection | nFAULT over-temperature | bus voltage 20-44 V, two NTCs (85 °C warn, 100 °C stop), observer lock and speed, rotor slip (angle off its reference: 90° closed loop, 150° open loop above 1000 RPM), independent watchdog |
 | Fault codes (`F:`) | 1 = driver fault, 2 = over-current | 1 = bus voltage / temperature / init failure, 2 = any over-current or lost rotor |
@@ -83,6 +83,10 @@ CUR2=0 ./sim                                  # without the twice-per-turn curre
 TOP=18000 ./sim                               # skip the 24000 RPM stage
 COUPLE=0.155,0.03,0.045 ./sim                 # the v1.1 board's sense coupling between the bridges (board 3)
 ZMOVE=180 ./sim                               # another standstill Z move: moves the motors' common offset
+SEED=2 ./sim                                  # another run of the sense noise
+VBUS=37.2 ./sim                               # another bus voltage (default 36)
+VAC=1 CMO=-3.2 SETTLE=0.196 ./sim             # board 3's sensing: the vacuum, the steady offset, samples that settle (below)
+SWEEP=17250,20000,24000 ./sim                 # current sensing at these speeds, as the board's sweep reports it; CUT=25,40 under load
 ./sweep.sh                                    # 75 runs: J 5e-6..2e-5 x R 0.8..1.3 x flux 0.93..1.07
 ```
 
@@ -124,6 +128,18 @@ inertia). `TOP=18000 ./sweep.sh`: no case slips a rotor. `./sweep.sh` (to 24000 
 with 7 % more flux than the firmware assumes cannot reach 24000 RPM on the model's 36 V and slip
 there.
 
+Current sensing at speed (2026-12-11, BRINGUP.md "Current sensing above 17250 RPM"): `SWEEP=<rpm>,...` steps through speeds
+and checks the current the firmware works with against the model's own (1 A rms). With board 3's sensing,
+`VBUS=37.2 COUPLE=0.155,0.03,0.045 CMO=-3.2 SETTLE=0.196 VAC=1`:
+
+- `VAC` is the vacuum's disturbance as dumped on board 3 (1 = fan setting 10; 100 % is about 1.75), `CMO` the steady shift in A per
+  unit of V / Vbus, `SETTLE` the op-amp's time constant in µs (0.196 typical, 0.364 worst case). `SETTLE` also takes each sample
+  where the ADC holds it: 0.23 µs after the peak, 0.81 for motor 2's phase B.
+- It gives the board's own figures where there are any: the old code's first spikes on motor 2 at 17500 RPM, 7.4 A (board 7.6 A),
+  and 8.9 / 9.8 A at 20000 (9.7 / 10.7).
+- The error is 0.50 / 0.65 A rms from 16000 to 24000 RPM, with and without a cut (`CUT=25,40`). What is left is the part of the
+  vacuum's pulses that differs between the three channels.
+
 ### Files
 
 | File | |
@@ -147,7 +163,7 @@ at reset.
 |---|---|
 | `#STAT` | mode, speeds, phase, Z error, bus, temperatures, ISR time; per motor currents, dq, voltages, observer speed and flux |
 | `#LOG <ms>` | `#STAT` every `<ms>` (0 = off) |
-| `#ALIGN [V]` | bring-up: a fixed voltage (default 0.5 V) on phase A's axis of both motors for 300 ms, then `#STAT` (sign/phase check) |
+| `#ALIGN [V] [ms] [top]` | bring-up: a fixed voltage (default 0.5 V) on phase A's axis of both motors for 300 ms, then `#STAT` (sign/phase check). `top` (up to 0.98) moves the three duties up together until the highest is that: the same current, sampled (1 - top) x 25 µs after phase A's low side turned on, shows how long a sample needs to settle |
 | `#CL 0\|1` | allow the closed-loop hand-over (1 = default; 0 = stay open loop at any speed) |
 | `#CUR kp ki` | closed-loop current PI |
 | `#POS kp kd ki` | closed-loop angle PID at full bandwidth (A/rad, A per rad/s, A/(rad·s)) |

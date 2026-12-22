@@ -70,13 +70,21 @@ constexpr float FW_KI           = 3000.0f;   // A per second per unit of demand 
 constexpr float DEADTIME_COMP_NS = 90.0f;
 constexpr float DT_COMP_KNEE_A  = 1.0f;
 
-// Current sense (foc.cpp senseCurrents): the ADCs sample just before the PWM peak, when every low side is on, so a
-// phase's sample comes (1 - duty) x half a switching period after its low side turned on.  While every phase's
-// sample is at least this far from that edge, all three are used with their common part taken out; above it
-// (top duty ~0.86 at 20 kHz: high speed) the highest-duty phase is rebuilt from the other two instead.  The
-// two-shunt rebuild already used the middle phase's sample down to ~1 us (sector boundaries at the voltage limit),
-// so this is a margin, not a measured settling time.
-constexpr float SENSE_SETTLE_S  = 3.5e-6f;   // GUESS
+// Current sense (foc.cpp senseCurrents, modulate): the ADCs sample at the PWM peak, when every low side is on, so a phase's
+// sample comes (1 - duty) x half a switching period after its low side turned on.  The three currents sum to zero, so what
+// the three samples have in common is error and is taken out, which needs all three.  The one in doubt at high speed is the
+// highest-duty phase's:
+//  - The modulator moves the three duties down together to leave it SENSE_WINDOW_S (top duty 0.86 at 20 kHz) while it can: up to
+//    0.496 of Vbus, about 22000 RPM unloaded on 37 V.  Centred duties passed that from 0.414, about 18500 RPM.
+//  - Beyond that the window shrinks (2 us at 0.53 of Vbus, 0.5 us at the voltage limit).  From SENSE_FULL_S on the sample counts
+//    in full, at SENSE_NONE_S and below not at all: last period's current, turned with the rotor, stands in for it.  In between
+//    it counts in proportion.
+// Board 3, 2026-12-11 (#ALIGN with the window stepped from 0.5 to 4 us at 2.7 A; BRINGUP.md): with the common part out the top
+// phase reads within 8 % at every window from 0.6 us up.  What moves it is a 1.15 MHz ringing of all six channels after the low
+// sides turn on (0.45 A at 1 us, 0.22 at 2, 0.08 at 3.5); motor 2's phase B, sampled 0.6 us after the rest, sees another point of it.
+constexpr float SENSE_WINDOW_S  = 3.5e-6f;   // BENCH
+constexpr float SENSE_FULL_S    = 2.0e-6f;   // BENCH
+constexpr float SENSE_NONE_S    = 1.0e-6f;   // BENCH
 
 // ---- Sensorless closed loop ----
 constexpr float CL_ENTER_RPM    = 2000.0f;   // BENCH: the observer is not trusted below this

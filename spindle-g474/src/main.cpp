@@ -834,7 +834,7 @@ static void maintenance(const char* line) {
         } else if (!enableDrive("ALIGN")) {
             linkEvent("WARN", "ALIGN refused: drive enable failed (%s)", g_drive_fail);
             reportBreak();
-        } else if (foc::disable(), !foc::startAlignTest(v)) {
+        } else if (foc::disable(), !foc::startAlignTest(v, n >= 4 ? c : 0.0f)) {
             linkEvent("WARN", "ALIGN refused: align start failed (%s)", foc::enableFailReason());
             reportBreak();
         } else {
@@ -1182,7 +1182,7 @@ static void maintenance(const char* line) {
         return;
 #endif
     } else {
-        linkEvent("MSG", "# commands: STAT LOG <ms> VLOG <ms> ALIGN [V] [ms] CL <0|1> CUR <kp> <ki> POS <kp> <kd> <ki> POSBW <min> <full rpm> "
+        linkEvent("MSG", "# commands: STAT LOG <ms> VLOG <ms> ALIGN [V] [ms] [top] CL <0|1> CUR <kp> <ki> POS <kp> <kd> <ki> POSBW <min> <full rpm> "
                          "OLKI <ki> DTC <ns> [knee A] PLL <Hz> OBSK <gain> HARM [gain] CUR2 [gain] IHOLD/ISPIN/IBOOST/ILIM <A> "
                          "OBS <R> <L> <flux> FW <A> [share] TRIP <sw A> [hw A] [hw M2] "
                          "SPIN <rpm> <ms> JMEAS <rpm> VER");
