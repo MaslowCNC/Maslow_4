@@ -11,9 +11,9 @@
 // The motion and data side of the spiral Find Anchors (Maslow_Spiral).
 //
 // The sled spirals out from the centre to the outer ring in about a lap, goes round the outer ring, turns back at
-// one side and goes round it the other way, so every part of the ring is crossed both ways, then returns to the
-// centre. The outer ring is where the readings pin the anchors down; the way out is only as long as it takes for
-// the anchor estimate to be good enough to go there. All four belts stay tight the whole time:
+// an end of its short axis and goes round it the other way, so every part of the ring is crossed both ways, then
+// returns to the centre. The outer ring is where the readings pin the anchors down; the way out is only as long as
+// it takes for the anchor estimate to be good enough to go there. All four belts stay tight the whole time:
 //  - the two belts getting longer fastest are position-controlled: they set the path;
 //  - the other two are reeled in at a set current: they take up whatever the real geometry needs, so the belts
 //    stay tight even while the anchor estimate is still wrong.

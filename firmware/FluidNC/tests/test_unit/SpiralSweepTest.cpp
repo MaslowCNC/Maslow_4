@@ -14,6 +14,8 @@ using spiraltest::VirtualMaslow;
 namespace {
     // The Maslow Mini on the bench, 2026-11-20 (true mm)
     const double MINI[5] = { -1.1, 1203.3, 702.1, 1201.6, 704.6 };
+    // A Mini frame lying the other way (36vmaslow.local, 2026-12-22): wider than it is tall
+    const double WIDE[5] = { 4.4, 691.9, 1216.7, 696.4, 1214.0 };
 
     struct Harness {
         VirtualMaslow             m;
@@ -179,12 +181,15 @@ TEST(SpiralSweep, SamplesComeFromTwoPullingBelts) {
     EXPECT_NEAR(h.sweep.sampleCount(), expected, 0.25 * expected);
 }
 
-TEST(SpiralSweep, TurnsRoundForTheWayBack) {
-    Harness h(MINI, MINI);
+// The path goes round the ring and back the other way, turning back at an end of the ring's short axis whichever way the
+// frame lies.
+static void expectTurnsBackAtTheShortAxis(const double* frame) {
+    Harness h(frame, frame);
     h.begin();
-    double px = h.sweep.targetX(), py = h.sweep.targetY();
-    int    anticlockwise = 0, clockwise = 0, turns = 0, lastSign = 0, onRing = 0;
-    double turnX = 0, turnY = 0;
+    const bool wide = h.cfg.halfWidth > h.cfg.halfHeight;
+    double     px = h.sweep.targetX(), py = h.sweep.targetY();
+    int        anticlockwise = 0, clockwise = 0, turns = 0, lastSign = 0, onRing = 0;
+    double     turnX = 0, turnY = 0;
     while (h.tick()) {
         const double x = h.sweep.targetX(), y = h.sweep.targetY();
         const double cross = (px - h.cfg.centerX) * (y - py) - (py - h.cfg.centerY) * (x - px);
@@ -209,12 +214,24 @@ TEST(SpiralSweep, TurnsRoundForTheWayBack) {
     EXPECT_GT(anticlockwise, 1000);
     EXPECT_GT(clockwise, 1000);
     EXPECT_EQ(turns, 1);
-    // Most of the run is on the outer ring, about as far each way, and it turns back at one side: not at the top or
-    // bottom, where a pull is at its limit
+    // Most of the run is on the outer ring, about as far each way
     EXPECT_GT(onRing, 0.6 * (anticlockwise + clockwise));
     EXPECT_NEAR(double(clockwise) / anticlockwise, 0.6, 0.25);
-    EXPECT_NEAR(std::fabs(turnX - h.cfg.centerX), h.cfg.halfWidth, 2.0);
-    EXPECT_NEAR(turnY, h.cfg.centerY, 5.0);
+    if (wide) {  // the top or bottom of a wide frame
+        EXPECT_NEAR(std::fabs(turnY - h.cfg.centerY), h.cfg.halfHeight, 2.0);
+        EXPECT_NEAR(turnX, h.cfg.centerX, 5.0);
+    } else {  // the left or right of a tall one
+        EXPECT_NEAR(std::fabs(turnX - h.cfg.centerX), h.cfg.halfWidth, 2.0);
+        EXPECT_NEAR(turnY, h.cfg.centerY, 5.0);
+    }
+}
+
+TEST(SpiralSweep, TurnsRoundForTheWayBack) {
+    expectTurnsBackAtTheShortAxis(MINI);
+}
+
+TEST(SpiralSweep, TurnsRoundForTheWayBackOnAWideFrame) {
+    expectTurnsBackAtTheShortAxis(WIDE);
 }
 
 TEST(SpiralSweep, GrowsOnlyAsFarAsAllowed) {

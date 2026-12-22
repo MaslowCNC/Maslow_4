@@ -19,6 +19,7 @@ using spiraltest::VirtualMaslow;
 namespace {
     const double MINI[5]    = { -1.1, 1203.3, 702.1, 1201.6, 704.6 };  // the Maslow Mini, 2026-11-20
     const double DEFAULT[5] = { 12, 3238, 4335, 3219, 4347 };          // a 4340 x 3230 frame a little off square
+    const double WIDE[5]    = { 4.4, 691.9, 1216.7, 696.4, 1214.0 };   // a Mini frame on its side: 36vmaslow.local
 
     struct Outcome {
         SpiralFindAnchors::Status status = SpiralFindAnchors::Status::Idle;
@@ -145,6 +146,33 @@ TEST(SpiralClosedLoop, FindsTheMiniAnchors) {
     EXPECT_GT(o.estimates, 20);
     EXPECT_LT(o.distRms, 0.1);
     EXPECT_LT(o.rms, 0.2);
+}
+
+TEST(SpiralClosedLoop, FindsAWideMiniFramesAnchors) {
+    // At the speed it is used at and the one it is meant to reach
+    for (float speed : { 15.0f, 25.0f }) {
+        VirtualMaslow m;
+        for (int i = 0; i < 5; i++) {
+            m.P[i] = WIDE[i];
+        }
+        const double b[4] = { 1.2, -0.8, 1.5, -1.9 };
+        for (int i = 0; i < 4; i++) {
+            m.bias[i] = b[i];
+        }
+        m.noiseKg           = 0.3;
+        const double est[5] = { WIDE[0] + 25, WIDE[1] - 30, WIDE[2] - 20, WIDE[3] + 28, WIDE[4] + 22 };
+
+        SpiralFindAnchorsConfig cfg = configFor(est, 153.4, 50);
+        cfg.sweep.speed             = speed;
+        Outcome o                   = run(m, est, cfg);
+        ASSERT_EQ(o.status, SpiralFindAnchors::Status::Done) << "at " << speed << " mm/s: " << o.failure;
+        o.distRms = spiraltest::distortion(WIDE, o.params, 607, 347, 0.6 * 1214, 0.6 * 694, &o.distMax);
+        report(speed < 20 ? "wide Mini, 15 mm/s" : "wide Mini, 25 mm/s", o, WIDE);
+        EXPECT_GT(o.samples, 250);
+        EXPECT_GT(o.estimates, 15);
+        EXPECT_LT(o.distRms, 0.1);
+        EXPECT_LT(o.rms, 0.2);
+    }
 }
 
 TEST(SpiralClosedLoop, FindsTheDefaultFrameAnchors) {

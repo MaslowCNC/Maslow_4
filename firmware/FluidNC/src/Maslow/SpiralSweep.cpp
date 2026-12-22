@@ -246,11 +246,17 @@ void SpiralSweep::advance(float ds) {
                 }
                 _rho = std::min(want, 1.0f);
                 if (_rho >= 1) {
-                    // Round the outer ring, and on to the next side (left or right) to turn back there: at the top
-                    // and bottom one pull is at its limit, and starting from rest there needs more than it may give
+                    // Round the outer ring, and on to the next end of its short axis to turn back there (the sides of a
+                    // tall ring, the top and bottom of a wide one): around it the same two belts pull for a fifth of
+                    // the lap, while near the ends of the long axis the roles change every 15 to 45 degrees. On a
+                    // Mini's tall ring the two runs that turned back at a side carried on; the one that turned back 47
+                    // degrees past the top never got going (2026-11-24), though what held it there, a limit on the
+                    // nudge a standing belt gets, has been raised since.
                     _phase            = Phase::Ring;
+                    const float half  = TWO_PI / 2;
+                    const float side  = _cfg.halfWidth > _cfg.halfHeight ? TWO_PI / 4 : 0.0f;  // an end of the short axis
                     const float end   = _theta + TWO_PI * _ringEach;
-                    const float atEnd = _cfg.outAndBack ? std::ceil(end / (TWO_PI / 2) - 1e-3f) * (TWO_PI / 2) : end;
+                    const float atEnd = _cfg.outAndBack ? side + std::ceil((end - side) / half - 1e-3f) * half : end;
                     _ringLeft         = atEnd - _theta;
                     _ringTotal        = _ringLeft;
                 }
