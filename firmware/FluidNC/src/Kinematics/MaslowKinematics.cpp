@@ -541,6 +541,14 @@ void MaslowKinematics::validateAndCorrectAnchorCoordinates() {
         coordinatesCorrected          = true;
     }
 
+    // Check that brX > blX. A frame 0 mm wide would trigger the emergency stop below on every start, and Find Anchors can't run on it
+    if (anchor_location[_BR][Coord_X] <= anchor_location[_BL][Coord_X]) {
+        log_warn("Bottom right X coordinate (brX=" << anchor_location[_BR][Coord_X] << ") should be greater than bottom left X coordinate (blX="
+                                                   << anchor_location[_BL][Coord_X] << "). Correcting to a reasonable default.");
+        anchor_location[_BR][Coord_X] = DEFAULT_BRX;
+        coordinatesCorrected          = true;
+    }
+
     // Check that top points are above bottom points
     if (anchor_location[_TL][Coord_Y] <= anchor_location[_BL][Coord_Y] || anchor_location[_TR][Coord_Y] <= anchor_location[_BR][Coord_Y]) {
         char* buffer = getLogBuffer();
