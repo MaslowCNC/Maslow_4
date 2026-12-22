@@ -25,12 +25,17 @@ struct SpiralFindAnchorsConfig {
     // limits how far off the path can be, not the calibration accuracy (the pulling belts keep tension anyway).
     float gateMm     = 15;
     float covInflate = 2;  // samples along a path are correlated: the formal covariance is optimistic
-    // After abortAfterLaps, an estimate whose residual is this bad stops the run: a belt is slipping or snagged, or
-    // a setting such as encoderTeeth is wrong (on the Mini, 22 instead of 35 fitted at ~1.1 mm rms)
     // An estimate that fits worse than this is not used: it moves the path, and a fit this rough was made from bad data
     // (a slack belt, on a Mini, 2026-11-23: 1.9 mm, and it moved a held belt's target 21 mm)
-    float acceptRmsMm    = 1.0f;
-    float abortRmsMm     = 1.5f;
+    float acceptRmsMm = 1.0f;
+    // The fit sets readings aside that are too long for the others (SpiralSolverConfig), so a belt that slips on its pulley
+    // no longer makes the fit itself bad. Two things stop the run after abortAfterLaps: with those readings counted in
+    // full, the lengths are off by more than abortRmsMm rms; or a belt has had abortBeltShare of its last
+    // SpiralSolver::RECENT readings set aside. A slack belt or an arm that sticks comes and goes, a belt that slips stays
+    // off. In simulated runs on two Minis, arms that take 1.5 Nm to turn gave 2.8 mm and 54 % at most, and with 3 Nm 1 run
+    // in 48 was stopped; a belt slipping by 0.05 mm/s always was.
+    float abortRmsMm     = 5.0f;
+    float abortBeltShare = 0.9f;
     float abortAfterLaps = 1.0f;
     // Fewer than noDataSamples samples after noDataLaps: the data gate is rejecting nearly everything (the belts
     // can't hold their currents or follow their targets), and the run stops
@@ -105,7 +110,12 @@ public:
     int                 estimates() const { return _estimates; }
     int                 usedEstimates() const { return _used; }  // those the path was moved to
     double              estimateRms() const { return _estimateRms; }
+    double              estimatePlainRms() const { return _estimatePlain; }  // with the readings set aside counting in full
+    double              estimateSetAside() const { return _estimateAside; }
     double              finalRms() const { return _finalRms; }
+    double              finalPlainRms() const { return _finalPlain; }
+    double              finalTooLong(int belt) const { return _finalLong[belt]; }  // share of its readings set aside as too long
+    double              finalSetAside() const { return _finalAside; }              // share of all readings set aside
     double              finalMaxResidual() const { return _finalMax; }
     bool                finalConverged() const { return _finalConverged; }
     const MovingPull&   pull(int belt) const { return _pulls[belt]; }
@@ -115,6 +125,7 @@ private:
     void fail(const char* why, const char* detail = nullptr);
     bool startEstimate(int samples);
     void useEstimate();
+    bool misfit();
     bool mayGrow();
     void firstEstimate(unsigned long now);
 
@@ -135,6 +146,8 @@ private:
     int           _estimates                        = 0;
     int           _used                             = 0;
     double        _estimateRms                      = 0;
+    double        _estimatePlain                    = 0;
+    double        _estimateAside                    = 0;
     bool          _frameKnown                       = true;
     bool          _haveFrame                        = false;  // unknown at the start: has had an estimate it could use
     int           _shape                            = 0;      // which shape of rectangle the estimate is starting from
@@ -144,7 +157,8 @@ private:
     double        _best[5]                          = {};
     double        _shapeCost[3]                     = {};  // each shape's fit: its cost and the width it came to
     double        _shapeWidth[3]                    = {};
-    double        _finalRms = 0, _finalMax = 0;
+    double        _finalRms = 0, _finalPlain = 0, _finalMax = 0, _finalAside = 0;
+    double        _finalLong[4]   = {};
     bool          _finalConverged = false;
 
     const char* _failure       = "";

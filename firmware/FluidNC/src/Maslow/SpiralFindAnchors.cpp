@@ -49,8 +49,15 @@ void SpiralFindAnchors::begin(
         _sweep.stayInside(_cfg.firstRings);
     }
     _estimateRms    = 0;
+    _estimatePlain  = 0;
+    _estimateAside  = 0;
     _finalRms       = 0;
+    _finalPlain     = 0;
     _finalMax       = 0;
+    _finalAside     = 0;
+    for (double& share : _finalLong) {
+        share = 0;
+    }
     _finalConverged = false;
     _failure        = "";
     _status         = Status::Running;
@@ -156,15 +163,14 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
         _nextSolve       = now + _cfg.resolveMs;
         const double rms = _solver.rms();
         if (std::isfinite(rms) && rms < 5.0) {
-            _estimateRms = rms;
+            _estimateRms   = rms;
+            _estimatePlain = _solver.plainRms();
+            _estimateAside = _solver.setAside();
             _estimates++;
             if (rms <= _cfg.acceptRmsMm) {
                 useEstimate();
             }
-            if (_sweep.laps() >= _cfg.abortAfterLaps && rms > _cfg.abortRmsMm) {
-                char detail[48];
-                snprintf(detail, sizeof(detail), "rms %.2f mm after %.1f laps", rms, double(_sweep.laps()));
-                fail("the belt lengths don't fit any anchor positions", detail);
+            if (_sweep.laps() >= _cfg.abortAfterLaps && misfit()) {
                 holdAll(d);
             }
         }
@@ -172,10 +178,32 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
     return _out;
 }
 
+// Whether the lengths fit no anchors at all, going by the solver's latest fit: then the run has failed
+bool SpiralFindAnchors::misfit() {
+    char detail[80];
+    for (int i = 0; i < 4; i++) {
+        if (_solver.recentSetAside(i) >= _cfg.abortBeltShare) {
+            snprintf(detail, sizeof(detail), "%s no longer agrees with the other three (a slipping belt or a stuck arm)", BELT_NAMES[i]);
+            fail("the belt lengths don't fit any anchor positions", detail);
+            return true;
+        }
+    }
+    if (_solver.plainRms() > _cfg.abortRmsMm) {
+        snprintf(detail, sizeof(detail), "rms %.2f mm after %.1f laps", _solver.plainRms(), double(_sweep.laps()));
+        fail("the belt lengths don't fit any anchor positions", detail);
+        return true;
+    }
+    return false;
+}
+
 bool SpiralFindAnchors::startEstimate(int samples) {
     SpiralSolverConfig sc = _cfg.solver;
     if (_sweep.laps() < _cfg.armTermsAfterLaps || !_frameKnown) {
         sc.tensionTerms = 0;
+    }
+    if (!_frameKnown) {
+        // Far from the frame, readings that don't fit say how far: none of them may be set aside
+        sc.longMm = sc.shortMm = 0;
     }
     if (_frameKnown) {
         _solver.configure(sc);
@@ -311,8 +339,15 @@ bool SpiralFindAnchors::finalSolve(int budget) {
         _params[i] = _solver.params()[i];
     }
     _finalRms       = _solver.rms();
+    _finalPlain     = _solver.plainRms();
     _finalMax       = _solver.maxResidual();
+    _finalAside     = _solver.setAside();
+    for (int i = 0; i < 4; i++) {
+        _finalLong[i] = _solver.tooLong(i);
+    }
     _finalConverged = _solver.converged();
-    _status         = Status::Done;
+    if (!misfit()) {
+        _status = Status::Done;
+    }
     return true;
 }

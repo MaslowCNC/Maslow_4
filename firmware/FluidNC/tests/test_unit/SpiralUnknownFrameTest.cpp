@@ -191,6 +191,21 @@ TEST(SpiralUnknownFrame, StopsWhenTheBeltsFitNoFrame) {
     EXPECT_LT(r.seconds, 240) << r.failure;
 }
 
+// Arms that stick and snap round, as on 36vmaslow.local on 2026-12-22: the anchors must come out right all the same. Before
+// readings that are too long were set aside, runs like these ended 0.6 mm off on average and 6 mm at worst.
+TEST(SpiralUnknownFrame, FindsTheFrameWithArmsThatStick) {
+    const Outcome r = run(WIDE, 31, 100, 0, 1000, [](DynamicMaslow& m) {
+        for (int i = 0; i < 4; i++) {
+            m.armStickKgMm[i] = i == 1 ? 300 : 150;
+        }
+    });
+    ASSERT_EQ(r.status, SpiralFindAnchors::Status::Done) << "after " << r.seconds << " s, lap " << r.laps << ": " << r.failure;
+    const double off =
+        spiraltest::distortion(WIDE, r.params, widthOf(WIDE) / 2, heightOf(WIDE) / 2, 0.6 * widthOf(WIDE), 0.6 * heightOf(WIDE));
+    printf("  sticking arms: %.1f min, fit rms %.2f mm, distortion %.2f mm rms\n", r.seconds / 60, r.rms, off);
+    EXPECT_LT(off, 0.5);
+}
+
 // The kind of machine the recording of 2026-12-22 looks like: more friction than the plan allows for, and bottom arms that
 // pull 4 kg less than their current says. Before the tension plan took from the tight belt first and let the pulls grow
 // while the path waits, none of 48 simulated runs on it finished; then 45 did.

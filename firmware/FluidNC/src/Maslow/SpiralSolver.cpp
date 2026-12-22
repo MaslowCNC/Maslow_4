@@ -16,6 +16,9 @@ namespace {
     constexpr double STEP_DONE_MM   = 1e-3;  // an anchor step this small: converged
     constexpr int    FIT_ITERATIONS = 10;
     constexpr float  FIT_DONE_MM    = 1e-3f;
+    // Weighing the readings again converges more slowly than the plain fit it starts from
+    constexpr int   ROBUST_ITERATIONS = 20;
+    constexpr float ROBUST_DONE_MM    = 5e-3f;
 
     // Gaussian elimination with partial pivoting. A (n x n, row-major) and b are overwritten; the solution is left in b.
     bool solveInPlace(double* A, double* b, int n) {
@@ -68,6 +71,16 @@ namespace {
         ay[3] = 0;
     }
 
+    // How much a reading counts that is `excess` mm longer than the sled is from the anchor (Geman-McClure)
+    float weightOf(float excess, float longMm, float shortMm) {
+        const float scale = excess > 0 ? longMm : shortMm;
+        if (scale <= 0) {
+            return 1;
+        }
+        const float u = excess / scale, v = 1 / (1 + u * u);
+        return v * v;
+    }
+
     // K[j][q]: d tension(belt j) / d error(arm q) for one sample
     void tensionMatrix(const SpiralSample& s, float K[4][4]) {
         int pull[4], held[4], np = 0, nh = 0;
@@ -110,14 +123,21 @@ bool SpiralSolver::start(SpiralSample* samples, int n, const double* params, int
     _s          = samples;
     _n          = n;
     _maxIt      = std::max(1, maxIterations);
-    _iterations = 0;
     _converged  = false;
-    _lambda     = LAMBDA_START;
     for (int i = 0; i < _np; i++) {
         _p[i] = params[i];
     }
-    beginPass(false);
+    beginFit(false);
     return true;
+}
+
+// Readings are set aside only from where the plain fit gets to: with the anchors a few cm off every reading would be, and
+// then nothing pulls the anchors any more
+void SpiralSolver::beginFit(bool weighing) {
+    _weighing   = weighing;
+    _iterations = 0;
+    _lambda     = LAMBDA_START;
+    beginPass(false);
 }
 
 void SpiralSolver::beginPass(bool trial) {
@@ -131,9 +151,16 @@ void SpiralSolver::beginPass(bool trial) {
         _ag[i] = 0;
         _cg[i] = 0;
     }
-    _aSsr   = 0;
+    for (int i = 0; i < SUMS; i++) {
+        _aSum[i] = 0;
+        _cSum[i] = 0;
+    }
+    for (int i = 0; i < 4; i++) {
+        _aLong[i]   = 0;
+        _aRecent[i] = 0;
+    }
+    _aShort = 0;
     _aMax   = 0;
-    _cSsr   = 0;
     _cCount = 0;
     _phase  = Phase::Pass;
 }
@@ -195,6 +222,44 @@ void SpiralSolver::fitPosition(const float d[4], const float ax[4], const float 
     }
 }
 
+// The sled's place for one sample, and how much each of its four readings counts there
+void SpiralSolver::placeSled(const float d[4], const float ax[4], const float ay[4], float& x, float& y, float weight[4]) const {
+    fitPosition(d, ax, ay, x, y);
+    for (int j = 0; j < 4; j++) {
+        weight[j] = 1;
+    }
+    if (!_weighing) {
+        return;
+    }
+    for (int it = 0; it < ROBUST_ITERATIONS; it++) {
+        float hxx = 0, hxy = 0, hyy = 0, gx = 0, gy = 0;
+        for (int j = 0; j < 4; j++) {
+            const float dx = x - ax[j], dy = y - ay[j];
+            const float dist = std::sqrt(dx * dx + dy * dy) + 1e-6f;
+            const float r = dist - d[j], jx = dx / dist, jy = dy / dist, w = weightOf(-r, _cfg.longMm, _cfg.shortMm);
+            weight[j] = w;
+            hxx += w * jx * jx;
+            hxy += w * jx * jy;
+            hyy += w * jy * jy;
+            gx += w * jx * r;
+            gy += w * jy * r;
+        }
+        const float det = hxx * hyy - hxy * hxy;
+        if (std::fabs(det) < 1e-9f) {
+            return;
+        }
+        const float sx = (hyy * gx - hxy * gy) / det, sy = (hxx * gy - hxy * gx) / det;
+        x -= sx;
+        y -= sy;
+        if (std::fabs(sx) + std::fabs(sy) < ROBUST_DONE_MM) {
+            break;
+        }
+    }
+    for (int j = 0; j < 4; j++) {
+        weight[j] = weightOf(d[j] - std::hypot(x - ax[j], y - ay[j]), _cfg.longMm, _cfg.shortMm);
+    }
+}
+
 // Adds one sample's share of the reduced normal equations to the float chunk
 void SpiralSolver::accumulate(SpiralSample& s, const float* p) {
     const int np = _np;
@@ -224,7 +289,8 @@ void SpiralSolver::accumulate(SpiralSample& s, const float* p) {
         x = (ax[0] + ax[1]) / 2;
         y = (ay[0] + ay[1]) / 4;
     }
-    fitPosition(meff, ax, ay, x, y);
+    float weight[4];
+    placeSled(meff, ax, ay, x, y, weight);
     s.warmX = x;
     s.warmY = y;
 
@@ -235,14 +301,21 @@ void SpiralSolver::accumulate(SpiralSample& s, const float* p) {
     for (int j = 0; j < 4; j++) {
         const float dx = x - ax[j], dy = y - ay[j];
         const float dist = std::sqrt(dx * dx + dy * dy) + 1e-6f;
-        const float ux = dx / dist, uy = dy / dist, r = dist - meff[j];
-        v00 += ux * ux;
-        v01 += ux * uy;
-        v11 += uy * uy;
-        gs0 += ux * r;
-        gs1 += uy * r;
-        _cSsr += r * r;
-        _aMax = std::max(_aMax, double(std::fabs(r)));
+        const float ux = dx / dist, uy = dy / dist, r = dist - meff[j], w = weight[j];
+        v00 += w * ux * ux;
+        v01 += w * ux * uy;
+        v11 += w * uy * uy;
+        gs0 += w * ux * r;
+        gs1 += w * uy * r;
+        _cSum[COST] += r * r * std::sqrt(w);  // Geman-McClure: r^2 / (1 + (r / scale)^2)
+        _cSum[WEIGHT] += w;
+        _cSum[WEIGHTED] += w * r * r;
+        _cSum[PLAIN] += r * r;
+        _aMax = std::max(_aMax, std::fabs(r));
+        if (w < 0.25f) {
+            (r < 0 ? _aLong[j] : _aShort)++;
+            _aRecent[j] += _next >= _n - RECENT ? 1 : 0;
+        }
 
         int   col[10];
         float val[10];
@@ -269,11 +342,12 @@ void SpiralSolver::accumulate(SpiralSample& s, const float* p) {
             }
         }
         for (int a = 0; a < nnz; a++) {
-            W[col[a]][0] += val[a] * ux;
-            W[col[a]][1] += val[a] * uy;
-            ga[col[a]] += val[a] * r;
+            const float weighted = w * val[a];
+            W[col[a]][0] += weighted * ux;
+            W[col[a]][1] += weighted * uy;
+            ga[col[a]] += weighted * r;
             for (int b = 0; b < nnz; b++) {
-                _cS[col[a] * np + col[b]] += val[a] * val[b];
+                _cS[col[a] * np + col[b]] += weighted * val[b];
             }
         }
     }
@@ -305,16 +379,17 @@ void SpiralSolver::flushChunk() {
         _ag[i] += _cg[i];
         _cg[i] = 0;
     }
-    _aSsr += _cSsr;
-    _cSsr   = 0;
+    for (int i = 0; i < SUMS; i++) {
+        _aSum[i] += _cSum[i];
+        _cSum[i] = 0;
+    }
     _cCount = 0;
 }
 
 void SpiralSolver::passDone() {
-    const double  dataSsr = _aSsr;
-    double        ssr     = dataSsr;
-    const double  w       = _cfg.residualMm / std::max(_cfg.priorKg, 1e-3f);
-    const double* P       = _trial ? _pt : _p;
+    double        ssr = _aSum[COST];
+    const double  w   = _cfg.residualMm / std::max(_cfg.priorKg, 1e-3f);
+    const double* P   = _trial ? _pt : _p;
     for (int a = ANCHOR_PARAMS; a < _np; a++) {
         _aS[a * _np + a] += w * w;
         _ag[a] += w * w * P[a];
@@ -341,10 +416,11 @@ void SpiralSolver::passDone() {
     }
 
     if (_trial && !(ssr < _ssr)) {
-        // The step made things worse: damp more and try again from the same point
+        // The step made things worse: damp more and try again from the same point, unless it is too small to matter: then
+        // this is the minimum, as far as sums of floats can tell
         _lambda *= LAMBDA_UP;
-        if (_lambda > LAMBDA_MAX) {
-            finish(true);  // nothing decreases the residual any more: at the minimum to numerical precision
+        if (_lambda > LAMBDA_MAX || _stepNorm < STEP_DONE_MM) {
+            finish(true);
             return;
         }
         solveStep();
@@ -364,8 +440,15 @@ void SpiralSolver::passDone() {
     for (int i = 0; i < _np; i++) {
         _sysG[i] = _ag[i];
     }
+    for (int i = 0; i < SUMS; i++) {
+        _data[i] = _aSum[i];
+    }
+    for (int i = 0; i < 4; i++) {
+        _longCount[i]   = _aLong[i];
+        _recentCount[i] = _aRecent[i];
+    }
+    _shortCount  = _aShort;
     _ssr         = ssr;
-    _dataSsr     = dataSsr;
     _maxResidual = _aMax;
 
     if (_trial && _stepNorm < STEP_DONE_MM) {
@@ -413,12 +496,16 @@ void SpiralSolver::solveStep() {
 }
 
 void SpiralSolver::finish(bool converged) {
+    if (!_weighing && (_cfg.longMm > 0 || _cfg.shortMm > 0)) {
+        beginFit(true);
+        return;
+    }
     _phase     = Phase::Done;
     _converged = converged;
 
-    // Marginal covariance of the anchors: the first five columns of S^-1, scaled by the residual variance
-    const int    dof    = std::max(2 * _n - _np, 1);
-    const double sigma2 = _dataSsr / dof;
+    // Marginal covariance of the anchors: the first five columns of S^-1, scaled by the residual variance (of what the
+    // readings count for, less the sled positions and the parameters fitted to them)
+    const double sigma2 = _data[WEIGHTED] / std::max(_data[WEIGHT] - 2.0 * _n - _np, 1.0);
     _haveCov            = true;
     for (int col = 0; col < ANCHOR_PARAMS && _haveCov; col++) {
         for (int i = 0; i < _np * _np; i++) {
@@ -438,7 +525,23 @@ void SpiralSolver::finish(bool converged) {
 }
 
 double SpiralSolver::rms() const {
-    return _n > 0 ? std::sqrt(_dataSsr / (4.0 * _n)) : 0;
+    return _data[WEIGHT] > 0 ? std::sqrt(_data[WEIGHTED] / _data[WEIGHT]) : 0;
+}
+
+double SpiralSolver::plainRms() const {
+    return _n > 0 ? std::sqrt(_data[PLAIN] / (4.0 * _n)) : 0;
+}
+
+double SpiralSolver::tooLong(int belt) const {
+    return _n > 0 ? double(_longCount[belt]) / _n : 0;
+}
+
+double SpiralSolver::setAside() const {
+    return _n > 0 ? (_longCount[0] + _longCount[1] + _longCount[2] + _longCount[3] + _shortCount) / (4.0 * _n) : 0;
+}
+
+double SpiralSolver::recentSetAside(int belt) const {
+    return _n >= RECENT ? double(_recentCount[belt]) / RECENT : 0;
 }
 
 bool SpiralSolver::anchorCovariance(double cov[ANCHOR_PARAMS][ANCHOR_PARAMS]) const {

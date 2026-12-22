@@ -194,6 +194,76 @@ TEST(SpiralSolver, RefusesTooFewSamples) {
     EXPECT_FALSE(s.finished());
 }
 
+// Readings too long by up to 12 mm, a stretch at a time, as from a slack belt or an arm that sticks: a plain fit bends the
+// anchors to suit them, and this one says which belts they came from
+TEST(SpiralSolver, SetsReadingsThatAreTooLongAside) {
+    auto a = makeSamples(600, NO_ERR, 0.1, 9);
+    for (int k = 0; k < 600; k++) {
+        a[k].d[1] += k % 100 < 25 ? 0.2f * float(k % 100) : 0;              // TR, a quarter of the time, up to 4.8 mm
+        a[k].d[3] += k >= 400 && k < 440 ? 12 - 0.2f * float(k - 400) : 0;  // BR, once, up to 12 mm
+    }
+    auto               b = a;
+    SpiralSolverConfig c = config(8);
+    SpiralSolver       weighed, plain;
+    weighed.configure(c);
+    c.longMm = c.shortMm = 0;
+    plain.configure(c);
+    solve(weighed, a, START, 60);
+    solve(plain, b, START, 60);
+    const double errWeighed = anchorError(weighed.params()), errPlain = anchorError(plain.params());
+    printf("  anchors off by %.2f mm, by %.2f mm with every reading counted; set aside: TL %.0f TR %.0f BL %.0f BR %.0f %%\n",
+           errWeighed,
+           errPlain,
+           100 * weighed.tooLong(0),
+           100 * weighed.tooLong(1),
+           100 * weighed.tooLong(2),
+           100 * weighed.tooLong(3));
+    EXPECT_TRUE(weighed.converged());
+    EXPECT_LT(errWeighed, 1);
+    EXPECT_LT(errWeighed, errPlain / 10);
+    // Two opposite belts pull almost in line, so which of them is the long one isn't always clear, but the pair is
+    EXPECT_NEAR(weighed.tooLong(1) + weighed.tooLong(2), 0.18, 0.03);
+    EXPECT_NEAR(weighed.tooLong(3) + weighed.tooLong(0), 0.067, 0.02);
+    EXPECT_GT(weighed.tooLong(1), 1.5 * weighed.tooLong(2));
+    EXPECT_LT(weighed.rms(), 0.3);
+    EXPECT_GT(weighed.plainRms(), 1);
+    EXPECT_EQ(plain.setAside(), 0);
+}
+
+// Set aside from the first step, every reading would be when the anchors start this far off, and nothing would move them
+TEST(SpiralSolver, FindsTheSameAnchorsFromFarOff) {
+    auto a = makeSamples(300, NO_ERR, 0.1, 10);
+    for (int k = 0; k < 300; k += 7) {
+        a[k].d[2] += 6;
+    }
+    auto         b      = a;
+    const double far[5] = { TRUTH[0] - 150, TRUTH[1] + 130, TRUTH[2] + 140, TRUTH[3] - 120, TRUTH[4] - 160 };
+    SpiralSolver close, away;
+    close.configure(config(8));
+    away.configure(config(8));
+    solve(close, a, TRUTH, 60);
+    solve(away, b, far, 60);
+    EXPECT_TRUE(away.converged());
+    for (int i = 0; i < 5; i++) {
+        EXPECT_NEAR(close.params()[i], away.params()[i], 0.02) << "anchor parameter " << i;
+    }
+}
+
+// A belt slipping on its pulley runs away from the other three: soon nearly every recent reading of it is set aside
+TEST(SpiralSolver, TellsWhichBeltIsSlipping) {
+    auto samples = makeSamples(400, NO_ERR, 0.1, 11);
+    for (int k = 0; k < 400; k++) {
+        samples[k].d[3] += 0.03f * float(k);
+    }
+    SpiralSolver s;
+    s.configure(config(8));
+    solve(s, samples, START, 60);
+    EXPECT_GT(s.recentSetAside(3), 0.8);
+    for (int i = 0; i < 3; i++) {
+        EXPECT_LT(s.recentSetAside(i), 0.2) << "belt " << i;
+    }
+}
+
 TEST(SpiralSolver, StopsAtTheIterationLimit) {
     auto         samples = makeSamples(200, NO_ERR, 0, 7);
     SpiralSolver s;
@@ -249,6 +319,7 @@ TEST(SpiralSolver, IsUnsureOfAFrameFittedToASlackBelt) {
         sc.armExtMm        = 151;
         sc.tensionTerms    = 0;
         sc.rectangleWeight = cfg.rectangleWeight;
+        sc.longMm = sc.shortMm = 0;  // none set aside while the frame isn't known
         solver.configure(sc);
         const double shapes[3][2] = { { 0.866, 0.5 }, { 0.7071, 0.7071 }, { 0.5, 0.866 } };
         for (int k = 0; k < 4; k++) {  // the best of the three once more, for its covariance

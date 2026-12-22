@@ -1469,6 +1469,7 @@ namespace {
     constexpr int    SPIRAL_FINAL_SLICE = 128;     // final-fit samples per loop, while the belts hold still
     constexpr float  SPIRAL_TRACE_MM    = 50;      // one "Waypoint N coordinates" line (the WebUI's trace) per this much path
     constexpr double SPIRAL_WARN_RMS_MM = 0.5;     // a fit this rough is saved, with a warning
+    constexpr double SPIRAL_WARN_LONG   = 0.2;     // and so is one that set aside this share of a belt's readings as too long
     constexpr unsigned long SPIRAL_PROGRESS_MS = 5000;    // one progress line this often while it moves
     constexpr int           SPIRAL_LOSSES      = int(SpiralSweep::Loss::COUNT);
     // Char arrays, not pointers: a table of pointers lands in RAM on this build
@@ -1640,6 +1641,9 @@ static void logSpiralProgress(SpiralRun& run, const SpiralOutput& out, const flo
     }
     if (fa.estimates() > 0) {
         n += snprintf(buf + n, size - n, ", fit %.2f mm", fa.estimateRms());
+        if (fa.estimateSetAside() >= 0.005) {
+            n += snprintf(buf + n, size - n, " (%.0f %% set aside)", 100 * fa.estimateSetAside());
+        }
     } else {
         n += snprintf(buf + n, size - n, ", no estimate yet");
     }
@@ -1670,6 +1674,28 @@ static void logSpiralProgress(SpiralRun& run, const SpiralOutput& out, const flo
     run.seenKept   = sweep.keptTicks();
     for (int i = 0; i < SPIRAL_LOSSES; i++) {
         run.seenLost[i] = sweep.lostTicks(SpiralSweep::Loss(i));
+    }
+}
+
+// What the final fit came to, and how often each belt read too long for the others: it hung slack, or its arm stuck and
+// didn't point at the anchor
+static void logSpiralFit(SpiralRun& run) {
+    const SpiralFindAnchors& fa = run.fa;
+    const double*            p  = fa.params();
+    log_info("Spiral Find Anchors fit: rms=" << fa.finalRms() << "mm max=" << fa.finalMaxResidual()
+                                             << "mm samples=" << fa.sweep().sampleCount() << " converged=" << fa.finalConverged()
+                                             << " arm tension errors (kg): TL " << p[5] << " TR " << p[6] << " BL " << p[7] << " BR "
+                                             << p[8]);
+    int worst = 0;
+    int n     = snprintf(run.line, sizeof(run.line), "Spiral Find Anchors: readings set aside as too long:");
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        worst = fa.finalTooLong(arm) > fa.finalTooLong(worst) ? arm : worst;
+        n += snprintf(run.line + n, sizeof(run.line) - n, "%s %s %.0f %%", arm ? "," : "", SPIRAL_ARM_NAMES[arm], 100 * fa.finalTooLong(arm));
+    }
+    if (fa.finalTooLong(worst) >= SPIRAL_WARN_LONG) {
+        log_warn(run.line << ". The " << SPIRAL_ARM_NAMES[worst] << " arm may be sticking, or its belt hangs slack at times");
+    } else {
+        log_info(run.line);
     }
 }
 
@@ -1944,6 +1970,9 @@ void Calibration::spiral_loop() {
     if (fa.status() == SpiralFindAnchors::Status::Done) {
         spiralFinish();
     } else if (fa.status() == SpiralFindAnchors::Status::Failed) {
+        if (fa.finalPlainRms() > 0) {
+            logSpiralFit(*spiral);
+        }
         spiralFail(fa.failure());
     }
 }
@@ -1953,12 +1982,11 @@ void Calibration::spiralFinish() {
     auto               kinematics = getKinematics();
     const double*      p          = fa.params();
     const int          n          = fa.sweep().sampleCount();
-    log_info("Spiral Find Anchors fit: rms=" << fa.finalRms() << "mm max=" << fa.finalMaxResidual() << "mm samples=" << n
-                                             << " converged=" << fa.finalConverged() << " arm tension errors (kg): TL " << p[5] << " TR "
-                                             << p[6] << " BL " << p[7] << " BR " << p[8]);
+    logSpiralFit(*spiral);
     logSpiralClbm();
 
-    if (!kinematics || !fa.finalConverged() || fa.finalRms() > FITNESS_RMS_FAIL_MM || fa.finalMaxResidual() > FITNESS_MAX_RES_FAIL_MM) {
+    // Lengths that fit no anchors have failed the run already (SpiralFindAnchors::misfit())
+    if (!kinematics || !fa.finalConverged()) {
         log_error("Find Anchors completed but final fit failed quality gates; anchors NOT saved");
         Maslow.stopMotors();
         resetCalibrationState();  // frees the spiral too

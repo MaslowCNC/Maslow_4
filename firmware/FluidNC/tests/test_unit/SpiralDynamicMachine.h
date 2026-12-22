@@ -10,7 +10,10 @@
 //  - a belt paying out sticks now and then for a moment. In the traces of 2026-11-24 and 2026-12-22 the held belts are over
 //    0.35 mm further behind than their loop explains up to 20 % of the time, once or twice a second. That alone drives
 //    their planned extra tension up: without it, machines that look like a real run that finished never finish here;
-//  - the sled moves only when the belts together pull harder than its sliding friction.
+//  - the sled moves only when the belts together pull harder than its sliding friction;
+//  - with armStickKgMm, an arm stays where it is until its belt pulls across it hard enough, then turns until half of that is
+//    left. Until then the belt goes round a corner: at 10 degrees it reads 2 mm too long for a straight line, at 15 more
+//    than 4. The recording of the run of 2026-12-22 15:06 fits best with about 350 kg mm (3.5 Nm) for TR.
 #pragma once
 
 #include <algorithm>
@@ -33,6 +36,7 @@ namespace spiraltest {
         double breakawayKg = 2.5;
         double lossKg[4]   = { 1, 1, 1, 1 };  // a pulling arm's tension is this much under what its current says
         double sticksPerS  = 0.3;             // how often a belt paying out sticks, for 40-120 ms
+        double armStickKgMm[4] = {};              // what it takes to turn an arm; 0: it always points at its anchor
         double x = 0, y = 0;                  // the sled
 
         struct Arm {
@@ -45,6 +49,8 @@ namespace spiraltest {
             double wait      = 0;  // s until the motor answers a change of direction, or the belt comes loose
             double nextStick = 0;  // s
             int    direction = 0;
+            double angle     = 0;  // where the arm points, rad (with armStickKgMm)
+            bool   turning   = false;
         } arm[4];
 
         std::mt19937                     rng { 5 };
@@ -54,16 +60,20 @@ namespace spiraltest {
         double anchorX(int i) const { return i == 0 ? P[0] : i == 1 ? P[2] : i == 3 ? P[4] : 0; }
         double anchorY(int i) const { return i == 0 ? P[1] : i == 1 ? P[3] : 0; }
         double distance(int i) const { return std::hypot(x - anchorX(i), y - anchorY(i)); }
+        // The belt's way from the sled's centre: along the arm, then straight to the anchor
+        double endX(int i) const { return x + armExt * std::cos(arm[i].angle); }
+        double endY(int i) const { return y + armExt * std::sin(arm[i].angle); }
+        double way(int i) const {
+            return armStickKgMm[i] > 0 ? armExt + std::hypot(anchorX(i) - endX(i), anchorY(i) - endY(i)) : distance(i);
+        }
         double stiffness(int i) const { return 10194 / std::max(distance(i) - armExt, 100.0); }  // kg/mm
         double stretch9(int i) const { return 9 / stiffness(i) + toeMm / 2; }                    // readings are exact at 9 kg
         double tensionAt(int i, double belt) const {
-            const double e = distance(i) - belt + stretch9(i), k = stiffness(i);
+            const double e = way(i) - belt + stretch9(i), k = stiffness(i);
             return e <= 0 ? 0 : e < toeMm ? k * e * e / (2 * toeMm) : k * (e - toeMm / 2);
         }
         // Belt hanging loose, between the arm and the anchor and inside the arm
-        double slack(int i) const {
-            return std::max(0.0, arm[i].belt - distance(i) - stretch9(i)) + std::max(0.0, arm[i].spool - arm[i].belt);
-        }
+        double slack(int i) const { return std::max(0.0, arm[i].belt - way(i) - stretch9(i)) + std::max(0.0, arm[i].spool - arm[i].belt); }
 
         // The sled at (px, py) with every belt tight
         void place(double px, double py, double kg = 10) {
@@ -71,6 +81,7 @@ namespace spiraltest {
             y = py;
             for (int i = 0; i < 4; i++) {
                 arm[i]         = Arm();
+                arm[i].angle   = std::atan2(anchorY(i) - y, anchorX(i) - x);
                 arm[i].belt    = distance(i) + stretch9(i) - toeMm / 2 - kg / stiffness(i);
                 arm[i].spool   = arm[i].belt;
                 arm[i].tension = tensionAt(i, arm[i].belt);
@@ -101,9 +112,11 @@ namespace spiraltest {
                 double fx = 0, fy = 0;
                 for (int i = 0; i < 4; i++) {
                     drive(i, pwm[i], h);
-                    const double D = distance(i);
-                    fx += arm[i].tension * (anchorX(i) - x) / D;
-                    fy += arm[i].tension * (anchorY(i) - y) / D;
+                    turn(i, h);
+                    const bool   sticks = armStickKgMm[i] > 0;
+                    const double dx = anchorX(i) - (sticks ? endX(i) : x), dy = anchorY(i) - (sticks ? endY(i) : y), D = std::hypot(dx, dy);
+                    fx += arm[i].tension * dx / D;
+                    fy += arm[i].tension * dy / D;
                 }
                 const double f = std::hypot(fx, fy);
                 if (f > frictionKg * (std::hypot(_vx, _vy) > 0.2 ? 1 : stiction)) {
@@ -119,6 +132,19 @@ namespace spiraltest {
 
     private:
         double _vx = 0, _vy = 0;
+
+        void turn(int i, double h) {
+            Arm& a = arm[i];
+            if (armStickKgMm[i] <= 0) {
+                return;
+            }
+            const double off    = std::remainder(std::atan2(anchorY(i) - endY(i), anchorX(i) - endX(i)) - a.angle, 2 * M_PI);
+            const double moment = std::fabs(a.tension * armExt * std::sin(off)), stops = 0.5 * armStickKgMm[i];
+            a.turning = moment > (a.turning ? stops : armStickKgMm[i]);
+            if (a.turning) {
+                a.angle += (off > 0 ? 1 : -1) * std::min(8.0, (moment - stops) / 12) * h;
+            }
+        }
 
         void drive(int i, double pwm, double h) {
             Arm&         a = arm[i];
@@ -163,7 +189,7 @@ namespace spiraltest {
             const double loose = a.spool - a.belt;  // inside the arm
             if (loose > 0 && a.tension > 0.3) {
                 a.belt += std::min(loose, (a.tension - 0.3) / std::max(2.0, stiffness(i) / 2));  // drawn out by the sled
-            } else if (loose > 0 && a.speed > 0 && a.belt - distance(i) - stretch9(i) < pushMm) {
+            } else if (loose > 0 && a.speed > 0 && a.belt - way(i) - stretch9(i) < pushMm) {
                 a.belt += std::min(loose, a.speed * h);  // pushed out by the motor
             }
             a.tension = tensionAt(i, a.belt);

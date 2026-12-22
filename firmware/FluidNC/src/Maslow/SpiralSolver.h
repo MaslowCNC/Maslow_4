@@ -46,11 +46,21 @@ struct SpiralSolverConfig {
     float stretchPerKgPerMm = 9.81f / 100000.f;  // g / EA: mm of stretch per kg of tension per mm of belt
     int   tensionTerms      = 8;                 // 0; 4: each arm's tension error; 8: and its drift over the run
     float priorKg           = 2.0f;              // the size expected for an arm's error (kg) and its drift (kg per 1000 s)
-    float residualMm        = 0.15f;             // a typical residual, to weigh that prior against the data
+    // How much that prior weighs against the data: priorKg costs as much as one reading this far off (mm). The errors of
+    // readings that follow each other go together, so hundreds of them say much less than their number suggests. At 0.15
+    // the terms soaked up slack belts and stuck arms instead (36vmaslow.local, 2026-12-22: -17 to -32 kg, for a frame
+    // about 6 mm too narrow and 6 mm too tall, which left the belts loose at the top left).
+    float residualMm = 1.0f;
     // How strongly the frame is taken for a rectangle (mm of residual per mm that TL is off x = 0, TR off BR's x and the
     // two top anchors are apart in height). 0: not at all. Part of a small ring can't tell the five numbers apart, and
     // without this the fit can settle on a frame hundreds of mm wrong.
     float rectangleWeight = 0;
+    // A belt often reads too long: it hangs slack, or its arm sticks and doesn't point at the anchor. It hardly ever reads
+    // too short, only by its stretch. A reading this much longer than the others allow counts for a quarter, and one further
+    // off for less and less (Geman-McClure); shortMm does the same for one that is too short. Each fit starts from where a
+    // plain one gets to. 0 for both: only the plain fit.
+    float longMm  = 1.0f;
+    float shortMm = 3.0f;
 };
 
 class SpiralSolver {
@@ -59,12 +69,14 @@ public:
     static constexpr int MAX_PARAMS    = 13;  // + 4 arm tension errors (kg) + 4 drifts (kg per 1000 s)
     static constexpr int MIN_SAMPLES   = 8;
     static constexpr int CHUNK         = 32;  // samples summed in float before they join the double totals
+    static constexpr int RECENT        = 96;  // the latest samples, about a lap: see recentSetAside()
 
     void configure(const SpiralSolverConfig& config);
     int  paramCount() const { return _np; }
 
     // Begins a solve over samples[0, n) starting from params (paramCount() values: the five anchor coordinates, then
     // the tension terms). The solver updates the samples' warm starts and nothing else. False if n is too small.
+    // maxIterations: for the plain fit, and again for the one with readings set aside.
     bool start(SpiralSample* samples, int n, const double* params, int maxIterations);
 
     // Processes at most `budget` samples (plus the small matrix work between passes). True once the solve is done.
@@ -72,10 +84,14 @@ public:
 
     bool          finished() const { return _phase == Phase::Done; }
     bool          converged() const { return _converged; }
-    int           iterations() const { return _iterations; }
+    int           iterations() const { return _iterations; }  // of the last fit: a plain one, then one with readings set aside
     int           sampleCount() const { return _n; }
     const double* params() const { return _p; }  // the best parameters found
-    double        rms() const;                   // rms of the distance residuals at params(), mm
+    double        rms() const;                   // rms of the distance residuals at params(), mm, each as much as it counts
+    double        plainRms() const;              // and with every reading counting in full
+    double        tooLong(int belt) const;       // the share of a belt's readings set aside as too long: more than longMm
+    double        setAside() const;              // the share of all readings that count for less than a quarter
+    double        recentSetAside(int belt) const;  // that share of a belt's last RECENT readings; 0 with fewer samples
     double        maxResidual() const { return _maxResidual; }
     double        cost() const { return _ssr; }  // what the fit minimises: the squared residuals plus the priors (mm^2)
 
@@ -96,8 +112,10 @@ public:
 private:
     enum class Phase { Idle, Pass, Done };
 
+    void placeSled(const float d[4], const float ax[4], const float ay[4], float& x, float& y, float weight[4]) const;
     void accumulate(SpiralSample& s, const float* p);
     void flushChunk();
+    void beginFit(bool weighing);
     void beginPass(bool trial);
     void passDone();
     void solveStep();
@@ -112,6 +130,7 @@ private:
     bool               _converged  = false;
     Phase              _phase      = Phase::Idle;
     bool               _trial      = false;  // the pass in progress evaluates _pt rather than _p
+    bool               _weighing   = false;  // readings that don't fit are set aside; first comes a plain fit
     int                _next       = 0;      // the next sample of the pass in progress
     double             _lambda     = 0;
     double             _stepNorm   = 0;
@@ -122,15 +141,22 @@ private:
     // Reduced system at _p: S (row-major), g, and the sums of squares (with and without the prior)
     double _sysS[MAX_PARAMS * MAX_PARAMS] = {};
     double _sysG[MAX_PARAMS]              = {};
-    double _ssr = 0, _dataSsr = 0, _maxResidual = 0;
+    double _ssr = 0, _maxResidual = 0;
+
+    // Sums over the readings: what the fit minimises, the weights, the squared residuals times those and as they are
+    enum { COST, WEIGHT, WEIGHTED, PLAIN, SUMS };
+    double _data[SUMS]   = {};  // at _p
+    int    _longCount[4] = {}, _recentCount[4] = {}, _shortCount = 0;
 
     // Totals of the pass in progress, and the float chunk being summed
     double _aS[MAX_PARAMS * MAX_PARAMS] = {};
     double _ag[MAX_PARAMS]              = {};
-    double _aSsr = 0, _aMax = 0;
+    double _aSum[SUMS]                  = {};
+    float  _aMax                        = 0;
+    int    _aLong[4] = {}, _aRecent[4] = {}, _aShort = 0;
     float  _cS[MAX_PARAMS * MAX_PARAMS] = {};
     float  _cg[MAX_PARAMS]              = {};
-    float  _cSsr                        = 0;
+    float  _cSum[SUMS]                  = {};
     int    _cCount                      = 0;
 
     bool   _haveCov                           = false;
