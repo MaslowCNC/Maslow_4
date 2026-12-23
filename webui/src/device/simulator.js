@@ -696,7 +696,7 @@ export function createSimulator() {
   // bottom motors as the sled moves, and now and then one motor spikes (a hard plunge, a snag) with a belt error.
   const BUSY = [1, 3, 5, 6, 8];
   let spike = null;   // { arm, ticks } while one motor spikes
-  setInterval(() => {
+  const ticking = setInterval(() => {
     if (!s.connected) return;
     const moving = BUSY.includes(s.maslow) || s.job || s.motion;
     let mc, be = [0, 0, 0, 0], job = s.job;
@@ -718,6 +718,7 @@ export function createSimulator() {
     const [tl, tr, bl, br] = mc.map((v) => Math.max(0, Math.min(4095, Math.round(v))));
     set({ motorCurrent: { tl, tr, bl, br }, beltError: be, job });
   }, 200);
+  ticking.unref?.();   // in the tests (Node), so a test file that made a simulator can finish
 
   return {
     getState: () => s,
