@@ -122,7 +122,8 @@ public:
     static constexpr int           MIN_WINDOW_TICKS = 5;
     static constexpr float         START_MM_S       = 2.0f;  // a held belt has all of holdStartPwm from this speed on
     static constexpr float         SLIP_S           = 1.0f;  // a pulling belt's run from the path's rate is summed over this long
-    // and how far it has fallen behind since it began to pull is forgotten over this long: a belt that crawls goes slack slowly
+    // and how far it has fallen behind since it began to pull is forgotten over this long (once this run has an estimate of the
+    // anchors): a belt that crawls goes slack slowly
     static constexpr float LOOSE_S  = 10.0f;
     static constexpr float LOOSE_MM = 4.0f;  // no data past this
 
@@ -217,6 +218,7 @@ private:
     float _heldTheta = 0;  // angle travelled while held at the allowed ring
     int   _forced    = 0;
     bool  _mayForce  = true;
+    bool  _fitted    = false;  // the anchors in use are an estimate from this run
     float _strain    = 0;  // 0..1: how far the pulls' limits have moved to the _WAIT ones
     float _laps      = 0;
     float _lx0 = 0, _ly0 = 0, _lx1 = 0, _ly1 = 0, _lLen = 0, _lPos = 0;  // lead-in / lead-out line

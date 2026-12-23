@@ -138,6 +138,7 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
     _heldTheta          = 0;
     _forced             = 0;
     _mayForce            = true;
+    _fitted              = false;
     _laps               = 0;
     _rhoAllowed         = std::min(1.0f, _rho0 + 2 * _cfg.growStep);
 
@@ -301,6 +302,7 @@ bool SpiralSweep::setAnchors(const double anchors[5]) {
     for (int i = 0; i < 5; i++) {
         _a[i] = anchors[i];
     }
+    _fitted = true;
     return true;
 }
 
@@ -572,9 +574,10 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         // How far the belt has run from the path's rate over the last second or so (> 0: left behind, going slack)
         _slip[i] += (d[i] - _dLast[i]) - (D[i] - Dbefore);
         _slip[i] -= _slip[i] * std::min(1.0f, dt / SLIP_S);
-        // (On the first ring, with the frame still unknown, a taut belt runs from the path's rate too)
+        // (Until this run has an estimate of its own, a taut belt runs from the path's rate too: by up to 0.45 mm/s on a Mini
+        // whose stored anchors are 20 mm off)
         _loose[i] = _pull[i] ? std::max(-1.0f, _loose[i] + (d[i] - _dLast[i]) - (D[i] - Dbefore)) : 0.0f;
-        _loose[i] -= _loose[i] * std::min(1.0f, dt / (_mayForce ? LOOSE_S : SLIP_S));
+        _loose[i] -= _loose[i] * std::min(1.0f, dt / (_fitted ? LOOSE_S : SLIP_S));
         _dLast[i] = d[i];
     }
 

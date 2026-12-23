@@ -744,6 +744,27 @@ TEST(SpiralSweep, NoBeltPullsWhileThePathDragsItOut) {
     }
 }
 
+// Stored anchors 20 mm off: until the first estimate, tight belts run from the path's rate, and over several seconds that adds
+// up to more than the slack that spoils the data. Their data must count all the same, or there never is an estimate (8 of 576
+// simulated runs stopped that way, 2026-12-22).
+TEST(SpiralSweep, TightBeltsDoNotLookSlackWhileTheStoredAnchorsAreOff) {
+    int least = 1000;
+    for (const double* frame : { MINI, WIDE }) {
+        for (int signs = 0; signs < 32; signs++) {
+            double stored[5];
+            for (int i = 0; i < 5; i++) {
+                stored[i] = frame[i] + (signs >> i & 1 ? 20 : -20);
+            }
+            Harness h(frame, stored);
+            h.begin(false);
+            while (h.tick() && h.sweep.laps() < 1.0f) {}
+            ASSERT_FALSE(h.sweep.failed()) << h.sweep.failure();
+            least = std::min(least, h.sweep.sampleCount());
+        }
+    }
+    EXPECT_GE(least, 30);  // the first estimate takes 20
+}
+
 // What the held belts' motors get: the drive that pays out as fast as the path wants, none for a belt that comes in
 TEST(SpiralSweep, HeldBeltsAreDrivenAtThePathsSpeed) {
     Harness h(MINI, MINI);
