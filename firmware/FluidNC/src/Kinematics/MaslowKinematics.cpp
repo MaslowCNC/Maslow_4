@@ -443,6 +443,14 @@ namespace Kinematics {
                                         << ": belt lengths will be wrong. Set kinematics/MaslowKinematics/encoderTeeth to "
                                         << expectedTeeth);
         }
+        const float tlZ = anchor_location[_TL][Coord_Z], trZ = anchor_location[_TR][Coord_Z];
+        const float blZ = anchor_location[_BL][Coord_Z], brZ = anchor_location[_BR][Coord_Z];
+        if (expectedTeeth == 35 && BeltGeometry::armSpan(tlZ, trZ, blZ, brZ) > BeltGeometry::MINI_ARM_SPAN_MAX) {
+            log_warn("The arm heights (tlZ " << tlZ << ", trZ " << trZ << ", blZ " << blZ << ", brZ " << brZ
+                                             << ") are a full-size Maslow's. A Mini's arms are only 13 mm apart, so belts will be loose in "
+                                                "some corners and too tight in others. Set how far each belt at its arm is above the same "
+                                                "belt at its anchor, then find the anchors again");
+        }
         log_debug("Center coordinates recalculated after configuration load: X=" << _centerX << " Y=" << _centerY);
     }
 

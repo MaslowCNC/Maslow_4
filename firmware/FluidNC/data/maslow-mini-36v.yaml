@@ -41,24 +41,27 @@ sdcard:
 
 kinematics:
   MaslowKinematics:
+    # tlZ, trZ, blZ, brZ: how far each belt at its arm is above the same belt at its anchor, in mm. A Mini's arms are 13 mm
+    # apart, but which one is the lowest depends on how the machine was put together, so check yours. Wrong heights leave a
+    # belt loose in one corner of the work area.
     tlX: 139.199997
     tlY: 3230.600098
-    tlZ: 100.000000
+    tlZ: 29.500000
     trX: 4308.899902
     trY: 3230.699951
-    trZ: 56.000000
+    trZ: 16.500000
     blX: 0.000000
     blY: 0.000000
-    blZ: 34.000000
+    blZ: 55.500000
     brX: 4340.399902
     brY: 0.000000
-    brZ: 78.000000
+    brZ: 42.500000
     beltEndExtension: 30.000000
-    armLength: 123.400002
+    armLength: 121.000000
     beltToothSpacing: 1.998800
-    encoderTeeth: 22.000000
+    encoderTeeth: 35.000000
     maxSegmentLength: 5.000000
-    fixedZ: false
+    fixedZ: true
 
 axes:
   shared_stepper_disable_pin: NO_PIN

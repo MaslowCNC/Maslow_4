@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 // A belt runs from its anchor to the end of its arm. The two are at different heights, so the belt is longer than the
@@ -16,6 +17,15 @@ namespace BeltGeometry {
     // move with the router (Maslow Mini), so the router's Z doesn't count.
     inline float armToAnchorHeight(float anchorZ, float stackZ, float routerZ, bool fixedZ) {
         return anchorZ + stackZ + (fixedZ ? 0.0f : routerZ);
+    }
+
+    // The four arms sit on top of each other: a full-size Maslow's are 22 mm apart (66 mm from the lowest to the highest),
+    // a Mini's 13 mm (39 mm). A Mini that still has the full-size machine's heights makes belts up to 1 cm too long in one
+    // corner of its work area and pulls them tight in others (36vmaslow.local, 2026-12-22).
+    constexpr float MINI_ARM_SPAN_MAX = 50;
+
+    inline float armSpan(float tlZ, float trZ, float blZ, float brZ) {
+        return std::max({ tlZ, trZ, blZ, brZ }) - std::min({ tlZ, trZ, blZ, brZ });
     }
 
     // Belt length for an XY distance from the anchor to the router's center. armExt is the arm plus the belt end extension.

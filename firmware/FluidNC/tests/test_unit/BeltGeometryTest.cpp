@@ -1,6 +1,9 @@
 // Tests for BeltGeometry.h: measuring a belt and moving it have to agree on how high its arm is above its anchor.
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <string>
+
 #include "Kinematics/BeltGeometry.h"
 
 namespace {
@@ -42,4 +45,39 @@ TEST(BeltGeometry, FixedArmsKeepTheirBeltsWhenTheRouterMoves) {
 
 TEST(BeltGeometry, ABeltTooShortForTheHeightHasNoDistance) {
     EXPECT_FLOAT_EQ(BeltGeometry::xyFromLength(99, ARM_EXT, 100), 0);
+}
+
+namespace {
+    // One number from the kinematics section of a default config file
+    float fromTemplate(const char* file, const std::string& key) {
+        std::ifstream in(std::string("FluidNC/data/") + file);  // pio runs the tests in firmware/
+        std::string   line;
+        while (std::getline(in, line)) {
+            const size_t at = line.find_first_not_of(' ');
+            if (at != std::string::npos && line.compare(at, key.size() + 1, key + ":") == 0) {
+                return std::stof(line.substr(at + key.size() + 1));
+            }
+        }
+        return NAN;
+    }
+
+    float templateArmSpan(const char* file) {
+        return BeltGeometry::armSpan(
+            fromTemplate(file, "tlZ"), fromTemplate(file, "trZ"), fromTemplate(file, "blZ"), fromTemplate(file, "brZ"));
+    }
+}
+
+// The Mini's files were copied from the full-size Maslow's once, arm heights, arm length and encoder teeth included
+TEST(BeltGeometry, EachMachineStartsFromItsOwnArms) {
+    if (std::isnan(fromTemplate("maslow-m4.yaml", "tlZ"))) {
+        GTEST_SKIP() << "the default configs aren't where they are expected";
+    }
+    EXPECT_NEAR(templateArmSpan("maslow-m4.yaml"), 66, 1);
+    for (const char* mini : { "maslow-mini.yaml", "maslow-mini-36v.yaml" }) {
+        EXPECT_LT(templateArmSpan(mini), BeltGeometry::MINI_ARM_SPAN_MAX) << mini;
+        EXPECT_GT(templateArmSpan(mini), 30) << mini;
+        EXPECT_FLOAT_EQ(fromTemplate(mini, "armLength"), 121) << mini;
+        EXPECT_FLOAT_EQ(fromTemplate(mini, "encoderTeeth"), 35) << mini;
+    }
+    EXPECT_GT(templateArmSpan("maslow-m4.yaml"), BeltGeometry::MINI_ARM_SPAN_MAX);
 }
