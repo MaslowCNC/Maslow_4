@@ -21,6 +21,7 @@ namespace {
     const double SQUARE[5] = { 5, 820, 790, 812, 800 };
     const double SKEWED[5] = { -40, 1010, 1500, 960, 1430 };  // further off a rectangle than any frame measured so far
     const double LARGE[5]  = { 12, 2300, 3611, 2304, 3611 };  // a full-size Maslow's
+    const double LARGEST[5] = { 12, 3238, 4335, 3219, 4347 };  // and about the largest one in use
 
     double widthOf(const double* p) {
         return ((p[2] - p[0]) + p[4]) / 2;
@@ -63,6 +64,7 @@ namespace {
         double                    slackSeconds   = 0;               // with more than 5 mm of a belt loose
         double                    params[5]      = {};
         double                    rms            = 0;
+        bool                      rough          = false;  // it came with the warning
         double                    speed = 0, speedSd = 0;  // of the sled on the spiral, mm/s
         int                       halts         = 0;       // times it slowed to a third of the path's speed there
         double                    spiralSeconds = 0;
@@ -160,6 +162,7 @@ namespace {
         r.status  = fa.status();
         r.failure = fa.failure();
         r.rms     = fa.finalRms();
+        r.rough   = fa.roughFit();
         for (int i = 0; i < 5; i++) {
             r.params[i] = fa.params()[i];
         }
@@ -240,8 +243,30 @@ TEST(SpiralUnknownFrame, FindsAFullSizeFrame) {
     EXPECT_LT(off, 3);
 }
 
-TEST(SpiralUnknownFrame, AllowsLongBeltsALooserFirstFit) {
-    auto limit = [](const double* frame, float armExtMm) {
+// Good runs end with a rougher fit on a large frame. At the Mini's 0.5 mm, this one came with the warning to check the settings.
+TEST(SpiralUnknownFrame, SaysNothingOfAGoodFitOnALargeFrame) {
+    const Outcome r = run(LARGEST, 150, -120, 0, 3000, [](DynamicMaslow& m) {
+        m.mmPerRev   = 43.975;
+        m.adcPerPwm  = 16;
+        m.frictionKg = 4;
+        m.sticksPerS = 1;
+        m.lossKg[0]  = 0;
+        m.lossKg[1] = m.lossKg[2] = 3;
+        m.lossKg[3]               = 6;
+    });
+    ASSERT_EQ(r.status, SpiralFindAnchors::Status::Done) << "after " << r.seconds << " s, lap " << r.laps << ": " << r.failure;
+    const double w = widthOf(LARGEST), h = heightOf(LARGEST), off = spiraltest::distortion(LARGEST, r.params, w / 2, h / 2, 0.6 * w, 0.6 * h);
+    printf("  largest: %.1f min, fit rms %.2f mm, distortion %.2f mm rms\n", r.seconds / 60, r.rms, off);
+    EXPECT_LT(off, 3);
+    EXPECT_GT(r.rms, 0.5);
+    EXPECT_FALSE(r.rough);
+}
+
+TEST(SpiralUnknownFrame, AllowsLongBeltsALooserFit) {
+    struct Limits {
+        float first, warn;
+    };
+    auto limits = [](const double* frame, float armExtMm) {
         // From the guess: a square with the frame's diagonal
         const double            side      = std::hypot(widthOf(frame), heightOf(frame)) / std::sqrt(2.0);
         const double            square[5] = { 0, side, side, side, side };
@@ -252,12 +277,15 @@ TEST(SpiralUnknownFrame, AllowsLongBeltsALooserFirstFit) {
         cfg.solver.armExtMm = armExtMm;
         fa.configure(cfg);
         fa.begin(0, d, d, square, samples, 1);
-        return fa.firstRmsLimit();
+        return Limits { fa.firstRmsLimit(), fa.warnRmsLimit() };
     };
     for (const double* mini : { WIDE, TALL, SQUARE }) {
-        EXPECT_FLOAT_EQ(limit(mini, 151), 0.7f);  // no looser than the recordings of two Minis need
+        EXPECT_FLOAT_EQ(limits(mini, 151).first, 0.7f);  // no looser than the recordings of two Minis need
+        EXPECT_FLOAT_EQ(limits(mini, 151).warn, 0.5f);
     }
-    EXPECT_NEAR(limit(LARGE, 153.4f), 1.3, 0.05);
+    EXPECT_NEAR(limits(LARGE, 153.4f).first, 1.3, 0.05);
+    EXPECT_NEAR(limits(LARGE, 153.4f).warn, 0.71, 0.02);
+    EXPECT_NEAR(limits(LARGEST, 153.4f).warn, 0.86, 0.02);
 }
 
 TEST(SpiralUnknownFrame, StopsWhenTheBeltsFitNoFrame) {

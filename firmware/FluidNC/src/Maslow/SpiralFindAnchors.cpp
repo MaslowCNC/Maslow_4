@@ -211,9 +211,18 @@ double SpiralFindAnchors::frameDiagonal() const {
     return std::sqrt(w * w + h * h);
 }
 
-float SpiralFindAnchors::firstRmsLimit() const {
+// How much more 1 kg stretches a belt from the middle of the frame than it does on a Mini (mm)
+float SpiralFindAnchors::extraStretchPerKg() const {
     const float belt = float(frameDiagonal() / 2) - _cfg.solver.armExtMm;
-    return _cfg.firstRmsMm + _cfg.firstRmsKg * _cfg.solver.stretchPerKgPerMm * std::max(belt - _cfg.firstBeltMm, 0.0f);
+    return _cfg.solver.stretchPerKgPerMm * std::max(belt - _cfg.miniBeltMm, 0.0f);
+}
+
+float SpiralFindAnchors::firstRmsLimit() const {
+    return _cfg.firstRmsMm + _cfg.firstRmsKg * extraStretchPerKg();
+}
+
+float SpiralFindAnchors::warnRmsLimit() const {
+    return std::hypot(_cfg.warnRmsMm, _cfg.warnRmsKg * extraStretchPerKg());
 }
 
 bool SpiralFindAnchors::startEstimate(int samples) {

@@ -62,12 +62,12 @@ struct SpiralFindAnchorsConfig {
     // run goes on as usual.
     bool  frameKnown = true;
     float firstRings = 1;
-    // How well that estimate must fit, mm rms: firstRmsMm while a belt from the middle is no longer than firstBeltMm (a Mini's).
-    // A pull that isn't what the current says changes a longer belt's length more, so there the limit grows by what firstRmsKg
-    // stretches the rest of the belt: to 1.3 mm on a 3605 x 2302 mm frame, 1.5 mm on a 4340 x 3230 mm one. At 0.7 mm most
-    // simulated runs on such frames never got going. It is not what tells a right frame from a wrong one: the checks below do.
+    // How well that estimate must fit, mm rms: firstRmsMm while a belt from the middle is no longer than miniBeltMm. A pull that
+    // isn't what the current says changes a longer belt's length more, so there the limit grows by what firstRmsKg stretches
+    // the rest of the belt: to 1.3 mm on a 3605 x 2302 mm frame, 1.5 mm on a 4340 x 3230 mm one. At 0.7 mm most simulated
+    // runs on such frames never got going. It is not what tells a right frame from a wrong one: the checks below do.
     float firstRmsMm    = 0.7f;
-    float firstBeltMm   = 550;
+    float miniBeltMm    = 550;
     float firstRmsKg    = 3;
     float firstSpreadMm = 60;  // how far the sled must have been from side to side and from top to bottom
     // The solver's own error estimate for the first ring, as a part of its radius. In a Mini's recordings the good first
@@ -78,6 +78,13 @@ struct SpiralFindAnchorsConfig {
     int   firstIterations = 160;
     float rectangleWeight = 0.02f;  // 20 mm off a rectangle costs as much as one sample 0.4 mm off
     float noFrameLaps     = 3;      // still no frame after this many laps: stop
+    // The anchors are saved with a warning if the final fit is rougher than this, mm rms: warnRmsMm on a Mini. On a larger frame
+    // good runs fit less well too, so there it is that and what warnRmsKg stretches a belt from the middle beyond miniBeltMm, added
+    // as independent errors are: 0.71 mm on a 3605 x 2302 mm frame, 0.86 mm on a 4340 x 3230 mm one. That leaves the same room as
+    // on a Mini, about a fifth, above the roughest of 60 good runs in simulation. At 0.5 mm most of them came with the warning.
+    // No warning says little: the fit sets aside what doesn't fit, so bad runs and wrong settings mostly end with a good one too.
+    float warnRmsMm = 0.5f;
+    float warnRmsKg = 2.5f;
     // Until this many laps, estimates fit the anchors only: a few dozen samples from part of a lap can't tell an arm's
     // tension error from an anchor shift, and a loose first estimate moves the path
     float armTermsAfterLaps = 1.0f;
@@ -127,6 +134,8 @@ public:
     const double*       params() const { return _params; }  // the latest estimate: anchors, then tension terms
     bool                frameKnown() const { return _frameKnown; }  // false: still close to the centre, the spiral may not grow
     float               firstRmsLimit() const;                      // mm, see SpiralFindAnchorsConfig::firstRmsMm
+    float               warnRmsLimit() const;                       // mm, see SpiralFindAnchorsConfig::warnRmsMm
+    bool                roughFit() const { return _finalRms > warnRmsLimit(); }
     int                 estimates() const { return _estimates; }
     int                 usedEstimates() const { return _used; }  // those the path was moved to
     double              estimateRms() const { return _estimateRms; }
@@ -151,6 +160,7 @@ private:
     void changeHeights(const float from[4], const float to[4]);
 
     double frameDiagonal() const;
+    float  extraStretchPerKg() const;
 
     SpiralFindAnchorsConfig _cfg;
     SpiralSweep             _sweep;

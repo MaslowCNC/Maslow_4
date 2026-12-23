@@ -224,7 +224,7 @@ average instead of 0.12.
   one belt are set aside, the belt is slipping and the run stops.
 - At the end, all four belts hold still while the final fit runs (in slices). It must pass the grid's
   quality gates (converged, rms ≤ 5 mm, worst residual ≤ 15 mm) before the anchors are saved, as today.
-  Above 0.5 mm rms it warns.
+  Above 0.5 mm rms it warns, or a little more [on a large frame](#how-often-it-works-in-the-simulation).
 
 - With each estimate the ring moves to the middle of the frame just found and takes its size (40 % of it, unless you set
   the grid's size). No belt is asked for a jump: the held belts' targets stay where they are, the path carries on from
@@ -327,8 +327,34 @@ The hardest pull on a belt in all of those runs stays the same, 33 kg, except wh
 
 Those last two are bad: 7 and 16 mm off, on the largest frame, with a belt slipping by 0.05 mm/s. That isn't new. From known
 anchors, where this limit plays no part, one run in 24 like that gets through too (7 mm off), and none with a belt that slips twice
-as fast. Nearly all runs on that frame, good ones too, end with the warning that the fit is rougher than 0.5 mm. No full-size Maslow
-has run the spiral yet.
+as fast. No full-size Maslow has run the spiral yet.
+
+This limit does let one mistake through. With a Mini's `encoderTeeth` on a full-size machine, 57 of 96 runs finish instead of 17, with a
+frame 1.5 times too large. The firmware compares that setting with the board when it starts, and says so in the log.
+
+The warning that the final fit is rough had the same problem: at 0.5 mm it came with most good runs on the two largest frames. So its
+limit grows too. It is 0.5 mm on a Mini, and on a larger frame that and what 2.5 kg stretches the rest of a belt from the middle, added as
+independent errors are. That is 15-20 % above the roughest good run on every frame:
+
+| Good runs on | Fit, median and roughest | Limit | Warning at 0.5 mm | Warning at this limit |
+|---|---|---|---|---|
+| the two Minis | 0.31 and 0.42 mm | 0.5 mm | none of 119 | none of 119 |
+| 2440 x 1220 | 0.39 and 0.46 mm | 0.55 mm | none of 57 | none of 57 |
+| 1300 x 2600 | 0.41 and 0.49 mm | 0.57 mm | none of 60 | none of 60 |
+| 3605 x 2302 | 0.53 and 0.60 mm | 0.71 mm | 41 of 59 | none of 59 |
+| 4340 x 3230 | 0.64 and 0.75 mm | 0.86 mm | 59 of 59 | none of 59 |
+
+(In the simulation behind the first table, the roughest good fit on the largest frame is 0.65 mm.)
+
+No warning doesn't mean that all is well. The fit sets aside the readings that don't fit, and what is left nearly always fits. In 2,592
+simulated runs, on eight frames, this warning never came: not with the faults above, nor with wrong `encoderTeeth`, arm lengths or arm
+heights. On the Mini-sized frames it never came at 0.5 mm either. The run of 2026-12-22 14:59 was saved with 0.81 mm and this warning
+because of its arm heights, but by a version that counted every reading in full. What was recorded of it, its last 2 min 40 s, fits to
+0.34 mm now with the same heights. Arms in the wrong order have a check of their own, after the final fit. Nothing notices a wrong arm
+length: 30 mm off, a Mini's moves end up 1.6 mm off instead of 0.3.
+
+Counting every reading in full is no better measure. It tells the four worst simulated runs on large frames (2.2 mm and up) from the good
+ones (2.0 mm at most), but the good run of 2026-12-22 21:19 has 2.4 mm.
 
 Forty machines fitted to the recording of the morning of 2026-12-22 (36vmaslow.local; arms 1.7 to 3 kg weak on average, up to
 6) were harder for that version: 291 of 320 finished from the guess and 151 of 160 from good anchors. With the tension plan as
@@ -359,6 +385,7 @@ character arrays: a table of string pointers lands in RAM on this build.
 | `Spiral Find Anchors: lap L, N samples, fit rms R mm, spiral at P %, tl=(..) tr=(..) brX=..` | every half lap, once an estimate is in use |
 | `Spiral Find Anchors: fitting N samples from M m of path, kept K % (...)` | the sweep is over |
 | `Spiral Find Anchors fit: rms=..mm max=..mm samples=N converged=.. arm tension errors (kg): ..` | the final fit |
+| `Spiral Find Anchors fit rms R mm is high: ...` (warning) | the final fit is rougher than good runs' on a frame of that size |
 | `Spiral Find Anchors: readings set aside as too long: TL 1 %, ...` | with the final fit; a warning from 20 % of one belt's readings |
 | `Spiral Find Anchors: arm heights: with the lowest arm first, the order TR TL BR BL x0.65, ...` | the four orders tried, each against the heights in the config |
 | `Spiral Find Anchors: the arm heights look wrong. ...` (warning) | one of them fits much better |
@@ -517,7 +544,7 @@ measured on a machine:
    held. That the last pull is now kept up there is untested; before, it was where the held belts fell furthest behind.
 3. **The solver's cost on the ESP32-S3:** about 350 multiply-adds and 12 square roots per sample per pass
    (~1,500 with the arm terms) are estimated, not measured. Watch for `Slow ... took N ms` warnings.
-4. **Constants:** the sled's friction (2 kg), the 1.5 mm abort and the 0.5 mm warning come from the bench notes and the
+4. **Constants:** the sled's friction (2 kg), the 1.5 mm abort and a Mini's 0.5 mm warning come from the bench notes and the
    simulation. The belt's stiffness is measured, on one length of belt: 69,850 N (PR #1204). Until 2026-12-23 it was taken as
    100 kN, which nobody had measured. Fitted again with the measured value, the recordings of two Minis move their top anchors by
    up to 1.3 mm and their moves by 0.1-0.2 mm. They fit about equally well with either, so they can't tell which is right.

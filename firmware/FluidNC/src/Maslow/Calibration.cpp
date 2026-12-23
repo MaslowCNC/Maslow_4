@@ -1468,8 +1468,7 @@ namespace {
     constexpr int    SPIRAL_CAPACITY    = 3000;    // samples, one per ~10 mm of path (~1,500 on a 4340 x 3230 frame)
     constexpr int    SPIRAL_FINAL_SLICE = 128;     // final-fit samples per loop, while the belts hold still
     constexpr float  SPIRAL_TRACE_MM    = 50;      // one "Waypoint N coordinates" line (the WebUI's trace) per this much path
-    constexpr double SPIRAL_WARN_RMS_MM = 0.5;     // a fit this rough is saved, with a warning
-    constexpr double SPIRAL_WARN_LONG   = 0.2;     // and so is one that set aside this share of a belt's readings as too long
+    constexpr double SPIRAL_WARN_LONG      = 0.2;  // a fit that set this share of a belt's readings aside as too long comes with a warning
     // The arms are in another order than the config says if the belts fit that one for less than this part of the cost. In six
     // recordings of two Minis the right heights cost at most 1.05 times what the best of the others did, and in the three
     // runs that got far enough to be saved, wrong ones cost at least 1.26 times what the right ones did.
@@ -2064,7 +2063,7 @@ void Calibration::spiralFinish() {
         requestStateChange(EXTENDEDOUT);
         return;
     }
-    if (fa.finalRms() > SPIRAL_WARN_RMS_MM) {
+    if (fa.roughFit()) {
         log_warn("Spiral Find Anchors fit rms " << fa.finalRms() << " mm is high: check encoderTeeth, the arm length and the anchor heights");
     }
 
