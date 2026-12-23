@@ -68,7 +68,7 @@ int MovingPull::fail(const char* why) {
     return 0;
 }
 
-int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float current, float pos) {
+int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float current, float pos, float behindMm) {
     if (!_running) {
         return 0;
     }
@@ -114,6 +114,7 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     // belt that is looser than wanted is driven in at the speed the path needs (to catch up). Otherwise the speed
     // feed-forward follows how fast the belt really comes in, so a belt that has stopped isn't driven harder.
     const bool turning = _speed > TURNING_MM_S;
+    const bool behind  = behindMm > BEHIND_MM;
     float      follow  = std::max(0.0f, speedMmS);
     if (!turning || current >= targetAdc) {
         // Down a step at a time, not at once: the tick after a step up in PWM reads a burst of current whatever the
@@ -134,14 +135,15 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
             _latchHold = std::min(2 * _latchHold, 8 * RETRY_MS);
         }
         _overLatched = true;
-    } else if (current < targetAdc && (turning || now - _latchedAt > _latchHold)) {
-        // Released once the belt turns freely again, or after a wait. A stalled motor's current says nothing about the
-        // belt, so without the wait a belt the latch has just stopped would stay stopped for good while the sled moves
-        // on and it goes slack (a Mini, 2026-11-23: 5.5 s, 35 mm). If the sled really has stopped, each retry tightens
-        // the belt by one breakaway, so the wait doubles each time until the belt has come in again.
+    } else if (current < targetAdc && (turning || behind || now - _latchedAt > _latchHold)) {
+        // Released once the belt turns freely again, once the sled has moved on without it, or after a wait. A stalled
+        // motor's current says nothing about the belt, so without the wait a belt the latch has just stopped would stay
+        // stopped for good while the sled moves on and it goes slack (a Mini, 2026-11-23: 5.5 s, 35 mm). If the sled really
+        // has stopped, each retry tightens the belt by one breakaway, so the wait doubles each time until the belt has come
+        // in again.
         _overLatched = false;
     }
-    if (pos < _latchPos - RETRY_RESET_MM) {
+    if (behind || pos < _latchPos - RETRY_RESET_MM) {
         _latchHold = RETRY_MS;
     }
     if (_overLatched) {
@@ -155,8 +157,8 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     if (turning || _overLatched || speedMmS < NUDGE_SPEED_MM_S) {
         _stallTicks = 0;
         _nudge      = std::max(0.0f, _nudge - 5.0f);
-    } else if (++_stallTicks > NUDGE_AFTER_TICKS) {
-        _nudge = std::min(NUDGE_MAX, _nudge + 1.0f);
+    } else if (++_stallTicks > NUDGE_AFTER_TICKS || behind) {
+        _nudge = std::min(NUDGE_MAX, _nudge + (behind ? NUDGE_BEHIND : 1.0f));
     }
     _pwm      = std::max(0.0f, std::min(PWM_MAX, targetAdc / ADC_PER_PWM + ffSpeed + _trim + _nudge));
     _command  = -int(_pwm + 0.5f);

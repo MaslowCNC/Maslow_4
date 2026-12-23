@@ -127,7 +127,7 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
                 _pulls[i].start(now, pos[i]);
             }
             const float adc = MovingPull::adcForKg(cmd.pullKg[i]);
-            const int   pwm = _pulls[i].update(now, adc, cmd.pullSpeed[i], current[i], pos[i]);
+            const int   pwm = _pulls[i].update(now, adc, cmd.pullSpeed[i], current[i], pos[i], _sweep.slip(i));
             if (_pulls[i].failed()) {
                 fail(BELT_NAMES[i], _pulls[i].failure());
                 holdAll(d);

@@ -52,6 +52,12 @@ public:
     static constexpr int           NUDGE_AFTER_TICKS = 15;
     static constexpr float         NUDGE_MAX         = 25;
     static constexpr float         NUDGE_SPEED_MM_S  = 1.0f;  // the path must expect at least this much
+    // The sled has moved on this far without the belt: it hangs slack, so it isn't too tight whatever its current says. The
+    // latch lets go at once, and standing, the belt is nudged without the wait and by this much per tick: a Mini's motor needs
+    // ~1000 ADC to start even with no load, more than most pulls ask for (36vmaslow.local, 2026-12-22: BR latched, stood for
+    // 4.5 s and was 19 mm slack; in simulation such stands also stopped 1 run in 15, with the sled not following)
+    static constexpr float BEHIND_MM    = 1.0f;
+    static constexpr float NUDGE_BEHIND = 4.0f;
     // While nudged, the current wanted goes up with the PWM, but not past this (~20 kg). It has to stay well over the
     // spiral's largest pull (SpiralSweep::MAX_KG_FRAC_WAIT), or a pull at that limit can't be started from rest at all (a
     // Mini, 2026-11-24, with 1200 here and 14.4 kg there: the turn back came where one pull needs 13 kg even before any
@@ -90,9 +96,10 @@ public:
     void setBeltPerRev(float mmPerRev);
     void start(unsigned long now, float pos);
 
-    // targetAdc: the current to pull at; speedMmS: how fast the belt is expected to come in (>= 0).
+    // targetAdc: the current to pull at; speedMmS: how fast the belt is expected to come in (>= 0); behindMm: how far the
+    // sled has lately moved on without it (SpiralSweep::slip()).
     // Returns the motor command: < 0 in, > 0 out (never, today), 0 off. Acts once per TICK_MS.
-    int update(unsigned long now, float targetAdc, float speedMmS, float current, float pos);
+    int update(unsigned long now, float targetAdc, float speedMmS, float current, float pos, float behindMm = 0);
 
     bool        running() const { return _running; }
     bool        failed() const { return _failure != nullptr; }

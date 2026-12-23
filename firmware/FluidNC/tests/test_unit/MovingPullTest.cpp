@@ -26,10 +26,10 @@ namespace {
         static constexpr double DRAG        = 1;   // kg, gearbox drag while turning
         double                  BREAKAWAY        = 3;   // kg more than the load to start a stopped gearbox
         static constexpr double BACKDRIVE   = 12;  // kg more than the motor's pull to back-drive it
-        static constexpr double ADC_PER_PWM = 16;
+        double                  ADC_PER_PWM      = 16;
         static constexpr double RUN_ADC_PER_MM_S = 910 / 43.975;  // no-load current at speed (free retractions)
 
-        static double stallKg(double pwm) { return std::max(0.0, 0.016 * (ADC_PER_PWM * pwm - 260)); }
+        double        stallKg(double pwm) const { return std::max(0.0, 0.016 * (ADC_PER_PWM * pwm - 260)); }
         double        tension() const { return std::max(0.0, K_BELT * (geo - pos)); }
 
         // command < 0 reels in (PWM)
@@ -175,6 +175,72 @@ TEST(MovingPull, StartsAgainAfterTheLatchStoppedIt) {
     }
     EXPECT_LT(slackMm, 0.5) << "the belt was left " << slackMm << " mm slack";
     EXPECT_GT(arm.tension(), 2.0);
+}
+
+// How far the path leaves a belt behind, as SpiralSweep::slip() says it: summed over about the last second
+struct LeftBehind {
+    double mm = 0, last;
+    explicit LeftBehind(double pos) : last(pos) {}
+    float step(double pos, double pathMmS) {
+        mm += (pos - last) + pathMmS * 0.001;
+        mm -= mm * 0.001;
+        last = pos;
+        return float(mm);
+    }
+};
+
+// The latch lets go at once when the path leaves the belt behind: then it hangs slack and can't be too tight. BR of
+// 36vmaslow.local came in too fast, latched, and was held off for 4.5 s while the sled went on: 19 mm slack
+// (2026-12-22). Each latch in a row doubled the wait, up to 8 s. A Mini's motor, which draws less at a standstill and
+// needs more to start than the bench's.
+TEST(MovingPull, ALatchedBeltThatIsLeftBehindStartsAtOnce) {
+    Arm arm;
+    arm.ADC_PER_PWM = 10;
+    arm.BREAKAWAY   = 6;
+    MovingPull pull;
+    pull.start(0, float(arm.pos));
+    LeftBehind  behind(arm.pos);
+    const float adc     = MovingPull::adcForKg(8);
+    double      slackMm = 0, maxKg = 0;
+    for (unsigned long ms = 1; ms <= 30000; ms++) {
+        const double speed = ms > 2000 ? 8 : 0;
+        arm.geo -= speed * 0.001;
+        // every 3 s the belt runs tight for a moment, long enough to stop it
+        const double current = ms > 3000 && ms % 3000 < 200 ? 2.5 * adc : arm.current;
+        const int    cmd     = pull.update(ms, adc, float(speed), float(current), float(arm.pos), behind.step(arm.pos, speed));
+        ASSERT_FALSE(pull.failed()) << pull.failure();
+        arm.step(cmd, 0.001);
+        slackMm = std::max(slackMm, arm.pos - arm.geo);
+        maxKg   = std::max(maxKg, arm.tension());
+    }
+    EXPECT_LT(slackMm, 10) << "the belt was left " << slackMm << " mm slack";
+    EXPECT_LT(maxKg, 20);
+}
+
+// The sled can also have stopped with the path still going on for a moment: the belt is tight, though the path says that
+// it was left behind. It may be nudged then, by as much as any belt that stands, and no more
+TEST(MovingPull, ATightBeltThatSeemsLeftBehindIsNotPulledMuchHarder) {
+    for (double adcPerPwm : { 10.0, 16.0 }) {
+        Arm arm;
+        arm.ADC_PER_PWM = adcPerPwm;
+        MovingPull pull;
+        pull.start(0, float(arm.pos));
+        LeftBehind  behind(arm.pos);
+        const float adc   = MovingPull::adcForKg(9);
+        double      maxKg = 0;
+        for (unsigned long ms = 1; ms <= 12000; ms++) {
+            if (ms <= 5000) {
+                arm.geo -= 15 * 0.001;
+            }
+            const int cmd = pull.update(ms, adc, 15, float(arm.current), float(arm.pos), behind.step(arm.pos, 15));
+            if (pull.failed()) {
+                break;  // it stands still instead of reeling in: for the spiral to stop at
+            }
+            arm.step(cmd, 0.001);
+            maxKg = std::max(maxKg, arm.tension());
+        }
+        EXPECT_LT(maxKg, 20) << "a 9 kg pull reached " << maxKg << " kg with " << adcPerPwm << " ADC per PWM";
+    }
 }
 
 // A belt standing at its target current against a sticky gearbox, with the path expecting it in (the path is waiting
