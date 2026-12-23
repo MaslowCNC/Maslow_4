@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -361,6 +361,8 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
 - **Vacuum fan tach** (`tools/v1.2_fantach_sch.py`, `tools/v1.2_fantach.py`): CN10 becomes a 4-pin Molex Nano-Fit 2×2
   with the fan's tach on pin 3, wired to U20's PF1 with a pull-up and a filter capacitor. VAC_CONTROL gets a
   pull-down ("Vacuum fan: tach input and a 4-pin connector").
+- **Edge connectors** (`tools/v1.2_connectors.py`): the motor and encoder connectors of the four arms, CN1-CN8, move in
+  from the board edge by about 1 mm and get even spacing ("Edge connectors: 1 mm further in, evenly spaced").
 
 ### Pin checks
 
@@ -759,7 +761,7 @@ resistors both lines need.
     - runs on B.Cu beside VAC_CONTROL's B.Cu run for 12 mm (x -28.1);
     - runs on In2 on its own from (-26.7, 2.8) to the tab. VAC_CONTROL's B.Cu run has no room beside it at two pinch
       points there, and with a higher price on leaving it the route dropped into In2 right under VAC_CONTROL (7 vias).
-      VAC_CONTROL's B.Cu crosses this In2 run once, at (-23.0, -7.7).
+      VAC_CONTROL's B.Cu crosses this In2 run twice, at (-25.3, 1.7) and (-23.0, -7.7).
   - The first route ran on its own, 3 mm west of VAC_CONTROL on In2. That enclosed a strip of the 3V3 plane, which
     the filler removed: In2's main 3V3 piece went from 4512 to 4255 mm². Beside VAC_CONTROL it is 4456 mm².
   - C16 (VCC decoupling, bottom side) has a B.Cu track from its GND pad into the pour and on to the GND via at
@@ -768,6 +770,49 @@ resistors both lines need.
     closer.
   - The new parts' fields are set out as on the board's other 0402s: reference on F.Fab, the rest hidden. CN10's are
     hidden, as on the old CN10. Fields added from Python land visible on the silkscreen, unmirrored.
+
+### Edge connectors: 1 mm further in, evenly spaced (`tools/v1.2_connectors.py`)
+
+CN1-CN8, the JST PA headers of the four arms' motors and encoders (bottom side), stuck out past the board edge, each by
+a different amount, and the gap between an arm's two connectors differed from arm to arm.
+
+- **New places.** Every connector is square to the edge, and the left side mirrors the right:
+
+  | | Centre before | Centre now | Rotation now | Pin row, in from the edge |
+  |---|---|---|---|---|
+  | CN1 / CN2, BL / BR motor | (±26.000, -18.000) | (±25.248, -17.288) | ±124.4 | 2.38 → 3.40 |
+  | CN5, BL encoder | (18.808, -25.732) | (17.986, -24.756) | 144.0 | 2.13 → 3.40 |
+  | CN7, BR encoder | (-18.738, -25.412) | (-17.986, -24.756) | -144.0 | 2.43 → 3.40 |
+  | CN6 / CN3, TL / TR motor | (±32.000, -1.500) | (±30.942, -1.206) | ±105.0 | 2.70 → 3.80 |
+  | CN8, TL encoder | (34.494, 8.102) | (33.660, 8.936) | 105.0 | 2.78 → 3.80 |
+  | CN4, TR encoder | (-34.394, 8.022) | (-33.660, 8.936) | -105.0 | 2.85 → 3.80 |
+
+  - An arm's motor and encoder connectors are 2.5 mm apart at the pin row (2.56 on the round edge). Before: BL 2.63,
+    BR 2.44, TL 1.92, TR 1.82.
+  - They stay in pairs, one pair per arm, with 11.2 mm between the pairs (was 11.7). Spacing all four of a side evenly
+    would take each motor connector 2.9 mm along the edge, away from its driver's outputs, so the drivers would have to
+    be laid out again.
+- **What still reaches the edge.** In JST's drawing (`datasheets/JST_PA.pdf`) the pins are 3.15 mm from the latch face,
+  which looks outwards here, and 2.15 mm from the tall wall. The footprint's outline and the 2-pin 3D model are drawn
+  2.65 mm each way, so they show 0.5 mm less than the real part sticks out.
+  - Headers past the edge: 0.28 to 1.26 mm before. Now 0.1 to 0.7 mm inside it, except one corner each of CN5 and CN7 on
+    the round edge, 0.13 mm outside.
+  - The plug's latch (3.45 mm from the pins): 0.58 to 1.33 mm outside before, now 0.06 mm at most.
+- **What made room:**
+  - **U5, U2 and U3, pin 7 (GND).** Its via sat where the motor connector's pads go now. The three vias and their stubs
+    are gone; pin 7 is tied straight to the exposed pad beside it, which has eight vias. U4's via stays.
+  - **U2 and U3** move in, by 0.4 and 0.3 mm. The connectors are soldered from the top, right beside the drivers. Pin 7
+    is now 0.44 mm (U2) and 0.41 mm (U3) from the motor connector's pads; those are 0.40 mm from each other.
+    Without the move it was 0.05 and 0.2 mm.
+  - **C162**, U4's VM capacitor on the bottom side, was where CN6 goes now. It moves to (27.845, 1.339), rotation -75,
+    along CN6's inner side. Its pads stay outside the r27 contact circle (27.16 at the closest).
+  - **Vias:** SCL0's moves to (-13.50, -21.35), U3's 3V3 via to (-23.90, -2.65), BL IN2's to (28.30, 3.10) and
+    BEAMBREAK's to (-35.525, 13.20).
+  - **Tracks:** VAC_CONTROL (B.Cu) and VAC_TACH (In2) shift by up to 0.5 mm where they pass CN7, U2 and U3. SCL0-3 and
+    SDA0-3 end at the new pads. All 45/90, except PHA2's two B.Cu runs, which were any-angle before: their bend moves
+    from (-24.30, 0.60) to (-23.90, 0.60).
+  - **Pours:** BR and TR OUT1 / OUT2 are redrawn round the new pads, each in one piece and 10 to 19 % larger.
+- The connectors' reference labels stay where they were, just outside the board outline, so they still don't print.
 
 ### Firmware for the v1.2 pinout (not written yet)
 
@@ -801,23 +846,25 @@ resistors both lines need.
   (the fan change's new 3V3 symbol has the same "library not in the configuration" warning as the other 28), 127
   `pin_to_pin`, 1 `no_connect_dangling`. The link change moved two `pin_to_pin` warnings from pins 14/17 to 43/44.
   The fan change took four away (CN10's pins are now passive) and added one (C56 against the new 3V3 symbol).
-- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 186 warnings: v1.1's 192, less the old
-  CN10's six (compared item by item). The new parts add none.
+- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 175 warnings, compared item by item:
+  v1.1's 192, less the old CN10's six and the eleven that the connector move took away (six connector outlines on the
+  board edge, four short TR OUT1 tracks, C162's library mismatch). Nothing new.
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
-- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4456 mm² (v1.1: 4588):
+- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4457 mm² (v1.1: 4588):
   - the old link's In2 runs are gone (+18 mm²);
   - the three sense-ground reroutes slot it (−95 mm²);
-  - VAC_TACH, CN10's new pads and R180's via take 56 mm².
+  - VAC_TACH, CN10's new pads and R180's via take 55 mm².
 
   C44's and C49's 3V3 vias land in it. In2's two GND islands: 622 and 109 mm², as before (the stage island +0.8 mm²,
   where DETECTORLED's via by the column was).
-- **Vias:** 583 → 595.
-  - GND 131 → 136: C49's new GND via, the two stitching vias, and C166's and R180's. C44 uses v1.1's GND via.
+- **Vias:** 583 → 592.
+  - GND 131 → 133: C49's new GND via, the two stitching vias, and C166's and R180's, less the three at pin 7 of U5, U2
+    and U3. C44 uses v1.1's GND via.
   - VAC_CONTROL 3 → 5 (R180's tap), DETECTORLED 6 → 5, TEMP2 5 → 6, VAC_TACH 0 → 4.
   - 3V3 48 → 49 (R179's). BoardCOM1 7 → 7, BoardCOM2 4 → 4, INLA1 2 → 2 (C44's and C49's two old 3V3 vias out, two
     new in).
-- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (the fan change leaves every figure
-  as it was):
+- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (the fan change and the connector move
+  leave every figure as it was):
   - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.01 to +0.02 mV against VSSA.
   - VSSA to the shunt pads: 18.9 → 8.0 mΩ.
   - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.09 / +0.06 / +0.05.
@@ -835,7 +882,10 @@ resistors both lines need.
    - the two stitching vias at (-7.75, 58.00) and (-6.25, 56.50);
    - VAC_CONTROL, TEMP2 and DETECTORLED's new In2 runs, along x -28.9 to -28.25 west of the stage GND island, and
      their ends at (-27.82, 16.44), (-17.74, 10.46) and RT2;
-   - CN10 (the Nano-Fit) on its tab: does the plug clear the case and the neighbouring connectors?
+   - CN10 (the Nano-Fit) on its tab: does the plug clear the case and the neighbouring connectors? CN7 is 0.3 mm closer
+     to it since the connector move;
+   - CN1-CN8 in their new places, against the case;
+   - U2 and U3, moved in, with their OUT1 / OUT2 pours; C162 beside CN6;
    - R179, C166 and R180 beside it, R180's via on VAC_CONTROL, and C16's new GND track;
    - VAC_TACH from U20 pad 6 to C166.
 
@@ -850,7 +900,9 @@ resistors both lines need.
    - the tach's pulses per revolution;
    - that its PWM input reads 3.3 V as high;
    - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
-6. Regenerate `jlcpcb/` only when the board is final.
+6. Move CN1-CN8, C162, U2 and U3 in the CAD (Maslow_Mini's board model) to match, and check the case's openings for the
+   plugs.
+7. Regenerate `jlcpcb/` only when the board is final.
 
 ## Tools
 
@@ -950,6 +1002,10 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
       off a strip of them.
     - Lesson: `FOOTPRINT.SetField()` adds the field visible on the silkscreen, unmirrored. Hide it and move it to the
       Fab layer, or DRC fills up with silk warnings.
+  - `v1.2_connectors.py <dir> [--dry]`: the edge connectors' move, applied after `v1.2_fantach.py` (it asserts on the
+    old positions and copper, so it won't run twice). The new places come from a few constants at the top: each edge's
+    pin-row setback, and the positions along it. The tracks and pours after that are laid by hand for these values, so
+    other values need them worked out again.
   - `v1.2_whatif.py <in> <out> NET:LAYER:x0,y0,x1,y1 ...`: a copy of the board with those runs taken out and the
     zones refilled, for asking the model what moving them would do.
     Grid steps of 0.2-0.3 mm do not resolve narrow necks in the pours. Use `WIN=-46,14,4,78` at 0.15 mm or finer,
