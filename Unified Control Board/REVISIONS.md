@@ -948,9 +948,10 @@ two bodies. Now they stand side by side on one tab, square to the board, as clos
    - that its PWM input reads 3.3 V as high;
    - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
 6. The CAD (Maslow_Mini's board model) was brought to these places on 2026-12-23: CN1-CN8, C162, U2, U3, the front tab
-   with the XT60 and CN10, R179 and C166 (in the open project; not saved yet as of this commit). No opening in the case
-   has to change; the nearest case part is more than 20 mm from the arm connectors. Still open in the CAD: the arm
-   cables' plugs sit 1 to 1.5 mm beside the headers' pins, and the board has no hole for the front bolt.
+   with the XT60 and CN10, R179 and C166. The arm cables' plugs sit on the headers' pins again, at JST's mated height
+   (the end of the plug is 9.9 mm from the board). The project is saved. No opening in the case has to change; the
+   nearest case part is more than 20 mm from the arm connectors. Still open in the CAD: the board has no hole for the
+   front bolt.
 7. Before ordering, try a real fan plug (105308-1204) beside a real XT60 plug: by the drawings they pass with 0.5 mm.
 8. Regenerate `jlcpcb/` only when the board is final.
 
