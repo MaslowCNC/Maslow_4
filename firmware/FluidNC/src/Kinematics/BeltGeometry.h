@@ -42,6 +42,11 @@ namespace BeltGeometry {
         }
     }
 
+    // How stiff the belt is, N: a pull of F makes it longer by F / BELT_AXIAL_STIFFNESS of its length. Measured: 1860.6 mm of
+    // it stretched by 6.06 mm between 6.8 and 30.0 kg, in proportion to the pull (PR #1204).
+    constexpr float BELT_AXIAL_STIFFNESS = 69850;
+    constexpr float BELT_STRETCH_PER_KG  = 9.81f / BELT_AXIAL_STIFFNESS;  // mm per kg per mm of belt: 0.14 mm per kg per metre
+
     // Belt length for an XY distance from the anchor to the router's center. armExt is the arm plus the belt end extension.
     inline float lengthFromXY(float xyDistance, float armExt, float height) {
         const float xyBelt = xyDistance - armExt;

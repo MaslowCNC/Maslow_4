@@ -1463,7 +1463,6 @@ bool Calibration::updateExtendDistanceFromAnchors() {
 //------------------------------------------------------
 
 namespace {
-    constexpr float  BELT_EA_N          = 100000;  // belt stiffness: ~19 kg/mm on the Mini's ~0.55 m belts (BeltPull.h)
     constexpr float  SPIRAL_FRICTION_KG = 2.0f;    // sliding friction of a ~8 kg sled
     constexpr float  SPIRAL_FRAME_FRACTION = 0.2f; // the outer ring: this much of the frame's width and height each way
     constexpr int    SPIRAL_CAPACITY    = 3000;    // samples, one per ~10 mm of path (~1,500 on a 4340 x 3230 frame)
@@ -1763,7 +1762,7 @@ bool Calibration::spiralStart() {
     }
 
     const float armExt  = kinematics->getArmLength() + kinematics->getBeltEndExtension();
-    const float stretch = 9.81f / BELT_EA_N;
+    const float stretch = BeltGeometry::BELT_STRETCH_PER_KG;
     float       cx = 0, cy = 0;
     for (int arm = 0; arm < ARM_COUNT; arm++) {
         cx += 0.25f * kinematics->getAnchorCoord(arm, Coord_X);

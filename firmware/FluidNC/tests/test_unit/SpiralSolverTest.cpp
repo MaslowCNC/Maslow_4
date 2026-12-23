@@ -20,7 +20,7 @@ namespace {
     const double MINI[5]       = { 8.8, 698.9, 1213.3, 698.2, 1209 };  // 36vmaslow.local
     const double MINI_START[5] = { 8.8 + 20, 698.9 - 18, 1213.3 - 15, 698.2 + 22, 1209 + 19 };
     const float  ARM_EXT   = 153.4f;
-    const float  STRETCH   = 9.81f / 100000.f;
+    const float  STRETCH   = BeltGeometry::BELT_STRETCH_PER_KG;
     const float  NO_ERR[4] = { 0, 0, 0, 0 };
 
     std::vector<SpiralSample> makeSamples(int n, const float armErr[4], double noiseMm, unsigned seed, const double* frame = TRUTH) {

@@ -3,7 +3,7 @@
 //
 // It compares a continuous outward spiral (belts kept tight the whole time, anchors re-solved every few seconds)
 // with the stop-and-measure grid, under the arm behaviour measured in docs/arm-behavior.md and BeltPull.h:
-//  - belt stretch: ~19 kg/mm on the Mini's ~0.55 m belts -> EA ~ 100 kN, so compliance = beltLength * g / EA
+//  - belt stretch: EA = 69,850 N, measured (BeltGeometry.h), so compliance = beltLength * g / EA
 //  - current -> tension only holds while a belt is reeling in; arms differ by ~+-1.5 kg; stick-slip sawtooth
 //  - trailing (paying-out) belts cannot be tension-controlled: they are position-controlled, and their
 //    tension is whatever statics (the pulling belts + sled friction) makes it
@@ -701,7 +701,7 @@ const MACHINES = {
 
 const BASE = {
     T0: 9, // kg, the measuring tension tested with Maslow_Measure_Tension
-    EA: 100000, // N (BeltPull.h: ~19 kg/mm on the Mini's ~0.55 m belts)
+    EA: 69850, // N, measured: 1860.6 mm of belt stretched 6.06 mm between 6.8 and 30.0 kg
     eaErr: 0.2, // how well we know EA (fraction, 1 sigma)
     biasKg: 1.5, // current -> tension table error per arm (docs/arm-behavior.md: arms agree within +-1-2 kg)
     driftKg: 0.3, // slow drift of the current->tension relation, kg per sqrt(minute) (gearbox warming)

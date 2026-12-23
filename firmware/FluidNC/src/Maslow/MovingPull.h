@@ -83,8 +83,10 @@ public:
     static constexpr unsigned long STANDING_FAIL_MS = 8000;  // standing this long although nudged: fail
     static constexpr float         TURNING_MM_S     = 1.0f;  // coming in faster than this, the motor is turning
     static constexpr float         SPEED_ALPHA      = 0.3f;  // smoothing of the measured speed, per tick
-    // Reeling in, the belt may not get this much longer than the shortest it has been since the pull began
+    // Reeling in, the belt may not get this much longer than the shortest it has been since the pull began, plus what a drop in
+    // the pull of PAYOUT_LIMIT_KG (from the spiral's strongest to none) takes off its stretch: 1 mm on a Mini, 7 mm at 3 m
     static constexpr float PAYOUT_LIMIT_MM = 5.0f;
+    static constexpr float PAYOUT_LIMIT_KG = 17.0f;
     // The target current moves at most this much per tick (~0.24 kg): a sudden drop in pull of ~5 kg lets a gearbox
     // slide back (docs/arm-behavior.md), and the plan steps when the other pulling belt changes
     static constexpr float         TARGET_SLEW_ADC = 15;

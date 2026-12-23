@@ -45,7 +45,7 @@ struct SpiralSweepConfig {
     float tensionKg         = 9;                 // measuring tension
     float frictionKg        = 2;                 // sliding friction of the sled
     float armExtMm          = 153.4f;            // arm length + belt end extension (stretch compensation)
-    float stretchPerKgPerMm = 9.81f / 100000.f;  // g / EA
+    float stretchPerKgPerMm = BeltGeometry::BELT_STRETCH_PER_KG;  // g / EA
     float windowMm          = 10;                // one sample per this much path
     float takeUpMm          = 1.0f;              // a belt that has just started pulling must come in this far first
     float slackMm           = 3.0f;              // a pulling belt this far off the path's rate within a second: no data

@@ -67,7 +67,7 @@ namespace spiraltest {
         double way(int i) const {
             return armStickKgMm[i] > 0 ? armExt + std::hypot(anchorX(i) - endX(i), anchorY(i) - endY(i)) : distance(i);
         }
-        double stiffness(int i) const { return 10194 / std::max(distance(i) - armExt, 100.0); }  // kg/mm
+        double stiffness(int i) const { return 1 / (BeltGeometry::BELT_STRETCH_PER_KG * std::max(distance(i) - armExt, 100.0)); }  // kg/mm
         double stretch9(int i) const { return 9 / stiffness(i) + toeMm / 2; }                    // readings are exact at 9 kg
         double tensionAt(int i, double belt) const {
             const double e = way(i) - belt + stretch9(i), k = stiffness(i);

@@ -4,6 +4,8 @@
 
 #include "MovingPull.h"
 
+#include "../Kinematics/BeltGeometry.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -67,7 +69,7 @@ int MovingPull::update(unsigned long now, float targetAdc, float speedMmS, float
     _lastPos = pos;
 
     _shortest = std::min(_shortest, pos);
-    if (pos - _shortest > PAYOUT_LIMIT_MM) {
+    if (pos - _shortest > PAYOUT_LIMIT_MM + PAYOUT_LIMIT_KG * BeltGeometry::BELT_STRETCH_PER_KG * std::max(pos, 0.0f)) {
         return fail("pulled out while reeling in");
     }
 

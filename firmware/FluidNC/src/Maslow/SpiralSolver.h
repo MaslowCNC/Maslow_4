@@ -6,6 +6,8 @@
 
 #include <cstdint>
 
+#include "../Kinematics/BeltGeometry.h"
+
 // Anchor solver for the spiral Find Anchors (Maslow_Spiral).
 //
 // The spiral measures while it moves: every ~10 mm of path it stores one averaged sample of the four belt
@@ -42,10 +44,10 @@ struct SpiralSample {
 static_assert(sizeof(SpiralSample) == 48, "SpiralSample is stored by the thousand: keep it at 48 bytes");
 
 struct SpiralSolverConfig {
-    float armExtMm          = 153.4f;            // arm length + belt end extension: the part of a distance that isn't belt
-    float stretchPerKgPerMm = 9.81f / 100000.f;  // g / EA: mm of stretch per kg of tension per mm of belt
-    int   tensionTerms      = 8;                 // 0; 4: each arm's tension error; 8: and its drift over the run
-    float priorKg           = 2.0f;              // the size expected for an arm's error (kg) and its drift (kg per 1000 s)
+    float armExtMm          = 153.4f;                             // arm length + belt end extension: the part of a distance that isn't belt
+    float stretchPerKgPerMm = BeltGeometry::BELT_STRETCH_PER_KG;  // g / EA: mm of stretch per kg of tension per mm of belt
+    int   tensionTerms      = 8;                                  // 0; 4: each arm's tension error; 8: and its drift over the run
+    float priorKg           = 2.0f;                               // the size expected for an arm's error (kg) and its drift (kg per 1000 s)
     // How much that prior weighs against the data: priorKg costs as much as one reading this far off (mm). The errors of
     // readings that follow each other go together, so hundreds of them say much less than their number suggests. At 0.15
     // the terms soaked up slack belts and stuck arms instead (36vmaslow.local, 2026-12-22: -17 to -32 kg, for a frame

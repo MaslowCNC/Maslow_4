@@ -33,7 +33,7 @@
 class BeltPull {
 public:
     static constexpr unsigned long TICK_MS = 20;
-    // 1.3 mm takes ~24 kg off a tight belt (~19 kg/mm), more than a move leaves on it, so every belt
+    // 1.3 mm takes ~17 kg off a tight belt of a Mini (~13 kg/mm at 0.55 m), so every belt
     // approaches its pull from below and ends at the same tension. On a slack belt 250 ms at 160 PWM
     // can unwind at most ~1.5 mm, which the pull winds back.
     static constexpr int           RELEASE_PWM = 160;

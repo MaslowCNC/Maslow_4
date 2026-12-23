@@ -106,7 +106,7 @@ namespace spiraltest {
     struct VirtualMaslow {
         double                           P[5]       = {};               // the real anchors: tlX, tlY, trX, trY, brX
         double                           armExt     = 153.4;            // arm length + belt end extension
-        double                           stretch    = 9.81 / 100000.0;  // g / EA
+        double                           stretch    = BeltGeometry::BELT_STRETCH_PER_KG;  // g / EA
         double                           t0         = 9;                // the measuring tension (where readings are exact)
         double                           frictionKg = 2;                // sliding friction of the sled
         double                           bias[4]    = {};               // each arm's current -> tension error, kg
@@ -217,13 +217,13 @@ namespace spiraltest {
                         ax[h0], ay[h0], distanceFor(holdRead(h0), tension[h0]), ax[h1], ay[h1], distanceFor(holdRead(h1), tension[h1]), x, y);
                 }
             } else if (nh >= 3) {
-                // Three held belts: the sled settles at the best fit of their circles
+                // Three held belts: the sled settles at the best fit of their circles, at the tensions they had
                 for (int it = 0; it < 20; it++) {
                     double hxx = 0, hxy = 0, hyy = 0, gx = 0, gy = 0;
                     for (int k = 0; k < nh; k++) {
                         int    i  = held[k];
                         double dx = x - ax[i], dy = y - ay[i], D = std::hypot(dx, dy);
-                        double jx = dx / D, jy = dy / D, e = D - distanceFor(holdRead(i), t0);
+                        double jx = dx / D, jy = dy / D, e = D - distanceFor(holdRead(i), tension[i]);
                         hxx += jx * jx;
                         hxy += jx * jy;
                         hyy += jy * jy;
@@ -236,9 +236,6 @@ namespace spiraltest {
                     }
                     x -= (hyy * gx - hxy * gy) / det;
                     y -= (hxx * gy - hxy * gx) / det;
-                }
-                for (int k = 0; k < nh; k++) {
-                    tension[held[k]] = t0;
                 }
             }
             // Friction opposes the velocity, which inertia and damping keep smooth: a quasi-static model that took the
