@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "Kinematics/BeltGeometry.h"
 #include "Maslow/SpiralFindAnchors.h"
 #include "SpiralVirtualMachine.h"
 
@@ -31,7 +32,22 @@ namespace {
         double                    seconds   = 0;
         double                    distRms   = 0;
         double                    distMax   = 0;
+        double                    heights[4] = {};  // what the belts cost with the arms in each order, against as set
+        int                       bestTurn   = -1;
+        double                    disturbed  = 0;  // how far trying them moved a sample, mm
     };
+
+    // How far each arm is above its anchor, and how far the machine thinks it is: its readings are off by the difference
+    struct ArmHeights {
+        float        real[4], set[4];
+        const float* stack;  // the arms to try, in the order they are in without a turn
+    };
+
+    void rereadWith(const float from[4], const float to[4], double armExt, float d[4]) {
+        for (int i = 0; i < 4; i++) {
+            d[i] = BeltGeometry::xyFromLength(BeltGeometry::lengthFromXY(d[i], float(armExt), from[i]), float(armExt), to[i]);
+        }
+    }
 
     SpiralFindAnchorsConfig configFor(const double* est, double armExt, double firstRing) {
         SpiralFindAnchorsConfig c;
@@ -52,13 +68,17 @@ namespace {
                 SpiralFindAnchorsConfig                     cfg,
                 int                                         capacity     = 4000,
                 std::function<void(double, VirtualMaslow&)> perturb      = nullptr,
-                double                                      currentScale = 1) {
+                double                                      currentScale = 1,
+                const ArmHeights*                           arms         = nullptr) {
         std::vector<SpiralSample> buf(capacity);
         SpiralFindAnchors         fa;
         fa.configure(cfg);
         m.place(cfg.sweep.centerX, cfg.sweep.centerY);
         float d[4], pos[4], cur[4] = { 0, 0, 0, 0 };
         m.readings(d);
+        if (arms) {
+            rereadWith(arms->real, arms->set, m.armExt, d);
+        }
         for (int i = 0; i < 4; i++) {
             pos[i] = d[i];
         }
@@ -69,6 +89,9 @@ namespace {
         while (fa.status() == SpiralFindAnchors::Status::Running && now < 4000000) {
             now += SpiralSweep::TICK_MS;
             m.readings(d);
+            if (arms) {
+                rereadWith(arms->real, arms->set, m.armExt, d);
+            }
             for (int i = 0; i < 4; i++) {
                 pos[i] = d[i];  // the encoder, in mm: any monotonic reading will do for the pull's guards
             }
@@ -82,6 +105,9 @@ namespace {
             }
             if (fa.status() != SpiralFindAnchors::Status::Running) {
                 break;
+            }
+            if (arms) {
+                rereadWith(arms->set, arms->real, m.armExt, cmd.holdMm);
             }
             m.step(cmd, now / 1000.0);
             if (perturb) {
@@ -100,6 +126,24 @@ namespace {
         o.seconds   = now / 1000.0;
         for (int i = 0; i < 5; i++) {
             o.params[i] = fa.params()[i];
+        }
+        if (arms && o.status == SpiralFindAnchors::Status::Done) {
+            const std::vector<SpiralSample> before = buf;
+            float                           sets[4][4];
+            for (int turn = 0; turn < 4; turn++) {
+                BeltGeometry::turnedArms(arms->stack, turn, sets[turn]);
+            }
+            while (!fa.tryHeights(arms->set, sets, 4, 500)) {}
+            for (int turn = 0; turn < 4; turn++) {
+                o.heights[turn] = fa.heightsCost(turn);
+            }
+            o.bestTurn = fa.bestHeights();
+            for (int k = 0; k < o.samples; k++) {
+                for (int i = 0; i < 4; i++) {
+                    o.disturbed = std::max(o.disturbed, double(std::fabs(buf[k].d[i] - before[k].d[i])));
+                }
+            }
+            EXPECT_EQ(fa.params()[0], o.params[0]);
         }
         return o;
     }
@@ -172,6 +216,51 @@ TEST(SpiralClosedLoop, FindsAWideMiniFramesAnchors) {
         EXPECT_GT(o.estimates, 15);
         EXPECT_LT(o.distRms, 0.1);
         EXPECT_LT(o.rms, 0.2);
+    }
+}
+
+// 36vmaslow.local had a full-size Maslow's arm heights. The run found anchors with a good fit, and its belts then hung loose
+// at the top left.
+TEST(SpiralClosedLoop, NoticesArmsAtOtherHeightsThanSet) {
+    const double est[5] = { WIDE[0] + 15, WIDE[1] - 12, WIDE[2] - 14, WIDE[3] + 11, WIDE[4] + 9 };
+    for (int turn = 0; turn < 4; turn++) {
+        for (int set = 0; set < 3; set++) {  // the right heights, those of a sled turned once more, a full-size Maslow's
+            VirtualMaslow m;
+            for (int i = 0; i < 5; i++) {
+                m.P[i] = WIDE[i];
+            }
+            const double b[4] = { 1.2, -0.8, 1.5, -1.9 };
+            for (int i = 0; i < 4; i++) {
+                m.bias[i] = b[i];
+            }
+            m.noiseKg = 0.3;
+            ArmHeights arms;
+            arms.stack = BeltGeometry::MINI_ARMS;
+            BeltGeometry::turnedArms(arms.stack, turn, arms.real);
+            BeltGeometry::turnedArms(set == 2 ? BeltGeometry::FULL_SIZE_ARMS : arms.stack, set == 2 ? 0 : turn + set, arms.set);
+            for (float& z : arms.real) {
+                z -= 6;  // the belt at an anchor isn't right on the table, but the machine has the CAD's heights
+            }
+            const Outcome o = run(m, est, configFor(est, m.armExt, 50), 4000, nullptr, 1, &arms);
+            ASSERT_EQ(o.status, SpiralFindAnchors::Status::Done) << o.failure;
+            printf("  turned %d, %s: fit rms %.3f mm, the four orders cost x%.2f x%.2f x%.2f x%.2f\n",
+                   turn,
+                   set == 0 ? "set right" :
+                   set == 1 ? "set to another turn" :
+                              "full-size heights",
+                   o.rms,
+                   o.heights[0],
+                   o.heights[1],
+                   o.heights[2],
+                   o.heights[3]);
+            EXPECT_EQ(o.bestTurn, turn);
+            if (set == 0) {
+                EXPECT_NEAR(o.heights[turn], 1, 0.02);
+            } else {
+                EXPECT_LT(o.heights[turn], 0.8);
+            }
+            EXPECT_LT(o.disturbed, 0.001);
+        }
     }
 }
 

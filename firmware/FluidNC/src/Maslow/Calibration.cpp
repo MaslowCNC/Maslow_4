@@ -3,6 +3,7 @@
 #include "BoardId.h"
 #include "BeltPull.h"
 #include "../Kinematics/MaslowKinematics.h"
+#include "../Kinematics/BeltGeometry.h"
 #include "../Machine/MachineConfig.h"  // config->_axes, for each belt's max_travel_mm
 #include "../Serial.h"
 #include "../Settings.h"
@@ -1470,6 +1471,10 @@ namespace {
     constexpr float  SPIRAL_TRACE_MM    = 50;      // one "Waypoint N coordinates" line (the WebUI's trace) per this much path
     constexpr double SPIRAL_WARN_RMS_MM = 0.5;     // a fit this rough is saved, with a warning
     constexpr double SPIRAL_WARN_LONG   = 0.2;     // and so is one that set aside this share of a belt's readings as too long
+    // The arms are in another order than the config says if the belts fit that one for less than this part of the cost. In six
+    // recordings of two Minis the right heights cost at most 1.05 times what the best of the others did, and in the three
+    // runs that got far enough to be saved, wrong ones cost at least 1.26 times what the right ones did.
+    constexpr double SPIRAL_OTHER_ARMS = 0.87;
     constexpr unsigned long SPIRAL_PROGRESS_MS = 5000;    // one progress line this often while it moves
     constexpr int           SPIRAL_LOSSES      = int(SpiralSweep::Loss::COUNT);
     // Char arrays, not pointers: a table of pointers lands in RAM on this build
@@ -1693,7 +1698,8 @@ static void logSpiralFit(SpiralRun& run) {
         n += snprintf(run.line + n, sizeof(run.line) - n, "%s %s %.0f %%", arm ? "," : "", SPIRAL_ARM_NAMES[arm], 100 * fa.finalTooLong(arm));
     }
     if (fa.finalTooLong(worst) >= SPIRAL_WARN_LONG) {
-        log_warn(run.line << ". The " << SPIRAL_ARM_NAMES[worst] << " arm may be sticking, or its belt hangs slack at times");
+        log_warn(run.line << ". The " << SPIRAL_ARM_NAMES[worst]
+                          << " arm may be sticking, its belt may hang slack at times, or the arm heights (tlZ, trZ, blZ, brZ) are wrong");
     } else {
         log_info(run.line);
     }
@@ -1972,13 +1978,71 @@ void Calibration::spiral_loop() {
     }
     fa.finalSolve(SPIRAL_FINAL_SLICE);
     if (fa.status() == SpiralFindAnchors::Status::Done) {
-        spiralFinish();
+        if (spiralArmsChecked()) {
+            spiralFinish();
+        }
     } else if (fa.status() == SpiralFindAnchors::Status::Failed) {
         if (fa.finalPlainRms() > 0) {
             logSpiralFit(*spiral);
         }
         spiralFail(fa.failure());
     }
+}
+
+// The belts can't show that an arm height in the config is wrong while the fit only has the ones set: it finds the anchors
+// that go best with them. So the same lengths are fitted again with the arms in each of the four orders they can be in (the
+// sled can sit in the frame turned by quarters). Takes a few seconds, a slice per loop. True once it is done.
+bool Calibration::spiralArmsChecked() {
+    SpiralFindAnchors& fa         = spiral->fa;
+    auto               kinematics = getKinematics();
+    if (!kinematics || !fa.finalConverged()) {
+        return true;
+    }
+    const bool  mini = fa.config().beltPerRevMm > 55;  // 70 mm a turn on a Mini, 44 on a full-size Maslow
+    const float zPos = get_mpos()[2];
+    float       now[ARM_COUNT], sets[SpiralFindAnchors::MAX_HEIGHT_SETS][ARM_COUNT];
+    for (int arm = 0; arm < ARM_COUNT; arm++) {
+        now[arm] = kinematics->armToAnchorHeight(arm, zPos);
+    }
+    for (int turn = 0; turn < SpiralFindAnchors::MAX_HEIGHT_SETS; turn++) {
+        BeltGeometry::turnedArms(mini ? BeltGeometry::MINI_ARMS : BeltGeometry::FULL_SIZE_ARMS, turn, sets[turn]);
+        for (int arm = 0; arm < ARM_COUNT; arm++) {
+            sets[turn][arm] += now[arm] - kinematics->getAnchorCoord(arm, Coord_Z);  // the spoilboard and the work
+        }
+    }
+    if (!fa.tryHeights(now, sets, SpiralFindAnchors::MAX_HEIGHT_SETS, SPIRAL_FINAL_SLICE)) {
+        return false;
+    }
+
+    // Each order by its arms from the lowest to the highest
+    int  n = snprintf(spiral->line, sizeof(spiral->line), "Spiral Find Anchors: arm heights: with the lowest arm first, the order");
+    char bestOrder[16] = "";
+    for (int turn = 0; turn < SpiralFindAnchors::MAX_HEIGHT_SETS; turn++) {
+        int order[ARM_COUNT] = { 0, 1, 2, 3 };
+        std::sort(order, order + ARM_COUNT, [&](int a, int b) { return sets[turn][a] < sets[turn][b]; });
+        char text[16];
+        snprintf(text,
+                 sizeof(text),
+                 "%s %s %s %s",
+                 SPIRAL_ARM_NAMES[order[0]],
+                 SPIRAL_ARM_NAMES[order[1]],
+                 SPIRAL_ARM_NAMES[order[2]],
+                 SPIRAL_ARM_NAMES[order[3]]);
+        if (turn == fa.bestHeights()) {
+            strcpy(bestOrder, text);
+        }
+        n += snprintf(spiral->line + n, sizeof(spiral->line) - n, "%s %s x%.2f", turn ? "," : "", text, fa.heightsCost(turn));
+    }
+    log_info(spiral->line << " of what the fit costs with the heights set");
+    const int best = fa.bestHeights();
+    if (fa.heightsCost(best) < SPIRAL_OTHER_ARMS) {
+        float arms[ARM_COUNT];
+        BeltGeometry::turnedArms(mini ? BeltGeometry::MINI_ARMS : BeltGeometry::FULL_SIZE_ARMS, best, arms);
+        log_warn("Spiral Find Anchors: the arm heights look wrong. The belts fit much better with the arms in the order "
+                 << bestOrder << ", from the lowest to the highest. Check which arm is where, set tlZ, trZ, blZ and brZ to about "
+                 << arms[_TL] << ", " << arms[_TR] << ", " << arms[_BL] << " and " << arms[_BR] << ", then find the anchors again");
+    }
+    return true;
 }
 
 void Calibration::spiralFinish() {

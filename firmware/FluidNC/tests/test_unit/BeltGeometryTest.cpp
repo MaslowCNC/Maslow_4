@@ -80,4 +80,39 @@ TEST(BeltGeometry, EachMachineStartsFromItsOwnArms) {
         EXPECT_FLOAT_EQ(fromTemplate(mini, "encoderTeeth"), 35) << mini;
     }
     EXPECT_GT(templateArmSpan("maslow-m4.yaml"), BeltGeometry::MINI_ARM_SPAN_MAX);
+
+    // One of the orders Find Anchors tries, give or take what an anchor's belt is above the table
+    const struct {
+        const char*  file;
+        const float* arms;
+    } machines[] = { { "maslow-m4.yaml", BeltGeometry::FULL_SIZE_ARMS },
+                     { "maslow-mini.yaml", BeltGeometry::MINI_ARMS },
+                     { "maslow-mini-36v.yaml", BeltGeometry::MINI_ARMS } };
+    for (const auto& machine : machines) {
+        float nearest = 1000;
+        for (int turn = 0; turn < 4; turn++) {
+            float z[4];
+            BeltGeometry::turnedArms(machine.arms, turn, z);
+            nearest = std::min(nearest,
+                               std::max({ std::fabs(z[0] - fromTemplate(machine.file, "tlZ")),
+                                          std::fabs(z[1] - fromTemplate(machine.file, "trZ")),
+                                          std::fabs(z[2] - fromTemplate(machine.file, "blZ")),
+                                          std::fabs(z[3] - fromTemplate(machine.file, "brZ")) }));
+        }
+        EXPECT_LT(nearest, 2) << machine.file;
+    }
+}
+
+TEST(BeltGeometry, TurningTheSledMovesTheArmsRound) {
+    float z[4];
+    BeltGeometry::turnedArms(BeltGeometry::MINI_ARMS, 1, z);
+    // In the CAD TL is at 29.5, TR 16.5, BL 55.5 and BR 42.5: a quarter turn on, TL gets what TR had, TR what BR had and so on
+    EXPECT_FLOAT_EQ(z[0], 16.5f);
+    EXPECT_FLOAT_EQ(z[1], 42.5f);
+    EXPECT_FLOAT_EQ(z[3], 55.5f);
+    EXPECT_FLOAT_EQ(z[2], 29.5f);
+    BeltGeometry::turnedArms(BeltGeometry::MINI_ARMS, 4, z);
+    for (int i = 0; i < 4; i++) {
+        EXPECT_FLOAT_EQ(z[i], BeltGeometry::MINI_ARMS[i]);
+    }
 }

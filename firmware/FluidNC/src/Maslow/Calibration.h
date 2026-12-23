@@ -139,6 +139,7 @@ private:
     bool       spiralThisRun = true;  // false once this run has fallen back to the grid
     void       spiral_loop();
     bool       spiralStart();
+    bool       spiralArmsChecked();
     void       spiralFinish();
     void       spiralFail(const char* why);
     void       logSpiralClbm() const;

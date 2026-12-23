@@ -28,6 +28,20 @@ namespace BeltGeometry {
         return std::max({ tlZ, trZ, blZ, brZ }) - std::min({ tlZ, trZ, blZ, brZ });
     }
 
+    // How far each arm's belt is above the sled's bottom, mm, in arm order TL, TR, BL, BR: about how far it is above its
+    // anchor. The stack is the same on every machine of a kind, but the sled can sit in its frame turned by a quarter, half
+    // or three quarters of a turn, and then other belts are on these arms: of two Minis, one has its arms as in the CAD and
+    // the other a quarter turn on.
+    constexpr float MINI_ARMS[4]      = { 29.5f, 16.5f, 55.5f, 42.5f };
+    constexpr float FULL_SIZE_ARMS[4] = { 100, 56, 34, 78 };
+
+    inline void turnedArms(const float arms[4], int quarters, float out[4]) {
+        constexpr int RING[4] = { 0, 1, 3, 2 };  // round the sled: TL, TR, BR, BL
+        for (int i = 0; i < 4; i++) {
+            out[RING[i]] = arms[RING[(i + quarters) % 4]];
+        }
+    }
+
     // Belt length for an XY distance from the anchor to the router's center. armExt is the arm plus the belt end extension.
     inline float lengthFromXY(float xyDistance, float armExt, float height) {
         const float xyBelt = xyDistance - armExt;

@@ -90,6 +90,9 @@ The encoder reads the belt after the spool, near where the belt leaves the arm.
 - **Then slack builds inside the arm.** Once the belt can't be pushed further, the encoder stops while the
   position loop keeps driving out (P × lag, 200–930 PWM in the tests), unwinding belt off the spool inside
   the arm. A slowly creeping encoder can keep this going for seconds.
+  Since 2026-12-22 (branch `spiral-find-anchors`) a motor paying out is not driven faster than its target or its belt is
+  moving plus 4 mm/s (`BeltPayOut.h`; `$BPID=L0` turns the limit off, `L` sets another margin). With no pull on the belt the
+  motor still turns somewhat faster than that, but about four times slower than at full power. So far only simulated.
 - **At the next reversal the motor winds it back first.** The encoder doesn't move during this dead time,
   which lasted 0.4 s to 3.4 s, growing with how much belt had unwound. Then the belt snaps back in at
   9–46 mm/s, usually near full power, and still lands on position.
@@ -116,6 +119,23 @@ The encoder reads the belt after the spool, near where the belt leaves the arm.
 - **Slack detection from encoder lag** has a ~2–2.5 mm blind zone per belt. A threshold on how far the
   encoder is behind its setpoint (e.g. > 1 mm), combined with current (a belt spinning free draws about
   400–550 ADC, a loaded one 800+), is more robust than waiting for the encoder to stop moving.
+
+### 6. A Mini's arms
+
+From recordings of spiral Find Anchors runs on two Minis (`/spiral_trace.bin`, 50 readings a second), not from the bench. On
+the 36 V one the firmware has already scaled current and PWM to a 24 V motor's.
+
+- **Less current per PWM.** Standing still, the motors draw 9-12 ADC per PWM count, where the full-size bench machine drew
+  16-17. A pull that is given the PWM for its target current by the full-size number stands still at about 60 % of it.
+- **They need more to turn by themselves.** Reeling in a belt that hangs loose takes 550-900 ADC at any speed from 3 to
+  30 mm/s (the bench machine spinning free: 400-550), at a PWM of about 90 + 12 per mm/s. To start with nothing on the belt
+  takes 700-1200 ADC, about what the current table gives for a pull of 7-15 kg. So a pull planned at a few kg can stand
+  still on a loose belt with its current on target.
+- **The arms stick and snap.** The belt goes from the anchor to the arm's tip and turns there towards the sled. While the arm
+  points past its anchor the belt goes round a corner and reads too long: 2 mm at 10 degrees, 4 mm at 15. In 3 minutes of the
+  run of 2026-12-22 there were 29 sudden steps of 1.3-2.9 mm (BR 11, TL 10, TR 4, BL 4), which is an arm turning by about
+  7-10 degrees at once. On the other Mini it was 4 to 12 per run. No arm was off for long: turning one took less than about
+  2 Nm (1.2 kg sideways at its tip).
 
 ## How the tests were run
 

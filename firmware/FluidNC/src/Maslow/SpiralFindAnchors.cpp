@@ -59,6 +59,12 @@ void SpiralFindAnchors::begin(
         share = 0;
     }
     _finalConverged = false;
+    _finalCost      = 0;
+    _heightSet      = -1;
+    _heightSets     = 0;
+    for (double& cost : _heightsCost) {
+        cost = 1;
+    }
     _failure        = "";
     _status         = Status::Running;
     holdAll(d);
@@ -346,8 +352,51 @@ bool SpiralFindAnchors::finalSolve(int budget) {
         _finalLong[i] = _solver.tooLong(i);
     }
     _finalConverged = _solver.converged();
+    _finalCost      = _solver.cost();
     if (!misfit()) {
         _status = Status::Done;
     }
     return true;
+}
+
+// The samples hold distances in the XY plane. What was measured is the belt from the arm to the anchor, which is the long
+// side of a triangle with the height: with another height, the same belt spans another distance.
+void SpiralFindAnchors::changeHeights(const float from[4], const float to[4]) {
+    const float arm = _cfg.solver.armExtMm;
+    for (int k = 0; k < _sweep.sampleCount(); k++) {
+        for (int i = 0; i < 4; i++) {
+            const float span = _buf[k].d[i] - arm;
+            _buf[k].d[i]     = arm + sqrtf(std::max(1.0f, span * span + from[i] * from[i] - to[i] * to[i]));
+        }
+    }
+}
+
+bool SpiralFindAnchors::tryHeights(const float now[4], const float (*sets)[4], int count, int budget) {
+    if (_status != Status::Done || _finalCost <= 0) {
+        return true;
+    }
+    if (_heightSet < 0) {
+        _heightSet  = 0;
+        _heightSets = std::min(count, MAX_HEIGHT_SETS);
+    } else if (_heightSet < _heightSets) {
+        if (!_solver.run(budget)) {
+            return false;
+        }
+        _heightsCost[_heightSet] = _solver.cost() / _finalCost;
+        changeHeights(sets[_heightSet++], now);
+    }
+    if (_heightSet >= _heightSets) {
+        return true;
+    }
+    changeHeights(now, sets[_heightSet]);
+    _solver.start(_buf, _sweep.sampleCount(), _params, _cfg.finalIterations);
+    return false;
+}
+
+int SpiralFindAnchors::bestHeights() const {
+    int best = 0;
+    for (int k = 1; k < _heightSets; k++) {
+        best = _heightsCost[k] < _heightsCost[best] ? k : best;
+    }
+    return best;
 }

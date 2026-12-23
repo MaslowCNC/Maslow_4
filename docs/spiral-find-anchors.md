@@ -15,12 +15,38 @@ Diagonals through the centre can't separate the anchors at all. A 1.5 times larg
 
 **Status:** experimental. It has run eight times, all on one Mini with a 24 V board (2026-11-23 and 24). Run 6, at
 15 mm/s, is the last result to trust: complete in 5 min 21 s with a 0.33 mm rms fit. Run 8, at 25 mm/s, completed
-with bad samples in it, and its fix has not been on a machine yet. On 2026-12-22 the branch was brought up to date
-with the 36 V firmware and the new web UI (`webui/`). Two runs on a 36 V board that day, on a frame wider than it is
-tall, both stopped after a third of a lap: they began from default anchors, which the spiral could not do then. Now it
-can ([Starting without known anchors](#starting-without-known-anchors)), in the simulation; that start has not been on a
-machine yet. See also [On a 36 V board](#on-a-36-v-board), [What the later runs showed](#what-the-later-runs-showed) and
-[Before trusting it](#before-trusting-it).
+with bad samples in it. On 2026-12-22 the branch was brought up to date with the 36 V firmware and the new web UI
+(`webui/`). Two runs on a 36 V board that day, on a frame wider than it is tall, stopped after a third of a lap: they
+began from default anchors, which the spiral could not do then. The third began the same way and finished
+([Starting without known anchors](#starting-without-known-anchors)), but its anchors are wrong by about 1 cm, because that
+machine still had the full-size Maslow's arm heights ([Check the arm heights first](#check-the-arm-heights-first)). What
+that run led to has been tested only in the simulation. See also [What the later runs showed](#what-the-later-runs-showed)
+and [Before trusting it](#before-trusting-it).
+
+## Check the arm heights first
+
+`tlZ`, `trZ`, `blZ` and `brZ` say how far each belt at its arm is above the same belt at its anchor. Every measurement and
+every move turns belt lengths into distances with them. When they are wrong, Find Anchors still finds the anchors that fit
+best with them and reports a good fit, but the belts are then too long in some places and too short in others.
+
+A full-size Maslow's four arms are 22 mm apart (100, 56, 34 and 78 mm). **A Mini's are 13 mm apart**, and its default
+configs had the full-size numbers until 2026-12-22. Which arm is the lowest depends on which way round the sled sits in its
+frame. In the CAD (sled bottom to belt centre) it is TR 16.5, TL 29.5, BR 42.5, BL 55.5 mm, which is also what the data of
+36vmaslow.local fit best; maslow.local has TL 18, BL 29, TR 42, BR 55, a quarter turn on. So look which arm is where, measure
+each belt's height at its arm and at its anchor, and set the differences. The arm itself is 151 mm (`armLength` 121 plus
+`beltEndExtension` 30). After changing any of these, find the anchors again.
+
+On 36vmaslow.local the full-size heights made BR up to 1 cm too long at the top left of a 1206 x 709 mm frame and left the
+rest of the work area looking right. Two things now point to wrong heights:
+
+- At start-up the firmware warns when a Mini's heights are too far apart to be a Mini's.
+- After the final fit, a spiral run fits the same belt lengths again with the arms in each of the four orders the sled can
+  sit in, which takes a few seconds with the belts holding. If one of them costs less than 0.87 times what the heights in the
+  config do, a warning names that order and its heights. The anchors are saved all the same. In six recordings of two Minis,
+  the right heights never cost more than 1.05 times what the best of the others did. In the three that got far enough to be
+  saved, wrong ones cost 1.26 times as much and up. In 72 simulated runs on a Mini there was no false warning, and wrong
+  heights were noticed every time unless the arms took 3 Nm to turn (then 13 of 24 times for another order, 22 of 24 for the
+  full-size heights). It can't tell an order that isn't one of the four, or a height that is a few mm off.
 
 ## Turning it on
 
@@ -92,7 +118,7 @@ as if it pulled too. (Until 2026-12-22 that pull dropped to the measuring tensio
 to 9. In the recordings of 2026-11-24 the belt paying out on the far side then fell up to 10 mm behind, 7.6 mm in run 6,
 where 8 mm ends a run.)
 
-A belt can't push, so a held belt only gets longer as the reeling belts draw the sled away. Three things keep
+A belt can't push, so a held belt only gets longer as the reeling belts draw the sled away. Four things keep
 that honest:
 
 - **The path waits for the sled.** A held belt runs a known distance behind its target (its position loop's own
@@ -101,6 +127,11 @@ that honest:
 - **A held belt's motor never runs ahead of the belt.** The encoder reads the belt after the spool, so a motor told
   to pay out faster than the belt is leaving unwinds belt inside the arm. The target sent to the motor leads the
   reading by no more than paying out ~4 mm/s faster than the belt is really moving would need.
+- **A pulling belt that the sled leaves behind starts again at once.** A pull whose current is over its target is let go
+  until the belt turns again, because a stalled motor's current says nothing about the belt. Once the sled has moved on by
+  1 mm more than the belt has come in, the belt can't be too tight whatever its current says, so the pull starts right away
+  and with enough drive: a Mini's motors need about 1000 ADC to start even with nothing on the belt, more than most pulls
+  ask for.
 - **A held belt that falls behind gets more tension.** Its planned tension rises (3 kg/s, up to +6 kg) and falls
   back slowly, so the reeling belts pull harder against it.
 
@@ -131,6 +162,10 @@ belt per turn of the encoder roller, so a 22-tooth and a 35-tooth machine both g
   the data was lost to. A sample is kept only while two belts pull at known tensions, both have taken up
   1 mm since they started pulling, both currents are within 25 % of their targets, both held belts are
   within 2 mm of theirs, and the speed is steady. These thresholds are guesses until tuned on a machine.
+- A belt that hangs slack, or an arm that sticks and points past its anchor, always reads too long; only stretch makes a
+  belt read short. So each fit starts as a plain one and then counts a reading less the further it is off, sooner when it is
+  too long (1 mm) than too short (3 mm, both plus what 5 kg of tension stretches that belt). If 9 of 10 recent readings of
+  one belt are set aside, the belt is slipping and the run stops.
 - At the end, all four belts hold still while the final fit runs (in slices). It must pass the grid's
   quality gates (converged, rms ≤ 5 mm, worst residual ≤ 15 mm) before the anchors are saved, as today.
   Above 0.5 mm rms it warns.
@@ -180,24 +215,25 @@ With starts up to 15 % of the frame's shorter side off the middle:
 
 | Frame | From the guess | From anchors 20 mm off | Move error after a finished run |
 |---|---|---|---|
-| 1212 x 687 (36vmaslow.local) | 238 of 240 | 240 of 240 | 0.33 mm rms, 0.6 in the worst run |
-| 706 x 1202 (the Mini of the runs below) | 239 of 240 | 238 of 240 | 0.32 mm rms, 0.5 in the worst run |
-| 800 x 816 | 235 of 240 | 240 of 240 | 0.23 mm rms, 0.4 in the worst run |
-| 1485 x 985, skewed | 237 of 240 | 230 of 240 | 0.39 mm rms, 0.6 in the worst run |
-| 1500 x 600 | 240 of 240 | 240 of 240 | 0.44 mm rms, 0.9 in the worst run |
-| 600 x 1500 | 240 of 240 | 240 of 240 | 0.42 mm rms, 0.8 in the worst run |
-| 1300 x 2600, Maslow 4 | 80 of 80 | 80 of 80 | 0.74 mm rms, 1.0 in the worst run |
-| 3605 x 2302, Maslow 4 | 71 of 80 | 340 of 400 | 0.99 mm rms, 1.2 in the worst run |
-| 4000 x 1800, Maslow 4 | 78 of 80 | 80 of 80 | 1.20 mm rms, 1.7 in the worst run |
-| 4335 x 3229, Maslow 4 | 62 of 80 | 57 of 80 | 1.18 mm rms, 1.4 in the worst run |
+| 1212 x 687 (36vmaslow.local) | 94 of 96 | 96 of 96 | 0.12 mm rms, 0.5 in the worst run |
+| 706 x 1202 (the Mini of the runs below) | 96 of 96 | 95 of 96 | 0.13 mm rms, 0.5 in the worst run |
+| 800 x 816 | 95 of 96 | 95 of 96 | 0.05 mm rms, 0.2 in the worst run |
+| 1485 x 985, skewed | 93 of 96 | 94 of 96 | 0.19 mm rms, 0.5 in the worst run |
+| 1500 x 600 | 94 of 96 | 96 of 96 | 0.22 mm rms, 0.6 in the worst run |
+| 600 x 1500 | 95 of 96 | 94 of 96 | 0.22 mm rms, 0.4 in the worst run |
+| 1300 x 2600, Maslow 4 | 32 of 32 | 32 of 32 | 0.82 mm rms, 1.2 in the worst run |
+| 3605 x 2302, Maslow 4 | 30 of 32 | 27 of 32 | 1.12 mm rms, 1.5 in the worst run |
+| 4000 x 1800, Maslow 4 | 32 of 32 | 31 of 32 | 1.59 mm rms, 2.4 in the worst run |
+| 4335 x 3229, Maslow 4 | 25 of 32 | 25 of 32 | 1.29 mm rms, 1.7 in the worst run |
 
-These machines have 2-5 kg of friction, arms that on average pull up to 3.5 kg less than their current says, and 0.2-1.5
-sticks a second. Forty machines fitted to the recording of 2026-12-22 (36vmaslow.local; arms 1.7 to 3 kg weak on average,
-up to 6) are harder: 291 of 320 finish from the guess and 151 of 160 from good anchors. With the tension plan as it was
-that morning, 40 and 35 of 160 did.
+These machines have 2-5 kg of friction, arms that on average pull up to 3.5 kg less than their current says and take up to
+2 Nm to turn, and 0.2-1.5 sticks a second. Their arm heights are right. The version that made the run of 2026-12-22 14:59, on
+the same machines: 1,088 of 1,152 on the Mini's frames (now 1,137) with 0.39 mm (now 0.15), and 228 of 256 on the large ones
+(now 234) with 1.1 mm (now 1.2). So the changes since then help a Mini and make no real difference on a large frame.
 
-All of this was run with the pull loop's nudge limit still at 1600 ADC. At the 2000 it has now, run again from the guess:
-237, 240 and 230 of 240 on the first, second and fourth frame, and 291 of 320 on the fitted machines.
+Forty machines fitted to the recording of the morning of 2026-12-22 (36vmaslow.local; arms 1.7 to 3 kg weak on average, up to
+6) were harder for that version: 291 of 320 finished from the guess and 151 of 160 from good anchors. With the tension plan as
+it was that morning, 40 and 35 of 160 did.
 
 On a rectangular Mini the frame is known after about 35 s, 80 s at the latest (the skewed one: 1 and 2 minutes), with its
 middle within 25 mm. A whole run takes 6 to 9 minutes there. What still stops a run is mostly an arm 5 kg or more too weak,
@@ -225,6 +261,9 @@ character arrays: a table of string pointers lands in RAM on this build.
 | `Spiral Find Anchors: lap L, N samples, fit rms R mm, spiral at P %, tl=(..) tr=(..) brX=..` | every half lap, once an estimate is in use |
 | `Spiral Find Anchors: fitting N samples from M m of path, kept K % (...)` | the sweep is over |
 | `Spiral Find Anchors fit: rms=..mm max=..mm samples=N converged=.. arm tension errors (kg): ..` | the final fit |
+| `Spiral Find Anchors: readings set aside as too long: TL 1 %, ...` | with the final fit; a warning from 20 % of one belt's readings |
+| `Spiral Find Anchors: arm heights: with the lowest arm first, the order TR TL BR BL x0.65, ...` | the four orders tried, each against the heights in the config |
+| `Spiral Find Anchors: the arm heights look wrong. ...` (warning) | one of them fits much better |
 | `CLBM:[...]` | up to 100 of the samples, for offline checks |
 | `Find Anchors recompute complete: ...`, then the usual `Find Anchors complete` | saved |
 | `Spiral Find Anchors stopped: <reason>` (error) | a guard, the residual check or the no-data check stopped it |
@@ -323,6 +362,16 @@ still:
   grows only once it knows the frame ([Starting without known anchors](#starting-without-known-anchors)). The recording
   also shows the belts sticking: the held ones were planned at up to 6 kg extra and the path waited 17 % of the time,
   though no belt was slack for most of it.
+
+- **The third run on the 36 V board (2026-12-22 14:59, 6 min 51 s, completed).** From a 985 mm square, with the belts tight from
+  the first circle on. 651 samples, 0.81 mm rms, worst 7.7 mm, tension errors of -17 to -32 kg. The belts were then tight
+  everywhere except at the top left. Three things were wrong:
+  - The arm heights were the full-size Maslow's ([above](#check-the-arm-heights-first)). With the CAD's, the same recording
+    fits at 0.27 mm instead of 0.34 and the tension errors nearly vanish, and in a replay of the jogs that followed the belts
+    stay within 3 mm of their targets instead of BR going far off.
+  - BR, pulling, had read far too much current and stood for 4.5 s while the path went on: up to 27 mm of slack. Now a pull the
+    sled leaves behind starts again at once.
+  - Readings of slack belts and stuck arms counted in full, and the tension errors soaked them up. Now they are set aside.
 
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
 within 12 mm at 59 %). The held belts are planned at 4-6 kg extra for most of a lap; belts that stick explain most of that,

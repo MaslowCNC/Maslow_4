@@ -100,6 +100,15 @@ public:
     // `budget` samples.
     bool finalSolve(int budget);
 
+    // Once Done, to check the heights of the arms: fits the same belt lengths again as if the arms were sets[k] above their
+    // anchors (mm) instead of now, the heights the samples were made with. Wrong heights still give a good fit, just not the
+    // best one, and anchors that leave belts loose in some places. Call until it returns true; the samples are then as they
+    // were, and params() stays what finalSolve() found.
+    static constexpr int MAX_HEIGHT_SETS = 4;
+    bool                 tryHeights(const float now[4], const float (*sets)[4], int count, int budget);
+    double               heightsCost(int set) const { return _heightsCost[set]; }  // as a part of the final fit's cost
+    int                  bestHeights() const;
+
     Status              status() const { return _status; }
     const char*         failure() const { return _failure; }
     const SpiralSweep&  sweep() const { return _sweep; }
@@ -128,6 +137,7 @@ private:
     bool misfit();
     bool mayGrow();
     void firstEstimate(unsigned long now);
+    void changeHeights(const float from[4], const float to[4]);
 
     SpiralFindAnchorsConfig _cfg;
     SpiralSweep             _sweep;
@@ -160,6 +170,11 @@ private:
     double        _finalRms = 0, _finalPlain = 0, _finalMax = 0, _finalAside = 0;
     double        _finalLong[4]   = {};
     bool          _finalConverged = false;
+    double        _finalCost      = 0;
+
+    int    _heightSet  = -1;  // the one being tried
+    int    _heightSets = 0;
+    double _heightsCost[MAX_HEIGHT_SETS];
 
     const char* _failure       = "";
     char        _failText[128] = {};
