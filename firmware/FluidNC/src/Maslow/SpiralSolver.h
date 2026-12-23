@@ -61,6 +61,10 @@ struct SpiralSolverConfig {
     // plain one gets to. 0 for both: only the plain fit.
     float longMm  = 1.0f;
     float shortMm = 3.0f;
+    // Both limits grow with what this much tension stretches the belt: on a large frame the errors of the pulls alone move a
+    // reading by a millimetre, and setting those aside bends the frame (4000 x 1800 in simulation: moves 1.5 mm off without
+    // this, 1.3 mm with it). On a Mini it adds next to nothing.
+    float limitKg = 5;
 };
 
 class SpiralSolver {

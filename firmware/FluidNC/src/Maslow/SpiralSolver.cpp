@@ -231,12 +231,18 @@ void SpiralSolver::placeSled(const float d[4], const float ax[4], const float ay
     if (!_weighing) {
         return;
     }
+    float tooLong[4], tooShort[4];
+    for (int j = 0; j < 4; j++) {
+        const float stretch = std::max(d[j] - _cfg.armExtMm, 0.0f) * _cfg.stretchPerKgPerMm * _cfg.limitKg;
+        tooLong[j]          = std::hypot(_cfg.longMm, stretch);
+        tooShort[j]         = std::hypot(_cfg.shortMm, stretch);
+    }
     for (int it = 0; it < ROBUST_ITERATIONS; it++) {
         float hxx = 0, hxy = 0, hyy = 0, gx = 0, gy = 0;
         for (int j = 0; j < 4; j++) {
             const float dx = x - ax[j], dy = y - ay[j];
             const float dist = std::sqrt(dx * dx + dy * dy) + 1e-6f;
-            const float r = dist - d[j], jx = dx / dist, jy = dy / dist, w = weightOf(-r, _cfg.longMm, _cfg.shortMm);
+            const float r = dist - d[j], jx = dx / dist, jy = dy / dist, w = weightOf(-r, tooLong[j], tooShort[j]);
             weight[j] = w;
             hxx += w * jx * jx;
             hxy += w * jx * jy;
@@ -256,7 +262,7 @@ void SpiralSolver::placeSled(const float d[4], const float ax[4], const float ay
         }
     }
     for (int j = 0; j < 4; j++) {
-        weight[j] = weightOf(d[j] - std::hypot(x - ax[j], y - ay[j]), _cfg.longMm, _cfg.shortMm);
+        weight[j] = weightOf(d[j] - std::hypot(x - ax[j], y - ay[j]), tooLong[j], tooShort[j]);
     }
 }
 

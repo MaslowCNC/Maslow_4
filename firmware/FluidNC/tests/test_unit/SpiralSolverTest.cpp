@@ -17,16 +17,18 @@
 namespace {
     const double TRUTH[5]  = { 12, 3238, 4335, 3219, 4347 };  // a 4340 x 3230 frame a little off square
     const double START[5]  = { 12 + 40, 3238 - 35, 4335 - 30, 3219 + 45, 4347 + 38 };
+    const double MINI[5]       = { 8.8, 698.9, 1213.3, 698.2, 1209 };  // 36vmaslow.local
+    const double MINI_START[5] = { 8.8 + 20, 698.9 - 18, 1213.3 - 15, 698.2 + 22, 1209 + 19 };
     const float  ARM_EXT   = 153.4f;
     const float  STRETCH   = 9.81f / 100000.f;
     const float  NO_ERR[4] = { 0, 0, 0, 0 };
 
-    std::vector<SpiralSample> makeSamples(int n, const float armErr[4], double noiseMm, unsigned seed) {
+    std::vector<SpiralSample> makeSamples(int n, const float armErr[4], double noiseMm, unsigned seed, const double* frame = TRUTH) {
         std::mt19937                     rng(seed);
         std::normal_distribution<double> gauss(0, 1);
-        const double                     ax[4] = { TRUTH[0], TRUTH[2], 0, TRUTH[4] }, ay[4] = { TRUTH[1], TRUTH[3], 0, 0 };
+        const double                     ax[4] = { frame[0], frame[2], 0, frame[4] }, ay[4] = { frame[1], frame[3], 0, 0 };
         const double                     cx = (ax[0] + ax[1] + ax[2] + ax[3]) / 4, cy = (ay[0] + ay[1] + ay[2] + ay[3]) / 4;
-        const double                     hw = 0.2 * 4340, hh = 0.2 * 3230;
+        const double                     hw = 0.2 * (ax[1] - ax[0]), hh = 0.2 * ay[0];
 
         std::vector<SpiralSample> out(n);
         for (int k = 0; k < n; k++) {
@@ -92,10 +94,10 @@ namespace {
         }
     }
 
-    double anchorError(const double* p) {
+    double anchorError(const double* p, const double* frame = TRUTH) {
         double s = 0;
         for (int i = 0; i < 5; i++) {
-            s += (p[i] - TRUTH[i]) * (p[i] - TRUTH[i]);
+            s += (p[i] - frame[i]) * (p[i] - frame[i]);
         }
         return std::sqrt(s);
     }
@@ -197,7 +199,7 @@ TEST(SpiralSolver, RefusesTooFewSamples) {
 // Readings too long by up to 12 mm, a stretch at a time, as from a slack belt or an arm that sticks: a plain fit bends the
 // anchors to suit them, and this one says which belts they came from
 TEST(SpiralSolver, SetsReadingsThatAreTooLongAside) {
-    auto a = makeSamples(600, NO_ERR, 0.1, 9);
+    auto a = makeSamples(600, NO_ERR, 0.1, 9, MINI);
     for (int k = 0; k < 600; k++) {
         a[k].d[1] += k % 100 < 25 ? 0.2f * float(k % 100) : 0;              // TR, a quarter of the time, up to 4.8 mm
         a[k].d[3] += k >= 400 && k < 440 ? 12 - 0.2f * float(k - 400) : 0;  // BR, once, up to 12 mm
@@ -208,9 +210,9 @@ TEST(SpiralSolver, SetsReadingsThatAreTooLongAside) {
     weighed.configure(c);
     c.longMm = c.shortMm = 0;
     plain.configure(c);
-    solve(weighed, a, START, 60);
-    solve(plain, b, START, 60);
-    const double errWeighed = anchorError(weighed.params()), errPlain = anchorError(plain.params());
+    solve(weighed, a, MINI_START, 60);
+    solve(plain, b, MINI_START, 60);
+    const double errWeighed = anchorError(weighed.params(), MINI), errPlain = anchorError(plain.params(), MINI);
     printf("  anchors off by %.2f mm, by %.2f mm with every reading counted; set aside: TL %.0f TR %.0f BL %.0f BR %.0f %%\n",
            errWeighed,
            errPlain,
@@ -228,6 +230,34 @@ TEST(SpiralSolver, SetsReadingsThatAreTooLongAside) {
     EXPECT_LT(weighed.rms(), 0.3);
     EXPECT_GT(weighed.plainRms(), 1);
     EXPECT_EQ(plain.setAside(), 0);
+}
+
+// On a large frame the pulls' errors alone stretch the belts by a millimetre or more, up and down. Those readings are as good
+// as the others: setting aside the long ones among them would bend the frame
+TEST(SpiralSolver, StretchOnLongBeltsIsNotTakenForSlack) {
+    std::mt19937                          rng(5);
+    std::uniform_real_distribution<float> pull(-6, 0);
+    std::vector<SpiralSample>             a = makeSamples(600, NO_ERR, 0.1, 11);
+    for (int k = 0; k < 600; k += 15) {  // every arm pulls differently each time
+        const float err[4] = { pull(rng), pull(rng), pull(rng), pull(rng) };
+        const auto  other  = makeSamples(600, err, 0.1, 11);
+        std::copy(other.begin() + k, other.begin() + k + 15, a.begin() + k);
+    }
+    auto               b = a;
+    SpiralSolverConfig c = config(8);
+    SpiralSolver       weighed, plain;
+    weighed.configure(c);
+    c.longMm = c.shortMm = 0;
+    plain.configure(c);
+    solve(weighed, a, START, 60);
+    solve(plain, b, START, 60);
+    const double errWeighed = anchorError(weighed.params()), errPlain = anchorError(plain.params());
+    printf("  anchors off by %.2f mm, by %.2f mm with every reading counted, %.0f %% set aside\n",
+           errWeighed,
+           errPlain,
+           100 * weighed.setAside());
+    EXPECT_LT(errWeighed, 1.15 * errPlain);
+    EXPECT_LT(weighed.setAside(), 0.05);
 }
 
 // Set aside from the first step, every reading would be when the anchors start this far off, and nothing would move them
@@ -251,13 +281,13 @@ TEST(SpiralSolver, FindsTheSameAnchorsFromFarOff) {
 
 // A belt slipping on its pulley runs away from the other three: soon nearly every recent reading of it is set aside
 TEST(SpiralSolver, TellsWhichBeltIsSlipping) {
-    auto samples = makeSamples(400, NO_ERR, 0.1, 11);
+    auto samples = makeSamples(400, NO_ERR, 0.1, 11, MINI);
     for (int k = 0; k < 400; k++) {
         samples[k].d[3] += 0.03f * float(k);
     }
     SpiralSolver s;
     s.configure(config(8));
-    solve(s, samples, START, 60);
+    solve(s, samples, MINI_START, 60);
     EXPECT_GT(s.recentSetAside(3), 0.8);
     for (int i = 0; i < 3; i++) {
         EXPECT_LT(s.recentSetAside(i), 0.2) << "belt " << i;
