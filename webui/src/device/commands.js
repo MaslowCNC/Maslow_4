@@ -5,7 +5,7 @@
 export const COMMANDS = {
   retract:        { api: "retractBelts()", cmd: "$ALL", status: "exists" },
   extend:         { api: "extendBelts()", cmd: "$EXT", status: "exists" },
-  doneExtending:  { api: "doneExtending()", cmd: "$EXTDONE", status: "exists", note: "Ends Extend where the belts are (EXTENDEDOUT). With Extend distance 0 it's the only way Extend ends, besides Stop (which also ends in EXTENDEDOUT); with a set distance it finishes early" },
+  doneExtending:  { api: "doneExtending()", cmd: "$EXTDONE", status: "exists", note: "Ends Extend where the belts are (EXTENDEDOUT). With Extend distance 0 it's the only way Extend ends, besides Stop (which also ends in EXTENDEDOUT); with a set distance it finishes early. Refused (error:3) while every belt is still wound in" },
   tension:        { api: "applyTension()", cmd: "$TKSLK", status: "exists", note: "Ends in READY_TO_CUT, or TENSIONED (10) when the belts don't fit the anchors" },
   release:        { api: "releaseTension()", cmd: "$CMP", status: "exists" },
   findAnchors:    { api: "calibrate()", cmd: "$CAL", status: "exists", note: "No progress field yet (issue 16)" },

@@ -444,7 +444,12 @@ const machine = (() => {
 	 */
 	const doneExtending = () =>
 		operation("done extending", async ({ accept, resolve, ended }) => {
-			await sendLine("$EXTDONE");
+			await sendLine("$EXTDONE").catch((err) => {
+				// Refused while extending: every belt is still wound in, so none can be on its anchor
+				throw err.code === 3 && state.maslow === MASLOW.EXTENDING
+					? machineError("rejected", "$EXTDONE", { code: 3, detail: "done extending: no belt was out yet" })
+					: err;
+			});
 			accept();
 			// A report from just before the ok can still say EXTENDING
 			await waitFor((s) => s.maslow === MASLOW.EXTENDEDOUT && s.grbl === "Idle", {
