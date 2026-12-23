@@ -18,7 +18,9 @@ struct SpiralFindAnchorsConfig {
     SpiralSolverConfig solver;
     unsigned long      resolveMs        = 4000;  // a new anchor estimate this often while moving
     int                onlineIterations = 4;
-    int                sliceSamples     = 32;  // solver work per update() while moving
+    // Solver work per update() while moving, ~0.2 ms a sample. Each pass of the loop reads one encoder, and at 32 samples a
+    // belt was read only every 35 ms while an estimate was worked out, against every 11 (36vmaslow.local, 2026-12-22)
+    int                sliceSamples     = 8;
     int                finalIterations  = 60;
     int                minSamples       = 20;  // before the first estimate
     // The spiral grows while 2 x covInflate x the predicted move error on the next ring stays under gateMm. That
@@ -43,11 +45,11 @@ struct SpiralFindAnchorsConfig {
     int   noDataSamples = 10;
     // Belt per turn of the encoder roller (mm): sets the motors' speed constants for the pulls and the held belts
     float beltPerRevMm = 43.975f;
-    // A held belt paying out: PWM per turn per second of the encoder roller, for how far behind its target its loop
-    // runs. Measured from the traces of a Mini at 15 and 25 mm/s (2026-11-24): lag = 0.057 mm per mm/s - 0.19 mm.
-    // The free-running constant (970) with the 75 floor gave 0.050 and -0.27: 0.26 mm too little at 25 mm/s, which
-    // kept the extra tension on and the path slowing for belts that were only where their loop puts them.
-    float holdPwmPerRevS = 1105;
+    // The held belts' drive, per turn of that roller: the motor's speed constant (PWM per turn per second), and the PWM per
+    // turn off the target. Paying out at up to 25 mm/s, two Minis' belts needed ~10 + 970 x turns per second, +-60 with the
+    // belt's tension, which helps (2026-11-24 and 2026-12-22).
+    float holdPwmPerRevS = MovingPull::PWM_PER_REV_S;
+    float holdPwmPerRev  = 10500;
     // With frameKnown false the anchors begin() gets are only a guess of the frame's shape: a square with the right distance
     // from the middle to the corners. The middle of any rectangle is as far from all four anchors, so round it the spiral
     // can start all the same: the held belts set its path, stretched one way and squeezed the other, and the pulling belts
@@ -78,6 +80,7 @@ struct SpiralFindAnchorsConfig {
 struct SpiralOutput {
     SpiralBeltMode mode[4]    = { SpiralBeltMode::Hold, SpiralBeltMode::Hold, SpiralBeltMode::Hold, SpiralBeltMode::Hold };
     float          holdMm[4]  = {};  // Hold: the XY-plane distance to hold
+    float          holdPwm[4] = {};  // Hold: the drive that pays out at the path's speed; add holdGain() x (holdMm - reading)
     float          pullKg[4]  = {};  // Pull: the tension target
     float          pullAdc[4] = {};  // Pull: the motor current target
     int            pwm[4]     = {};  // Pull: the motor command (< 0 reels in)
@@ -114,6 +117,7 @@ public:
     const SpiralSweep&  sweep() const { return _sweep; }
     const SpiralSolver& solver() const { return _solver; }
     const SpiralOutput& output() const { return _out; }
+    float               holdGain() const { return _cfg.sweep.holdGainPwmPerMm; }  // for the held belts, PWM per mm
     const double*       params() const { return _params; }  // the latest estimate: anchors, then tension terms
     bool                frameKnown() const { return _frameKnown; }  // false: still close to the centre, the spiral may not grow
     int                 estimates() const { return _estimates; }

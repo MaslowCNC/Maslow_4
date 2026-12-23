@@ -165,11 +165,13 @@ void SpiralSweep::begin(unsigned long now, const float d[4], const double anchor
         _dLast[i]         = d[i];
         _vOut[i]          = 0;
         _slip[i]          = 0;
+        _loose[i]         = 0;
         _boost[i]         = 0;
         _plan[i]          = _cfg.tensionKg;
         _Dprev[i]         = std::hypot(x - ax[i], y - ay[i]);
         _cmd.mode[i]      = SpiralBeltMode::Hold;
         _cmd.holdMm[i]    = d[i];
+        _cmd.holdPwm[i]   = 0;
         _cmd.pullKg[i]    = 0;
         _cmd.pullSpeed[i] = 0;
     }
@@ -230,7 +232,8 @@ bool SpiralSweep::setAnchors(const double anchors[5]) {
     placeRing(ax, ay);
 
     // Where the sled is in the new frame: first by all four lengths, then, with two belts held, where their targets put
-    // it. Those two set the path, so that is the point the path is at.
+    // it. Those two set the path, so that is the point the path is at. However far apart the two are: a pulling belt that
+    // hangs slack throws the first one off (36vmaslow.local, 2026-12-22: the path was moved 30 mm by one that was 25 mm slack).
     float x = _fx + _cx - cx, y = _fy + _cy - cy;
     SpiralSolver::fitPosition(_dLast, ax, ay, x, y);
     _fx = x;
@@ -242,9 +245,9 @@ bool SpiralSweep::setAnchors(const double anchors[5]) {
         }
     }
     if (nh == 2) {
-        float qx = x, qy = y;
+        float qx = x, qy = y, step = 0;
         bool  ok = true;
-        for (int it = 0; it < 6 && ok; it++) {
+        for (int it = 0; it < 8 && ok; it++) {
             float ux[2], uy[2], r[2], sx, sy;
             for (int k = 0; k < 2; k++) {
                 const float dx = qx - ax[held[k]], dy = qy - ay[held[k]], dist = std::max(std::hypot(dx, dy), 1.0f);
@@ -259,9 +262,10 @@ bool SpiralSweep::setAnchors(const double anchors[5]) {
                 sy = (ux[0] * r[1] - ux[1] * r[0]) / det;
                 qx += sx;
                 qy += sy;
+                step = std::hypot(sx, sy);
             }
         }
-        if (ok && std::hypot(qx - x, qy - y) < 3 * _cfg.holdErrorMm) {
+        if (ok && step < 0.1f) {
             x = qx;
             y = qy;
         }
@@ -328,12 +332,12 @@ float SpiralSweep::segmentRemaining(float dpdth) const {
     }
 }
 
-float SpiralSweep::pathSpeed(float dpdth) const {
+float SpiralSweep::pathSpeed(float dpdth, float feed) const {
     const float a = std::max(_cfg.accel, 1.0f);
     float       v = _cfg.speed;
     v             = std::min(v, std::sqrt(2 * a * _segDist + MIN_SPEED * MIN_SPEED));
     v             = std::min(v, std::sqrt(2 * a * segmentRemaining(dpdth) + MIN_SPEED * MIN_SPEED));
-    return std::min(v, _cfg.speed * _feed);  // no faster than the sled is following
+    return std::min(v, _cfg.speed * feed);  // no faster than the sled is following
 }
 
 void SpiralSweep::advance(float ds) {
@@ -427,50 +431,34 @@ void SpiralSweep::advance(float ds) {
 }
 
 void SpiralSweep::assignRoles(const float rate[4], const float d[4], const float D[4]) {
-    int ord[4] = { 0, 1, 2, 3 };
+    // The two belts getting shorter fastest pull. One that pulls now counts as `hyst` faster than it is, so that they only swap
+    // once it is clear. Belt by belt: where the path turns a corner, one belt's turn to pull can be clear while two others are
+    // level, and waiting for those too left a belt pulling while it was dragged out (in simulation, at the turn to the centre).
+    const float hyst = 0.05f * _cfg.speed;
+    float       key[4], fastest = 1e9f, second = 1e9f;  // the two lowest rates
+    int         ord[4] = { 0, 1, 2, 3 }, curCount = 0;
+    for (int i = 0; i < 4; i++) {
+        key[i] = rate[i] - (_rolesSet && _pull[i] ? hyst : 0.0f);
+        second = std::min(second, std::max(fastest, rate[i]));
+        fastest = std::min(fastest, rate[i]);
+        curCount += _pull[i] ? 1 : 0;
+    }
     for (int i = 1; i < 4; i++) {
-        for (int j = i; j > 0 && rate[ord[j]] < rate[ord[j - 1]]; j--) {
+        for (int j = i; j > 0 && key[ord[j]] < key[ord[j - 1]]; j--) {
             std::swap(ord[j], ord[j - 1]);
         }
     }
-    const float hyst     = 0.05f * _cfg.speed;
-    int         curCount = 0;
-    for (int i = 0; i < 4; i++) {
-        curCount += _pull[i] ? 1 : 0;
-    }
     // One pulling belt when three are getting longer (the second-fastest-shortening belt is clearly lengthening)
     const bool cur13   = _rolesSet && curCount == 1;
-    const bool want13  = cur13 ? rate[ord[1]] > 0 : rate[ord[1]] > hyst;
+    const bool want13  = second > (cur13 ? 0.0f : hyst);
     bool       want[4] = {};
     want[ord[0]]       = true;
     if (!want13) {
         want[ord[1]] = true;
     }
-
     bool change = !_rolesSet;
-    if (_rolesSet) {
-        bool same = true;
-        for (int i = 0; i < 4; i++) {
-            same = same && want[i] == _pull[i];
-        }
-        if (!same) {
-            if (want13 != cur13) {
-                change = true;
-            } else {
-                // Swap only once it is clear: each belt that would start pulling must be getting shorter faster than
-                // each belt that would stop, by the hysteresis
-                float worstNew = -1e9f, bestOld = 1e9f;
-                for (int i = 0; i < 4; i++) {
-                    if (want[i] && !_pull[i]) {
-                        worstNew = std::max(worstNew, rate[i]);
-                    }
-                    if (!want[i] && _pull[i]) {
-                        bestOld = std::min(bestOld, rate[i]);
-                    }
-                }
-                change = worstNew + hyst < bestOld;
-            }
-        }
+    for (int i = 0; i < 4; i++) {
+        change = change || want[i] != _pull[i];
     }
     if (!change) {
         return;
@@ -482,6 +470,7 @@ void SpiralSweep::assignRoles(const float rate[4], const float d[4], const float
         if (want[i]) {
             _roleStart[i] = d[i];  // starts pulling: it must come in takeUpMm before its data counts
             _slip[i]      = 0;
+            _loose[i]     = 0;
             _shortest[i]  = d[i];
         } else {
             _offset[i]       = d[i] - D[i];  // starts holding where it is (bumpless)
@@ -553,8 +542,9 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     _py                  = _y;
     const bool  onSpiral = _phase == Phase::Out || _phase == Phase::Ring || _phase == Phase::Back;
     const float dpdth    = onSpiral ? std::max(std::hypot(_rho * _hw * std::sin(_theta), _rho * _hh * std::cos(_theta)), 1e-3f) : 1;
-    const float v  = pathSpeed(dpdth);
-    const float ds = v * dt;
+    const float v        = pathSpeed(dpdth, _feed);
+    const float unslowed = pathSpeed(dpdth, 1) / std::max(v, 0.01f);  // how much faster it would be if it weren't waiting for the sled
+    const float ds       = v * dt;
     advance(ds);
     _segDist += ds;
     _pathMm += ds;
@@ -582,14 +572,18 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         // How far the belt has run from the path's rate over the last second or so (> 0: left behind, going slack)
         _slip[i] += (d[i] - _dLast[i]) - (D[i] - Dbefore);
         _slip[i] -= _slip[i] * std::min(1.0f, dt / SLIP_S);
+        // (On the first ring, with the frame still unknown, a taut belt runs from the path's rate too)
+        _loose[i] = _pull[i] ? std::max(-1.0f, _loose[i] + (d[i] - _dLast[i]) - (D[i] - Dbefore)) : 0.0f;
+        _loose[i] -= _loose[i] * std::min(1.0f, dt / (_mayForce ? LOOSE_S : SLIP_S));
         _dLast[i] = d[i];
     }
 
     if (_phase == Phase::Done) {
         emitWindow();
         for (int i = 0; i < 4; i++) {
-            _cmd.mode[i]   = SpiralBeltMode::Hold;
-            _cmd.holdMm[i] = d[i];
+            _cmd.mode[i]    = SpiralBeltMode::Hold;
+            _cmd.holdMm[i]  = d[i];
+            _cmd.holdPwm[i] = 0;
         }
         return _cmd;
     }
@@ -640,9 +634,8 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     }
 
     // Is the sled following? A belt can't push: a held belt only gets longer as the pulling belts draw the sled away.
-    // One that is further behind its target than its position loop explains has lost its tension, so its planned
-    // tension goes up and the path slows down, or waits, until the sled is there. The loop's own lag is not a sign of
-    // anything: it is the same at any tension.
+    // One that is behind its target has lost its tension, so its planned tension goes up and the path slows down, or
+    // waits, until the sled is there.
     float worst     = 0;
     int   worstBelt = -1;
     // (Not while three belts hold: with the anchors still wrong their targets can't all be met, and that isn't slack.)
@@ -650,8 +643,7 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         if (_pull[i]) {
             continue;
         }
-        const float own    = std::max(0.0f, (_cfg.holdPwmPerMmS * std::max(rate[i], 0.0f) - _cfg.holdFloorPwm) / _cfg.holdGainPwmPerMm);
-        const float behind = (target[i] - d[i]) - own;
+        const float behind = target[i] - d[i];
         if (behind > _cfg.boostLagMm) {
             _boost[i] = std::min(_cfg.boostMaxKg, _boost[i] + _cfg.boostRiseKgS * dt);
         } else if (behind < 0.4f * _cfg.boostLagMm) {
@@ -664,7 +656,7 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
     }
     const float feedWant =
         std::min(1.0f, std::max(_cfg.waitFeed, (_cfg.stopLagMm - worst) / std::max(_cfg.stopLagMm - _cfg.slowLagMm, 0.01f)));
-    _feed                = feedWant < _feed ? feedWant : std::min(feedWant, _feed + 2.0f * dt);
+    _feed = std::max(_feed - _cfg.feedFallPerS * dt, std::min(_feed + _cfg.feedRisePerS * dt, feedWant));
     if (_feed < 0.25f) {
         if (_waitSince == 0) {
             _waitSince = now;
@@ -806,7 +798,7 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
             // A pulling belt's current can sit on its target while the belt crawls and the sled leaves it behind, or
             // while it races to take the slack back up (a Mini, 2026-11-24: 27 mm slack for 4 s, and the samples
             // taken meanwhile took the fit from 0.49 to 0.86 mm). Taut, it comes in as fast as the path says.
-            slack = slack || std::fabs(_slip[i]) > _cfg.slackMm;
+            slack = slack || std::fabs(_slip[i]) > _cfg.slackMm || _loose[i] > LOOSE_MM;
         } else {
             lagging = lagging || std::fabs(d[i] - target[i]) > FOLLOW_MM;
         }
@@ -869,18 +861,20 @@ const SpiralCommand& SpiralSweep::update(unsigned long now, const float d[4], co
         if (_pull[i]) {
             _cmd.mode[i]      = SpiralBeltMode::Pull;
             _cmd.pullKg[i]    = plan[i];
-            _cmd.pullSpeed[i] = std::max(_feed < 0.999f ? _cfg.catchUpMmS : 0.0f, -rate[i]);
+            _cmd.pullSpeed[i] = std::max(0.0f, -rate[i]) * unslowed;
         } else {
-            // Never further ahead of the belt than paying out a little faster than it is really leaving would take:
-            // more would only unwind belt inside the arm
-            float cmd = target[i];
+            // Never driven for more than paying out a little faster than it is really leaving: more would only unwind belt
+            // inside the arm
+            const float out   = std::max(rate[i], 0.0f);
+            const float drive = _cfg.holdPwmPerMmS * out + _cfg.holdStartPwm * std::min(1.0f, out / START_MM_S);
+            float       cmd   = target[i];
             if (_cfg.leadMarginMmS > 0) {
-                const float lead =
-                    (_cfg.holdPwmPerMmS * (std::max(_vOut[i], 0.0f) + _cfg.leadMarginMmS) - _cfg.holdFloorPwm) / _cfg.holdGainPwmPerMm;
-                cmd = std::min(cmd, d[i] + std::max(lead, 0.1f));
+                const float most = _cfg.holdPwmPerMmS * (std::max(_vOut[i], 0.0f) + _cfg.leadMarginMmS) + _cfg.holdStartPwm;
+                cmd              = std::min(cmd, d[i] + (most - drive) / _cfg.holdGainPwmPerMm);
             }
-            _cmd.mode[i]   = SpiralBeltMode::Hold;
-            _cmd.holdMm[i] = cmd;
+            _cmd.mode[i]    = SpiralBeltMode::Hold;
+            _cmd.holdMm[i]  = cmd;
+            _cmd.holdPwm[i] = drive;
         }
     }
     return _cmd;

@@ -25,19 +25,20 @@
 namespace spiraltest {
 
     struct DynamicMaslow {
-        double P[5]        = {};     // the real anchors: tlX, tlY, trX, trY, brX
-        double armExt      = 153.4;  // arm length + belt end extension, mm
-        double mmPerRev    = 69.96;  // belt per turn of the encoder roller (a Mini)
-        double frictionKg  = 3;      // sliding friction of the sled
-        double stiction    = 1.2;    // static friction, as a multiple of it
-        double damping     = 0.08;   // kg per mm/s
-        double toeMm       = 0.5;    // how far a belt stretches before it reaches its full stiffness
-        double pushMm      = 2.3;    // how much belt a motor can push out of an arm past the encoder
-        double breakawayKg = 2.5;
-        double lossKg[4]   = { 1, 1, 1, 1 };  // a pulling arm's tension is this much under what its current says
-        double sticksPerS  = 0.3;             // how often a belt paying out sticks, for 40-120 ms
+        double P[5]            = {};     // the real anchors: tlX, tlY, trX, trY, brX
+        double armExt          = 153.4;  // arm length + belt end extension, mm
+        double mmPerRev        = 69.96;  // belt per turn of the encoder roller (a Mini)
+        double frictionKg      = 3;      // sliding friction of the sled
+        double stiction        = 1.2;    // static friction, as a multiple of it
+        double damping         = 0.08;   // kg per mm/s
+        double toeMm           = 0.5;    // how far a belt stretches before it reaches its full stiffness
+        double pushMm          = 2.3;    // how much belt a motor can push out of an arm past the encoder
+        double breakawayKg     = 2.5;
+        double adcPerPwm       = 10.5;            // a Mini's motors: 9 to 12, standing still
+        double lossKg[4]       = { 1, 1, 1, 1 };  // a pulling arm's tension is this much under what its current says
+        double sticksPerS      = 0.3;             // how often a belt paying out sticks, for 40-120 ms
         double armStickKgMm[4] = {};              // what it takes to turn an arm; 0: it always points at its anchor
-        double x = 0, y = 0;                  // the sled
+        double x = 0, y = 0;                      // the sled
 
         struct Arm {
             double spool     = 0;  // belt let off the spool, mm
@@ -101,9 +102,9 @@ namespace spiraltest {
                 if (out.mode[i] == SpiralBeltMode::Pull) {
                     pwm[i] = out.pwm[i];
                 } else {
-                    // MotorUnit::recomputePID() with the default gains, through DCMotor::runAtPWM()'s 75 floor
-                    const double e = std::max(-1023.0, std::min(1023.0, 300.0 * (out.holdMm[i] - d[i])));
-                    pwm[i]         = e >= 0 ? 75 + e * 948 / 1023 : -75 + e * 948 / 1023;
+                    // MotorUnit::recomputePID() with the gains Calibration::spiral_loop() gives it
+                    const double gain = SpiralFindAnchorsConfig().holdPwmPerRev / mmPerRev;
+                    pwm[i]            = std::max(-1023.0, std::min(1023.0, out.holdPwm[i] + gain * (out.holdMm[i] - d[i])));
                 }
             }
             const int    n = std::max(1, int(std::lround(seconds / 0.0005)));
@@ -148,13 +149,13 @@ namespace spiraltest {
 
         void drive(int i, double pwm, double h) {
             Arm&         a = arm[i];
-            const double u = std::fabs(pwm), perInch = (16 * 970 + 910) / mmPerRev;  // ADC per mm/s reeling in
+            const double u = std::fabs(pwm), perInch = (adcPerPwm * 970 + 910) / mmPerRev;  // ADC per mm/s reeling in
             const int    want  = pwm > 0 ? 1 : pwm < 0 ? -1 : 0;
             double       speed = 0;
             a.tension          = tensionAt(i, a.belt);
             if (want < 0) {
                 const bool   standing = a.speed > -0.3;
-                const double spare    = 16 * u - 260 - 61.7 * (a.tension + lossKg[i]);  // ADC left over to move with
+                const double spare    = adcPerPwm * u - 260 - 61.7 * (a.tension + lossKg[i]);  // ADC left over to move with
                 if (spare > (standing ? 61.7 * breakawayKg : 0)) {
                     speed = -spare / perInch;
                 }
@@ -177,7 +178,7 @@ namespace spiraltest {
                 speed = 0;
             }
             a.speed += (speed - a.speed) * std::min(1.0, h / 0.03);
-            a.current = want < 0 ? std::max(0.0, 16 * u + 16 * 970 / mmPerRev * std::min(0.0, a.speed)) :
+            a.current = want < 0 ? std::max(0.0, adcPerPwm * (u + 970 / mmPerRev * std::min(0.0, a.speed))) :
                         want > 0 ? std::max(80.0, 5.6 * u) :
                                    0;
             a.average += (a.current - a.average) * std::min(1.0, h / 0.025);

@@ -55,25 +55,28 @@ struct SpiralSweepConfig {
     float growStep          = 0.1f;              // how far the spiral may grow per check of the anchor uncertainty
     float accel             = 20;                // mm/s^2 when starting and stopping
     float shiftMmS          = 5;                 // how fast at most the path closes on a ring a new estimate has moved
-    // The position loop that drives a held belt (MotorUnit::recomputePID through DCMotor::runAtPWM): its output is
-    // holdFloorPwm + holdGainPwmPerMm x (target - reading), and a belt paying out at v needs about holdPwmPerMmS x v.
-    // So a held belt runs (holdPwmPerMmS x v - holdFloorPwm) / holdGainPwmPerMm behind its target whatever its
-    // tension: only being further behind than that says the belt isn't being pulled out.
-    float holdPwmPerMmS    = 25;   // 1105 / belt mm per turn of the encoder roller (SpiralFindAnchorsConfig)
-    float holdGainPwmPerMm = 278;  // P = 300, scaled onto 75..1023
-    float holdFloorPwm     = 53;   // as measured with the above (the scaling's own floor is 75)
+    // What drives a held belt (Calibration::spiral_loop()): SpiralCommand::holdPwm, which is what paying out at the path's
+    // speed takes, plus holdGainPwmPerMm x (target - reading). So a belt that is pulled out as it should be runs on its
+    // target, and one that is behind it isn't being pulled out. Until 2026-12-22 the belts' usual loop drove it, with twice the
+    // gain and no feed-forward: at that gain a Mini's belts changed direction twice a second and stood still in between.
+    float holdPwmPerMmS    = 22;   // 970 / belt mm per turn of the encoder roller (SpiralFindAnchorsConfig)
+    float holdStartPwm     = 18;   // on top of that, to turn at all (friction, less the help of the belt's pull)
+    float holdGainPwmPerMm = 239;  // 10500 / belt mm per turn
     // The encoder reads the belt after the spool, so a motor that pays out faster than the belt is pulled out unwinds
-    // belt inside the arm (docs/arm-behavior.md). A held belt's target is kept no further ahead of its reading than
-    // paying out this much faster than the belt is really leaving would need. 0: no limit.
-    float leadMarginMmS = 4;
-    float slowLagMm     = 0.6f;   // a held belt this much further behind than its loop explains: the path slows down
-    float stopLagMm     = 2.0f;   // and at this much it waits
+    // belt inside the arm (docs/arm-behavior.md). A held belt is never driven for more than paying out this much faster than
+    // it is really leaving. 0: no limit.
+    float leadMarginMmS = 8;
+    float slowLagMm     = 1.0f;  // a held belt this far behind its target: the path slows down
+    float stopLagMm     = 3.5f;  // and at this much it waits
+    // The path slows down and picks up again at these rates (of its full speed, per second), so that the sled isn't jerked
+    float feedFallPerS  = 4.0f;
+    float feedRisePerS  = 1.5f;
     float waitFailS     = 6;      // waiting this long: the sled isn't coming, fail
     // Waiting, the path still creeps at this fraction of its speed. Stopped dead, the held belts can't pay out and the
     // pulling belts can't give back, so a sled that a pull has drawn a few mm off the path is locked there by three
     // belts and the fourth never comes out (a Mini, 2026-11-24)
     float waitFeed      = 0.05f;
-    float boostLagMm    = 0.35f;  // a held belt this much further behind: its planned tension is raised
+    float boostLagMm    = 0.6f;  // a held belt this far behind: its planned tension is raised
     float boostRiseKgS  = 3;
     float boostFallKgS  = 0.2f;
     float boostMaxKg    = 6;
@@ -82,10 +85,6 @@ struct SpiralSweepConfig {
     // can pull several kg less than its current says: planned at the minimum it then pulls nothing at all.
     float strainRiseS = 0.9f;
     float strainFallS = 13.5f;
-    // While the path waits for the sled, the pulling belts are still expected in at this speed: it is their pull that
-    // brings the sled, and a pull that expects no movement lets its belt stand (a Mini, 2026-11-23: the path stopped
-    // for a held belt, the pulling belt stopped with it, and nothing moved again)
-    float catchUpMmS = 4;
 };
 
 enum class SpiralBeltMode : uint8_t { Hold, Pull };
@@ -93,8 +92,11 @@ enum class SpiralBeltMode : uint8_t { Hold, Pull };
 struct SpiralCommand {
     SpiralBeltMode mode[4]      = { SpiralBeltMode::Hold, SpiralBeltMode::Hold, SpiralBeltMode::Hold, SpiralBeltMode::Hold };
     float          holdMm[4]    = {};  // Hold: the XY-plane distance to hold
+    float          holdPwm[4]   = {};  // Hold: the drive that pays the belt out at the path's speed
     float          pullKg[4]    = {};  // Pull: the tension to pull at
-    float          pullSpeed[4] = {};  // Pull: how fast the belt should come in (mm/s), for the feed-forward
+    // Pull: how fast the belt should come in (mm/s), for the feed-forward. As at the path's full speed even while it waits for the
+    // sled, because it is the pulls that bring the sled
+    float pullSpeed[4] = {};
 };
 
 class SpiralSweep {
@@ -110,7 +112,7 @@ public:
     static constexpr unsigned long TICK_MS          = 10;
     static constexpr unsigned long HOLD_ERROR_MS    = 300;
     static constexpr float         BLEND_S          = 2.0f;  // the path closes on a ring that has moved over this long
-    static constexpr float         MIN_KG_FRAC      = 0.5f;  // pulling targets stay within these fractions of the tension
+    static constexpr float         MIN_KG_FRAC      = 0.7f;  // pulling targets stay within these fractions of the tension
     static constexpr float         MAX_KG_FRAC      = 1.6f;
     static constexpr float         MIN_KG_FRAC_WAIT = 0.9f;  // and within these while the path waits for the sled
     static constexpr float         MAX_KG_FRAC_WAIT = 1.9f;
@@ -118,7 +120,11 @@ public:
     static constexpr float         SHARE_KG_FRAC    = 0.5f;   // a tight held belt gives a slack one all but this much
     static constexpr float         FOLLOW_MM        = 2.0f;  // a held belt further than this from its target: no data
     static constexpr int           MIN_WINDOW_TICKS = 5;
+    static constexpr float         START_MM_S       = 2.0f;  // a held belt has all of holdStartPwm from this speed on
     static constexpr float         SLIP_S           = 1.0f;  // a pulling belt's run from the path's rate is summed over this long
+    // and how far it has fallen behind since it began to pull is forgotten over this long: a belt that crawls goes slack slowly
+    static constexpr float LOOSE_S  = 10.0f;
+    static constexpr float LOOSE_MM = 4.0f;  // no data past this
 
     void                     configure(const SpiralSweepConfig& config);
     const SpiralSweepConfig& config() const { return _cfg; }
@@ -173,7 +179,9 @@ public:
     Loss                 mainLoss() const;                                     // the reason that cost the most ticks so far
     float                holdError(int belt) const { return _holdErr[belt]; }  // held belt: reading minus target, mm
     bool                 pulling(int belt) const { return _pull[belt]; }
-    float                slip(int belt) const { return _slip[belt]; }    // > 0: left behind by the path, mm
+    // > 0: how far the path has left the belt behind, mm, within the last second (slip) or since it began to pull, whichever is more
+    float                slip(int belt) const { return _slip[belt]; }
+    float                behind(int belt) const { return _slip[belt] > _loose[belt] ? _slip[belt] : _loose[belt]; }
     float                feed() const { return _feed; }                  // 1: full path speed; 0: waiting for the sled
     float                boost(int belt) const { return _boost[belt]; }  // kg added to a held belt's planned tension
     float                plannedKg(int belt) const { return _plan[belt]; }
@@ -181,7 +189,7 @@ public:
 
 private:
     void  advance(float ds);
-    float pathSpeed(float dpdth) const;
+    float pathSpeed(float dpdth, float feed) const;
     float segmentRemaining(float dpdth) const;
     void  startLine(float x1, float y1, Phase phase);
     float entryAngle(float x, float y, const float ax[4], const float ay[4]) const;
@@ -230,6 +238,7 @@ private:
     float         _dLast[4]        = {};  // last readings, for the belts' measured speeds
     float         _vOut[4]         = {};  // measured pay-out speed, mm/s (smoothed)
     float         _slip[4]         = {};  // reading minus path, as it changed over the last SLIP_S, mm
+    float         _loose[4]        = {};  // and over the last LOOSE_S of its pull
     float         _boost[4]        = {};
     float         _plan[4]         = {};
     float         _feed            = 1;

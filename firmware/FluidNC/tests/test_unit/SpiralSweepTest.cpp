@@ -38,7 +38,10 @@ namespace {
             cfg.halfHeight = float(0.2 * (est[1] + est[3]) / 2);
             cfg.firstRing  = 50;
             cfg.armExtMm   = 151;
-            m.armExt       = 151;
+            // This machine has no motors: a held belt is where it is told to be. The limit on how hard its motor may be
+            // driven, given as a distance the target may lead it, says nothing here (SpiralClosedLoopTest has motors).
+            cfg.leadMarginMmS = 0;
+            m.armExt          = 151;
             m.place(cx, cy);
         }
         void begin(bool allowAll = true) {
@@ -176,7 +179,7 @@ TEST(SpiralSweep, HeldBeltsLandAtTheMeasuringTension) {
         for (int i = 0; i < 4; i++) {
             if (cmd.mode[i] == SpiralBeltMode::Pull) {
                 np++;
-                inside = inside && cmd.pullKg[i] > 0.51f * h.cfg.tensionKg && cmd.pullKg[i] < 1.59f * h.cfg.tensionKg;
+                inside = inside && cmd.pullKg[i] > 0.71f * h.cfg.tensionKg && cmd.pullKg[i] < 1.59f * h.cfg.tensionKg;
             }
         }
         if (np != 2 || !inside) {
@@ -286,12 +289,13 @@ TEST(SpiralSweep, GrowsOnlyAsFarAsAllowed) {
 // planned tension is raised, and the run gives up after a few seconds
 TEST(SpiralSweep, WaitsForAHeldBeltThatStopsComingOutThenFails) {
     Harness h(MINI, MINI);
+    h.cfg.leadMarginMmS = SpiralSweepConfig().leadMarginMmS;
     h.begin();
     int           stuck    = -1;
     unsigned long stuckAt  = 0;
-    double        worstLag = 0, worstLead = 0, pathAtStick = 0, pathAfter = 0, boost = 0;
-    float         lowFeed = 1;
-    while (h.tick()) {
+    double        worstLag = 0, lastPwm = 0, mostPwm = 0, pathAtStick = 0, pathAfter = 0, boost = 0;
+    float         lowFeed = 1, lastFeed = 1, steepest = 0;
+    for (; h.tick(); lastFeed = h.sweep.feed()) {
         if (stuck < 0 && h.now > 20000 && h.sweep.feed() > 0.99f) {
             int held = 0;
             for (int i = 0; i < 4; i++) {
@@ -307,22 +311,29 @@ TEST(SpiralSweep, WaitsForAHeldBeltThatStopsComingOutThenFails) {
                 }
             }
         } else if (stuck >= 0 && h.sweep.command().mode[stuck] == SpiralBeltMode::Hold) {
-            worstLag  = std::max(worstLag, double(-h.sweep.holdError(stuck)));
-            worstLead = std::max(worstLead, double(h.sweep.command().holdMm[stuck]) - h.m.stuckRead[stuck]);
-            pathAfter = h.sweep.pathMm();
-            boost     = std::max(boost, double(h.sweep.boost(stuck)));
-            lowFeed   = std::min(lowFeed, h.sweep.feed());
+            worstLag                 = std::max(worstLag, double(-h.sweep.holdError(stuck)));
+            const SpiralCommand& cmd = h.sweep.command();
+            lastPwm                  = cmd.holdPwm[stuck] + h.cfg.holdGainPwmPerMm * (cmd.holdMm[stuck] - h.m.stuckRead[stuck]);
+            mostPwm                  = std::max(mostPwm, lastPwm);
+            pathAfter                = h.sweep.pathMm();
+            boost                    = std::max(boost, double(h.sweep.boost(stuck)));
+            lowFeed                  = std::min(lowFeed, h.sweep.feed());
+            steepest                 = std::max(steepest, lastFeed - h.sweep.feed());
         }
     }
     ASSERT_GE(stuck, 0);
     ASSERT_TRUE(h.sweep.failed());
     EXPECT_NE(std::string(h.sweep.failure()).find("is not being pulled out"), std::string::npos) << h.sweep.failure();
-    EXPECT_LT(worstLag, 6.0) << "the path ran on ahead of a belt that wasn't coming";
+    EXPECT_LT(worstLag, 7.5) << "the path ran on ahead of a belt that wasn't coming";
     EXPECT_LT(pathAfter - pathAtStick, 10.0);
     // It creeps rather than stops: stopped dead, three belts lock the sled where it is
     EXPECT_GT(pathAfter - pathAtStick, 1.0);
     EXPECT_GE(lowFeed, h.cfg.waitFeed - 1e-4f);
-    EXPECT_LT(worstLead, 0.8) << "the belt's motor was told to pay out belt that wasn't leaving";
+    EXPECT_LT(steepest, h.cfg.feedFallPerS * SpiralSweep::TICK_MS / 1000.0f * 1.01f) << "the path braked too hard";
+    // (it was moving when it stuck, and what it was given then falls as its measured speed does)
+    EXPECT_LT(mostPwm, h.cfg.holdStartPwm + h.cfg.holdPwmPerMmS * (h.cfg.speed + h.cfg.leadMarginMmS));
+    EXPECT_LT(lastPwm, h.cfg.holdStartPwm + h.cfg.holdPwmPerMmS * h.cfg.leadMarginMmS + 1)
+        << "the belt's motor was told to pay out belt that wasn't leaving";
     EXPECT_GT(boost, 3.0) << "the stuck belt's planned tension was not raised";
     EXPECT_NEAR((h.now - stuckAt) / 1000.0, h.cfg.waitFailS, 1.5);
 }
@@ -557,7 +568,6 @@ TEST(SpiralSweep, OffsetsAreWorkedOutOnlyWhileTwoBeltsHold) {
     // model's distance exactly instead: shortening one would pull it against the two that set the sled's position.
     const double wrong[5] = { MINI[0] + 40, MINI[1] - 35, MINI[2] - 30, MINI[3] + 45, MINI[4] + 38 };
     Harness      h(MINI, wrong);
-    h.cfg.leadMarginMmS = 0;  // this is about the path's targets, not the limit on how far they lead the belt
     h.begin();
     double ex[4], ey[4];
     spiraltest::anchorsOf(wrong, ex, ey);
@@ -667,6 +677,100 @@ TEST(SpiralSweep, ANewEstimateMovesTheRingNotTheBelts) {
     EXPECT_LT(h.sweep.shift(), 0.1f);
     EXPECT_NEAR(h.m.x, (WIDE[0] + WIDE[2] + WIDE[4]) / 4, 2.0);
     EXPECT_NEAR(h.m.y, (WIDE[1] + WIDE[3]) / 4, 2.0);
+}
+
+// A pulling belt that hangs slack reads too long, so the four lengths together say that the sled is somewhere else. The path
+// must stay where the held belts are: on 36vmaslow.local (2026-12-22) a new estimate moved it 30 mm at once.
+TEST(SpiralSweep, ANewEstimateWithASlackBeltLeavesThePathWhereItIs) {
+    int tried = 0;
+    for (unsigned long at = 15000; at < 90000; at += 5000) {
+        Harness h(MINI, MINI);
+        h.begin();
+        while (h.now < at && h.tick()) {}
+        int belt = -1, held = 0;
+        for (int i = 0; i < 4; i++) {
+            const bool pulls = h.sweep.command().mode[i] == SpiralBeltMode::Pull;
+            held += !pulls;
+            belt = pulls && (belt < 0 || h.sweep.command().pullSpeed[i] > h.sweep.command().pullSpeed[belt]) ? i : belt;
+        }
+        if (held != 2 || h.sweep.command().pullSpeed[belt] < 8) {
+            continue;
+        }
+        h.m.stick(belt);  // it stops coming in, and the held belts let the sled go on
+        const unsigned long stuckAt = h.now;
+        while (h.now < stuckAt + 2500 && h.tick() && h.sweep.command().mode[belt] == SpiralBeltMode::Pull) {}
+        held = 0;
+        for (int i = 0; i < 4; i++) {
+            held += h.sweep.command().mode[i] == SpiralBeltMode::Hold;
+        }
+        if (held != 2 || h.sweep.failed() || h.sweep.behind(belt) < 6) {
+            continue;
+        }
+        tried++;
+        const float x = h.sweep.targetX(), y = h.sweep.targetY();
+        ASSERT_TRUE(h.sweep.setAnchors(MINI));
+        EXPECT_LT(std::hypot(h.sweep.targetX() - x, h.sweep.targetY() - y), 0.5)
+            << "with a belt " << h.sweep.behind(belt) << " mm slack at " << at / 1000 << " s";
+    }
+    EXPECT_GE(tried, 4);
+}
+
+// No belt goes on pulling where the path takes the sled away from its anchor. Belts change over one by one: where the path
+// turned to the centre straight across the line between two opposite anchors, those two belts were level, and that kept a
+// third from being let go. It was pulled out, and the run stopped (in simulation, on a tall Mini, 2026-12-22). With these
+// ways out the path turns there, to about half a degree.
+TEST(SpiralSweep, NoBeltPullsWhileThePathDragsItOut) {
+    for (const double* frame : { MINI, WIDE }) {
+        for (float outLaps : { 0.696f, 0.698f, 1.0f, 1.196f, 1.198f }) {
+            Harness h(frame, frame);
+            h.cfg.outLaps = outLaps;
+            h.begin();
+            double ax[4], ay[4], last[4] = {}, worst = 0;
+            spiraltest::anchorsOf(frame, ax, ay);
+            while (h.tick()) {
+                for (int i = 0; i < 4; i++) {
+                    const double D = std::hypot(h.sweep.targetX() - ax[i], h.sweep.targetY() - ay[i]);
+                    // (slower than that, the belts keep the jobs that they have)
+                    if (last[i] > 0 && h.sweep.command().mode[i] == SpiralBeltMode::Pull && h.sweep.speedNow() > 0.2f * h.cfg.speed) {
+                        worst = std::max(worst, (D - last[i]) * 1000 / SpiralSweep::TICK_MS / h.sweep.speedNow());
+                    }
+                    last[i] = D;
+                }
+            }
+            EXPECT_TRUE(h.sweep.done()) << h.sweep.failure();
+            // 0.05 of the path's speed is where they change over
+            EXPECT_LT(worst, 0.07) << outLaps << " laps out, " << (frame == MINI ? "tall" : "wide") << " frame";
+        }
+    }
+}
+
+// What the held belts' motors get: the drive that pays out as fast as the path wants, none for a belt that comes in
+TEST(SpiralSweep, HeldBeltsAreDrivenAtThePathsSpeed) {
+    Harness h(MINI, MINI);
+    h.begin();
+    double ax[4], ay[4], last[4] = {}, most = 0;
+    spiraltest::anchorsOf(MINI, ax, ay);
+    long n = 0;
+    while (h.tick()) {
+        for (int i = 0; i < 4; i++) {
+            const double D    = std::hypot(h.sweep.targetX() - ax[i], h.sweep.targetY() - ay[i]),
+                         rate = (D - last[i]) * 1000 / SpiralSweep::TICK_MS;
+            if (last[i] > 0 && h.sweep.command().mode[i] == SpiralBeltMode::Hold) {
+                const double pwm = h.sweep.command().holdPwm[i];
+                if (rate > 3) {
+                    EXPECT_NEAR(pwm, h.cfg.holdStartPwm + h.cfg.holdPwmPerMmS * rate, 2);
+                    n++;
+                } else if (rate < -0.1) {
+                    EXPECT_FLOAT_EQ(float(pwm), 0);
+                }
+                most = std::max(most, pwm);
+            }
+            last[i] = D;
+        }
+    }
+    EXPECT_GT(n, 5000);
+    // (on the way out the path also moves outwards, up to a tenth faster than its set speed)
+    EXPECT_LT(most, h.cfg.holdStartPwm + h.cfg.holdPwmPerMmS * h.cfg.speed * 1.12);
 }
 
 TEST(SpiralSweep, TakesNoNewEstimateOnTheWayInOrOut) {

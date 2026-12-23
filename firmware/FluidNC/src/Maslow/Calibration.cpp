@@ -1496,14 +1496,14 @@ struct SpiralTraceRow {
     uint32_t ms;            // since the spiral started
     float    pos[4];        // belt lengths as the encoders read them (mm), TL TR BL BR
     int16_t  cur[4];        // motor current, ADC (the 50 ms average the current loops use)
-    int16_t  pwm[4];        // motor command: < 0 reeling in. Held belts: the position loop's output before its 75 floor
+    int16_t  pwm[4];        // motor command: < 0 reeling in
     int16_t  aux[4];        // held: reading minus the path's target, 0.01 mm; pulling: target current, ADC
     int16_t  pathX, pathY;  // the path point from the ring's centre, 0.1 mm, in the frame of the estimate in use
     uint8_t  pulling;       // bit i: belt i is pulling
     uint8_t  feed;          // path speed, percent of the set speed
     uint8_t  boost[4];      // tension added to a held belt's plan, 0.1 kg; pulling: planned tension, 0.1 kg
     uint8_t  estimate;      // how many of the header's estimates had been put to use (0: the anchors at the start)
-    uint8_t  pad;
+    uint8_t  direct;        // 1: pwm is what the motor gets; 0 (up to 2026-12-22): a held belt's was before the loop's 75 floor
 };
 static_assert(sizeof(SpiralTraceRow) == 56, "the trace reader expects 56-byte rows");
 
@@ -1849,13 +1849,6 @@ bool Calibration::spiralStart() {
 
 // Runs from calibration_loop() every loop while the spiral is on
 void Calibration::spiral_loop() {
-    // The sweep leads a held belt's target by what a proportional loop needs to pay it out at speed (the hold gains
-    // in SpiralSweepConfig), so its belts get that loop whatever preset the user has chosen (Maslow_Belt_PID)
-    static const MotorUnit::Control holdGains = [] {
-        MotorUnit::Control gains;
-        gains.lead = 0;  // the sweep limits it itself, through the target (leadMarginMmS)
-        return gains;
-    }();
     if (!spiral && !spiralStart()) {
         spiralThisRun = false;  // carry on with the grid from here
         return;
@@ -1866,6 +1859,16 @@ void Calibration::spiral_loop() {
     }
     SpiralFindAnchors&  fa  = spiral->fa;
     const unsigned long now = millis();
+
+    // The sweep works out what pays a held belt out at the path's speed, and the loop only corrects that. So the belts get
+    // this loop whatever preset the user has chosen (Maslow_Belt_PID)
+    MotorUnit::Control holdGains;
+    holdGains.p     = fa.holdGain();
+    holdGains.i     = 0;
+    holdGains.d     = 0;
+    holdGains.v     = 0;
+    holdGains.floor = 0;
+    holdGains.lead  = 0;  // the sweep limits it itself, through the target (leadMarginMmS)
 
     float d[ARM_COUNT], pos[ARM_COUNT], current[ARM_COUNT], z[ARM_COUNT];
     if (!readBeltDistances(d)) {
@@ -1898,6 +1901,7 @@ void Calibration::spiral_loop() {
                     }
                 } else {
                     Maslow.axis[arm].setTarget(measurementFromXYPlane(out.holdMm[arm], z[arm]));
+                    holdGains.bias = -out.holdPwm[arm];  // (a bias reels in)
                     Maslow.axis[arm].recomputePID(holdGains);
                 }
             }
@@ -1941,7 +1945,7 @@ void Calibration::spiral_loop() {
                 row.pathY    = int16_t(lroundf((sweep.targetY() - sweep.centerY()) * 10));
                 row.feed     = uint8_t(100 * sweep.speedNow() / std::max(t->head.speed, 1.0f));
                 row.estimate = uint8_t(t->head.estimates);
-                row.pad      = 0;
+                row.direct   = 1;
             }
             Maslow.x = sweep.targetX() - sweep.centerX();
             Maslow.y = sweep.targetY() - sweep.centerY();

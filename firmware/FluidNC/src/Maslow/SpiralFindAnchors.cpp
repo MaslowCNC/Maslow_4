@@ -26,7 +26,8 @@ void SpiralFindAnchors::begin(
     (void)pos;
     _buf = buffer;
     _cap = capacity;
-    _cfg.sweep.holdPwmPerMmS = _cfg.holdPwmPerRevS / std::max(_cfg.beltPerRevMm, 1.0f);
+    _cfg.sweep.holdPwmPerMmS    = _cfg.holdPwmPerRevS / std::max(_cfg.beltPerRevMm, 1.0f);
+    _cfg.sweep.holdGainPwmPerMm = _cfg.holdPwmPerRev / std::max(_cfg.beltPerRevMm, 1.0f);
     _sweep.configure(_cfg.sweep);
     _solver.configure(_cfg.solver);
     _sweep.begin(now, d, anchors, buffer, capacity);
@@ -74,6 +75,7 @@ void SpiralFindAnchors::holdAll(const float d[4]) {
     for (int i = 0; i < 4; i++) {
         _out.mode[i]    = SpiralBeltMode::Hold;
         _out.holdMm[i]  = d[i];
+        _out.holdPwm[i] = 0;
         _out.pullKg[i]  = 0;
         _out.pullAdc[i] = 0;
         _out.pwm[i]     = 0;
@@ -133,7 +135,7 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
                 _pulls[i].start(now, pos[i]);
             }
             const float adc = MovingPull::adcForKg(cmd.pullKg[i]);
-            const int   pwm = _pulls[i].update(now, adc, cmd.pullSpeed[i], current[i], pos[i], _sweep.slip(i));
+            const int   pwm = _pulls[i].update(now, adc, cmd.pullSpeed[i], current[i], pos[i], _sweep.behind(i));
             if (_pulls[i].failed()) {
                 fail(BELT_NAMES[i], _pulls[i].failure());
                 holdAll(d);
@@ -144,9 +146,10 @@ const SpiralOutput& SpiralFindAnchors::update(unsigned long now, const float d[4
             _out.pullAdc[i] = _pulls[i].targetAdc();  // with the running current
             _out.pwm[i]     = pwm;
         } else {
-            _out.mode[i]   = SpiralBeltMode::Hold;
-            _out.holdMm[i] = cmd.holdMm[i];
-            _out.pwm[i]    = 0;
+            _out.mode[i]    = SpiralBeltMode::Hold;
+            _out.holdMm[i]  = cmd.holdMm[i];
+            _out.holdPwm[i] = cmd.holdPwm[i];
+            _out.pwm[i]     = 0;
         }
         _mode[i] = cmd.mode[i];
     }

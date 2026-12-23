@@ -1,8 +1,8 @@
 // Tests for MovingPull (Maslow/MovingPull.h): a belt reeled in at a set current while the sled moves.
 //
-// The arm is the quasi-static DC motor and gearbox of BeltPullTest (docs/arm-behavior.md): stall force ~0.016 kg per
-// ADC above ~260 ADC, ~16 ADC per PWM count when stalled, the current follows the load while turning, a stopped
-// gearbox needs BREAKAWAY kg more than the load to start, and a pulling motor is back-driven once the belt pulls
+// The arm is the quasi-static DC motor and gearbox of BeltPullTest (docs/arm-behavior.md), with the force at each current
+// that was measured (it bends over above 1200 ADC): ~16 ADC per PWM count when stalled, the current follows the load
+// while turning, a stopped gearbox needs BREAKAWAY kg more than the load to start, and a pulling motor is back-driven once the belt pulls
 // BACKDRIVE kg harder than the motor does. The belt spans a distance `geo` set by the sled; it is tight (and
 // stretched) while the encoder length is shorter than that.
 #include <gtest/gtest.h>
@@ -21,16 +21,25 @@ namespace {
         bool   moving  = false;
         double current = 0;
 
-        static constexpr double K_BELT      = 6;   // kg/mm (a ~1.7 m belt)
-        static constexpr double V_MAX       = 46;  // mm/s free at full PWM
-        static constexpr double DRAG        = 1;   // kg, gearbox drag while turning
-        double                  BREAKAWAY        = 3;   // kg more than the load to start a stopped gearbox
-        static constexpr double BACKDRIVE   = 12;  // kg more than the motor's pull to back-drive it
+        static constexpr double K_BELT           = 6;            // kg/mm (a ~1.7 m belt)
+        static constexpr double PWM_PER_MM_S     = 1023 / 46.0;  // it runs free at 46 mm/s at full PWM
+        static constexpr double DRAG             = 1;            // kg, gearbox drag while turning
+        double                  BREAKAWAY        = 3;            // kg more than the load to start a stopped gearbox
+        static constexpr double BACKDRIVE        = 12;           // kg more than the motor's pull to back-drive it
         double                  ADC_PER_PWM      = 16;
         static constexpr double RUN_ADC_PER_MM_S = 910 / 43.975;  // no-load current at speed (free retractions)
 
-        double        stallKg(double pwm) const { return std::max(0.0, 0.016 * (ADC_PER_PWM * pwm - 260)); }
-        double        tension() const { return std::max(0.0, K_BELT * (geo - pos)); }
+        static double interpolate(double x, const double* from, const double* to) {
+            int k = 1;
+            while (k < 6 && x > from[k]) {
+                k++;
+            }
+            return std::max(to[0], std::min(to[6], to[k - 1] + (x - from[k - 1]) * (to[k] - to[k - 1]) / (from[k] - from[k - 1])));
+        }
+        static constexpr double ADC[7] = { 260, 1000, 1200, 1600, 2000, 2400, 2800 };
+        static constexpr double KG[7]  = { 0, 12, 15, 16.4, 20.3, 25.9, 27.7 };
+        double                  stallKg(double pwm) const { return interpolate(ADC_PER_PWM * pwm, ADC, KG); }
+        double                  tension() const { return std::max(0.0, K_BELT * (geo - pos)); }
 
         // command < 0 reels in (PWM)
         void step(int command, double dt) {
@@ -38,9 +47,9 @@ namespace {
             if (command < 0) {
                 const double load = tension() + DRAG;
                 if (fs > load + (moving ? 0 : BREAKAWAY)) {
-                    moving     = true;
-                    double v   = V_MAX * (fs - load) / stallKg(1023) * dt;
-                    double cap = tension() > 0 ? (fs - DRAG - tension()) / K_BELT : v;  // stop where the pull balances
+                    moving             = true;
+                    double       v     = std::max(0.0, pwm - interpolate(load, KG, ADC) / ADC_PER_PWM) / PWM_PER_MM_S * dt;
+                    double       cap   = tension() > 0 ? (fs - DRAG - tension()) / K_BELT : v;  // stop where the pull balances
                     const double moved = std::max(0.0, std::min(v, cap + std::max(0.0, pos - geo)));
                     pos -= moved;
                     // Turning, the current follows the load, as on the bench table, plus what turning the gearbox takes
@@ -148,12 +157,13 @@ TEST(MovingPull, NoTensionSpikeWhenTheSledStopsUnexpectedly) {
             maxKg = std::max(maxKg, arm.tension());
         }
     }
-    EXPECT_LT(maxKg, 18) << "a 9 kg pull overshot to " << maxKg << " kg";
+    // (a gearbox at rest starts to slide at about 21)
+    EXPECT_LT(maxKg, 20) << "a 9 kg pull overshot to " << maxKg << " kg";
 }
 
-// The over-target latch stops a belt whose current jumped as it broke away. If the sled then moves on, the belt must
-// start again: it used to stay at its stall PWM for good and go slack (a Mini, 2026-11-23).
-TEST(MovingPull, StartsAgainAfterTheLatchStoppedIt) {
+// A belt whose current jumps as it breaks away stops. If the sled then moves on, the belt must start again: it used to stay
+// at its stall PWM for good and go slack (a Mini, 2026-11-23).
+TEST(MovingPull, StartsAgainAfterABurstStoppedIt) {
     Arm        arm;
     MovingPull pull;
     pull.start(0, float(arm.pos));
@@ -164,7 +174,7 @@ TEST(MovingPull, StartsAgainAfterTheLatchStoppedIt) {
         if (ms > 2000) {
             arm.geo -= 5 * 0.001;
         }
-        // one burst of current as the gearbox breaks away, enough to latch
+        // one burst of current as the gearbox breaks away
         const double current = (ms > 1000 && ms < 1100) ? 2.0 * adc : arm.current;
         const int    cmd     = pull.update(ms, adc, ms > 2000 ? 5 : 0, float(current), float(arm.pos));
         ASSERT_FALSE(pull.failed()) << pull.failure();
@@ -175,6 +185,55 @@ TEST(MovingPull, StartsAgainAfterTheLatchStoppedIt) {
     }
     EXPECT_LT(slackMm, 0.5) << "the belt was left " << slackMm << " mm slack";
     EXPECT_GT(arm.tension(), 2.0);
+}
+
+// A short burst of current must not stop the belt. The PWM used to be cut to its stall value whenever the current passed 1.25
+// times its target: the belt stopped, slack built up, the belt raced to take it in, and that made the next burst. So
+// 36vmaslow.local jerked once every 1.1 s all the way round the spiral (2026-12-22). A Mini's motor and roller here.
+TEST(MovingPull, ABurstOfCurrentDoesNotStopTheBelt) {
+    Arm arm;
+    arm.ADC_PER_PWM = 10.5;
+    MovingPull pull;
+    pull.start(0, float(arm.pos));
+    const float adc = MovingPull::adcForKg(11);
+    double      sum = 0, least = 1e9, minKg = 1e9, maxKg = 0;
+    long        n = 0;
+    for (unsigned long ms = 1; ms <= 20000; ms++) {
+        arm.geo -= 15 * 0.001;
+        const double burst = ms % 1000 < 100 ? 350 : 0;
+        const int    cmd   = pull.update(ms, adc, 15, float(arm.current + burst), float(arm.pos));
+        ASSERT_FALSE(pull.failed()) << pull.failure();
+        arm.step(cmd, 0.001);
+        if (ms > 2000) {
+            sum += -cmd;
+            n++;
+            least = std::min(least, double(-cmd));
+            minKg = std::min(minKg, arm.tension());
+            maxKg = std::max(maxKg, arm.tension());
+        }
+    }
+    EXPECT_GT(least, 0.5 * sum / n) << "a burst cut the PWM from " << sum / n << " to " << least;
+    EXPECT_GT(minKg, 8);
+    EXPECT_LT(maxKg, 16);
+}
+
+// A Mini's motors draw 10 to 11 ADC per PWM standing still, the full-size machine's 16 to 17. Each belt finds out while it
+// stands, and knows it at its next pull.
+TEST(MovingPull, LearnsWhatItsMotorDraws) {
+    for (double adcPerPwm : { 10.0, 16.0 }) {
+        Arm arm;
+        arm.ADC_PER_PWM = adcPerPwm;
+        MovingPull pull;
+        pull.start(0, float(arm.pos));
+        const float adc = MovingPull::adcForKg(9);
+        for (unsigned long ms = 1; ms <= 2000; ms++) {
+            arm.step(pull.update(ms, adc, 0, float(arm.current), float(arm.pos)), 0.001);
+        }
+        EXPECT_NEAR(pull.adcPerPwm(), adcPerPwm, 0.5);
+        EXPECT_NEAR(arm.current, adc, 0.1 * adc) << "standing still, the current should be the target's";
+        pull.start(2000, float(arm.pos));
+        EXPECT_NEAR(pull.adcPerPwm(), adcPerPwm, 0.5);
+    }
 }
 
 // How far the path leaves a belt behind, as SpiralSweep::slip() says it: summed over about the last second
@@ -189,11 +248,10 @@ struct LeftBehind {
     }
 };
 
-// The latch lets go at once when the path leaves the belt behind: then it hangs slack and can't be too tight. BR of
-// 36vmaslow.local came in too fast, latched, and was held off for 4.5 s while the sled went on: 19 mm slack
-// (2026-12-22). Each latch in a row doubled the wait, up to 8 s. A Mini's motor, which draws less at a standstill and
-// needs more to start than the bench's.
-TEST(MovingPull, ALatchedBeltThatIsLeftBehindStartsAtOnce) {
+// A belt that a burst of current stopped must start at once when the path leaves it behind: then it hangs slack and can't be
+// too tight. BR of 36vmaslow.local came in too fast, was stopped, and was held off for 4.5 s while the sled went on: 19 mm
+// slack (2026-12-22). A Mini's motor, which draws less at a standstill and needs more to start than the bench's.
+TEST(MovingPull, ABeltThatIsLeftBehindStartsAtOnce) {
     Arm arm;
     arm.ADC_PER_PWM = 10;
     arm.BREAKAWAY   = 6;

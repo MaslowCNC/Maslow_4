@@ -62,6 +62,9 @@ namespace {
         double                    slackSeconds   = 0;               // with more than 5 mm of a belt loose
         double                    params[5]      = {};
         double                    rms            = 0;
+        double                    speed = 0, speedSd = 0;  // of the sled on the spiral, mm/s
+        int                       halts         = 0;       // times it slowed to a third of the path's speed there
+        double                    spiralSeconds = 0;
     };
 
     // From (dx, dy) off the middle, with the belts tight. slipMmPerS: BR's reading runs away at this rate. setUp may
@@ -97,7 +100,10 @@ namespace {
         fa.begin(0, d, d, anchors, samples.data(), int(samples.size()));
 
         Outcome       r;
-        unsigned long now = 0;
+        unsigned long now   = 0;
+        double        lastX = m.x, lastY = m.y, sum = 0, sum2 = 0;
+        long          speeds = 0;
+        bool          halted = false;
         while (fa.status() == SpiralFindAnchors::Status::Running && now < maxSeconds * 1000) {
             now += 2;
             m.readings(d, current);
@@ -107,6 +113,21 @@ namespace {
                 break;
             }
             m.step(out, d, 0.002);
+            const SpiralSweep::Phase phase = fa.sweep().phase();
+            if (now % 80 == 0) {
+                const double v = std::hypot(m.x - lastX, m.y - lastY) / 0.08;
+                lastX          = m.x;
+                lastY          = m.y;
+                if (phase == SpiralSweep::Phase::Out || phase == SpiralSweep::Phase::Ring || phase == SpiralSweep::Phase::Back) {
+                    sum += v;
+                    sum2 += v * v;
+                    speeds++;
+                    if (!halted && v < cfg.sweep.speed / 3) {
+                        r.halts++;
+                    }
+                    halted = v < cfg.sweep.speed * (halted ? 0.8 : 1 / 3.0);
+                }
+            }
             if (r.usedAt < 0 && fa.usedEstimates() > 0) {
                 r.usedAt = now / 1000.0;
             }
@@ -125,8 +146,13 @@ namespace {
                 }
             }
         }
-        r.seconds = now / 1000.0;
-        r.laps    = fa.sweep().laps();
+        r.seconds       = now / 1000.0;
+        r.spiralSeconds = speeds * 0.08;
+        if (speeds > 0) {
+            r.speed   = sum / speeds;
+            r.speedSd = std::sqrt(std::max(0.0, sum2 / speeds - r.speed * r.speed));
+        }
+        r.laps = fa.sweep().laps();
         if (fa.status() == SpiralFindAnchors::Status::Swept) {
             while (!fa.finalSolve(500)) {}
         }
@@ -189,6 +215,29 @@ TEST(SpiralUnknownFrame, StopsWhenTheBeltsFitNoFrame) {
     const Outcome r = run(WIDE, 31, 100, 0.15, 600);
     EXPECT_EQ(r.status, SpiralFindAnchors::Status::Failed);
     EXPECT_LT(r.seconds, 240) << r.failure;
+}
+
+// The sled goes round without jerking. On 36vmaslow.local (2026-12-22) its speed swung by 4.3 mm/s about its mean of 14, and it
+// all but stopped every 7 s: the pulling belts' drive was cut at each burst of current, and the held belts hunted.
+TEST(SpiralUnknownFrame, MovesSmoothly) {
+    double sd = 0, seconds = 0;
+    int    halts = 0;
+    for (const double* frame : { WIDE, TALL }) {
+        const Outcome r = run(frame, 31, 60);
+        ASSERT_EQ(r.status, SpiralFindAnchors::Status::Done) << "after " << r.seconds << " s, lap " << r.laps << ": " << r.failure;
+        printf("  %s frame: %.1f +- %.1f mm/s, all but stopped %d times in %.0f s\n",
+               frame == WIDE ? "wide" : "tall",
+               r.speed,
+               r.speedSd,
+               r.halts,
+               r.spiralSeconds);
+        EXPECT_GT(r.speed, 13.5);
+        sd += r.speedSd / 2;
+        halts += r.halts;
+        seconds += r.spiralSeconds;
+    }
+    EXPECT_LT(sd, 2.0);
+    EXPECT_GT(seconds / std::max(halts, 1), 25) << "it all but stopped " << halts << " times in " << seconds << " s";
 }
 
 // Arms that stick and snap round, as on 36vmaslow.local on 2026-12-22: the anchors must come out right all the same. Before

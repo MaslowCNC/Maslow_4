@@ -7,9 +7,19 @@
 // One belt reeled in at a set motor current while the sled moves (the spiral Find Anchors, Maslow_Spiral).
 //
 // BeltPull is for a sled that is standing still: it raises the PWM only while the belt isn't moving, so it never
-// slams a belt tight. Here the belt has to keep coming in at the speed the path needs, so the PWM is a
-// feed-forward (the PWM that holds the target current against a stalled motor, plus what turning at the expected
-// speed takes) with an integral trim on the measured current.
+// slams a belt tight. Here the belt has to keep coming in at the speed the path needs, so the PWM is a feed-forward: what
+// holds the target current against a stalled motor, plus what turning at the path's speed takes. A motor at a set PWM
+// steadies itself, because it pulls ~2.3 kg harder for each mm/s that the sled slows it down. So the feed-forward follows
+// the belt's own speed only part of the way (following it all the way would undo that), and the measured current only trims
+// it, slowly: it is an average over 50 ms or more.
+//
+// A stopped belt must not be driven harder on the strength of the speed the path expects: a stalled gearbox holds whatever
+// tension it was pulled to (docs/arm-behavior.md). So the PWM never goes past what takes the current HEADROOM_ADC over its
+// target at the speed the motor really turns, and beyond that it comes down as the current goes up.
+//
+// Until 2026-12-22 the PWM was cut to its stall value whenever the current went over 1.25 times its target, with a faster
+// integrator to make up the rest. On 36vmaslow.local each cut stopped the belt and with it the sled, slack built up, the belt
+// raced to take it in, its current surged and was cut again, once every 1.1 s: the sled jerked all the way round.
 //
 // Current only means tension while a belt is reeling in: paying out, the gearbox back-drives at 8-21 kg
 // (docs/arm-behavior.md). So a pulling belt that gets longer is a fault, and it fails the pull.
@@ -18,65 +28,61 @@
 // reel-in speed and the encoder position (mm, larger = longer belt), and applies the returned command.
 class MovingPull {
 public:
-    static constexpr unsigned long TICK_MS      = 20;
-    static constexpr float         ADC_PER_PWM  = 16;     // stall current per PWM count (docs/arm-behavior.md)
+    static constexpr unsigned long TICK_MS = 20;
+    // Current per PWM count over what the motor's speed takes: 10-11 on two Minis (runs of 2026-11-24 and 2026-12-22), 16-17
+    // on the full-size bench machine (docs/arm-behavior.md). A stalled motor shows it, so each belt learns its own whenever it
+    // stands, from this to begin with, and keeps it for its next pulls.
+    static constexpr float ADC_PER_PWM     = 12;
+    static constexpr float ADC_PER_PWM_MIN = 9;
+    static constexpr float ADC_PER_PWM_MAX = 17;
+    static constexpr int   STALLED_TICKS   = 5;     // standing this long, the averaged current has none left from turning
+    static constexpr float LEARN_PWM       = 40;    // and with at least this much PWM
+    static constexpr float LEARN           = 0.2f;  // of the difference, per tick
     // The motor's speed constant, per turn of the encoder roller: full PWM runs a free belt at ~46 mm/s on a
     // 22-tooth roller (44 mm per turn) and ~73 mm/s on the Mini's 35 teeth (70 mm). PWM per mm/s = this / mm per turn.
     static constexpr float PWM_PER_REV_S = 970;
     // Current that only turns the gearbox: a belt reeling in with no load draws about this much more per turn per
     // second than the force table's zero (free retractions of a Mini, 2026-11-20: 8-19 ADC per mm/s, arm to arm).
     // The table was measured at a standstill, so the target current is raised by it at speed.
-    static constexpr float         RUN_ADC_PER_REV_S = 910;
-    // Integral trim, PWM per ADC of error, per tick. At twice this the current swung +-300 ADC about once a second
-    // on a Mini (a stiff belt against the integrator). A proportional term was tried and dropped: near a stall one
-    // PWM count is a quarter of a kg, and it over-tightened a slow belt in the tests.
-    static constexpr float         GAIN         = 0.02f;
-    static constexpr float         TRIM_RISE    = 4;      // the trim rises at most this much per tick (200 PWM/s)
-    static constexpr float         TRIM_FALL    = 20;     // and falls at most this much
-    static constexpr float         TRIM_MAX     = 250;
-    static constexpr float         PWM_MAX      = 700;
-    static constexpr float         ON_TARGET    = 0.25f;  // within this fraction of the target current: on target
-    // More current than this times the target: the belt is tighter than wanted (the sled may have stopped), so the
-    // speed feed-forward is dropped and the trim may not stay positive. A stalled gearbox holds whatever tension it
-    // was pulled to (docs/arm-behavior.md), so overshoot doesn't go away by itself.
-    static constexpr float OVER_TARGET = 1.25f;
-    // and at least this much over (~4 kg): a quarter of a small target is less than the current swings by itself
-    static constexpr float OVER_MIN_ADC = 250;
-    // A latched belt that isn't turning tries again after this long, doubling up to 8 times this until the belt has
-    // come in RETRY_RESET_MM since it latched
-    static constexpr unsigned long RETRY_MS       = 1000;
+    static constexpr float RUN_ADC_PER_REV_S = 910;
+    static constexpr float OWN_SPEED         = 0.3f;  // the feed-forward's speed: this far from the path's to the belt's own
+    static constexpr float DRIVE_RISE_MM_S   = 2.0f;  // which rises at most this much per tick (100 mm/s per second)
+    static constexpr float DRIVE_FALL_MM_S   = 1.5f;  // and falls at most this much
+    static constexpr float HEADROOM_ADC      = 250;   // the PWM may take the current this far over its target (~4 kg)
+    // Further over it, what the PWM has for the speed goes too, all of it FOLD_ADC further on, and comes back by PWM_RISE a tick:
+    // when the sled stops dead, the motor winds the belt up by 10 kg in a tenth of a second. (Not sooner: a belt that takes a
+    // little slack in draws a burst of current, and cutting the PWM for that is what made the sled jerk.)
+    static constexpr float FOLD_FROM_ADC = 400;
+    static constexpr float FOLD_ADC      = 300;
+    static constexpr float PWM_RISE      = 60;
+    static constexpr float GAIN          = 0.002f;  // integral trim, PWM per ADC of error, per tick
+    static constexpr float TRIM_MAX      = 80;
+    static constexpr float PWM_MAX       = 700;
+    static constexpr float ON_TARGET     = 0.25f;  // within this fraction of the target current: on target
     // A belt that should be coming in but stands still: its current is at the target only because a stalled motor's
     // current follows its PWM, and a stopped gearbox needs 3-6 kg more than the load to start (docs/arm-behavior.md).
-    // After NUDGE_AFTER_TICKS of that, the PWM is raised a count per tick, by NUDGE_MAX at most (~5 kg), until the
-    // belt turns; then the current means something again and the nudge is taken away.
-    static constexpr int           NUDGE_AFTER_TICKS = 15;
-    static constexpr float         NUDGE_MAX         = 25;
-    static constexpr float         NUDGE_SPEED_MM_S  = 1.0f;  // the path must expect at least this much
-    // The sled has moved on this far without the belt: it hangs slack, so it isn't too tight whatever its current says. The
-    // latch lets go at once, and standing, the belt is nudged without the wait and by this much per tick: a Mini's motor needs
-    // ~1000 ADC to start even with no load, more than most pulls ask for (36vmaslow.local, 2026-12-22: BR latched, stood for
-    // 4.5 s and was 19 mm slack; in simulation such stands also stopped 1 run in 15, with the sled not following)
-    static constexpr float BEHIND_MM    = 1.0f;
-    static constexpr float NUDGE_BEHIND = 4.0f;
-    // While nudged, the current wanted goes up with the PWM, but not past this (~20 kg). It has to stay well over the
-    // spiral's largest pull (SpiralSweep::MAX_KG_FRAC_WAIT), or a pull at that limit can't be started from rest at all (a
-    // Mini, 2026-11-24, with 1200 here and 14.4 kg there: the turn back came where one pull needs 13 kg even before any
-    // extra, and the sled stood there)
+    // After NUDGE_AFTER_TICKS of that, the current allowed goes up tick by tick until the belt turns.
+    static constexpr int   NUDGE_AFTER_TICKS = 10;
+    static constexpr float NUDGE_ADC         = 20;
+    static constexpr float NUDGE_MAX_ADC     = 500;
+    static constexpr float NUDGE_FALL_ADC    = 80;    // per tick, once the belt turns
+    static constexpr float NUDGE_SPEED_MM_S  = 1.0f;  // the path must expect at least this much
+    // The sled has moved on this far without the belt: it hangs slack, so it isn't too tight whatever its current says. It is
+    // driven faster to take the slack in, and if it stands, or crawls, it is nudged at once and by more: a Mini's motor needs
+    // ~1000 ADC to start even with no load, more than most pulls ask for (36vmaslow.local, 2026-12-22: BR stood or crawled for
+    // 16 s at 1150 ADC, all that it could get then, while the sled went on)
+    static constexpr float BEHIND_MM        = 1.5f;
+    static constexpr float NUDGE_BEHIND_ADC = 60;
+    static constexpr float CATCH_UP_PER_S   = 1.5f;  // mm/s faster per mm of slack over BEHIND_MM
+    static constexpr float CATCH_UP_MM_S    = 4.0f;  // at most
+    static constexpr float CRAWL            = 0.7f;  // a slack belt slower than this part of the speed it should have
+    // No nudge takes the current allowed past this (~20 kg, where a gearbox at rest starts to slide). It has to stay well over
+    // the spiral's largest pull (SpiralSweep::MAX_KG_FRAC_WAIT), or a pull at that limit can't be started from rest at all (a
+    // Mini, 2026-11-24: the turn back came where one pull needs 13 kg even before any extra, and the sled stood there)
     static constexpr float         NUDGE_CEIL_ADC   = 2000;
     static constexpr unsigned long STANDING_FAIL_MS = 8000;  // standing this long although nudged: fail
-    static constexpr float         RETRY_RESET_MM = 1.0f;
-    // At or over its target current, the speed feed-forward follows how fast the belt is really coming in (plus this
-    // much), never more than the path expects. A stalled motor's current shows its PWM, not the belt tension, so a
-    // belt that has stopped (the sled stopped, or the gearbox stuck) must not be driven harder on the strength of the
-    // expected speed: that ratchets the tension up to the motor's limit.
-    static constexpr float FOLLOW_MARGIN_MM_S = 0.5f;
-    // The feed-forward comes down to the measured speed by this much per tick (50 mm/s per second): a belt that has
-    // really stopped is still let off within half a second, and one reading over the target changes almost nothing
-    static constexpr float FOLLOW_FALL_MM_S   = 1.0f;
-    static constexpr float FOLLOW_RISE_MM_S   = 2.0f;  // and rises by this much per tick (100 mm/s per second)
-    static constexpr float LATCH_FALL_MM_S    = 5.0f;  // per tick while the belt is much too tight
-    static constexpr float TURNING_MM_S       = 1.0f;  // coming in faster than this, the motor is turning
-    static constexpr float SPEED_ALPHA        = 0.3f;  // smoothing of the measured speed, per tick
+    static constexpr float         TURNING_MM_S     = 1.0f;  // coming in faster than this, the motor is turning
+    static constexpr float         SPEED_ALPHA      = 0.3f;  // smoothing of the measured speed, per tick
     // Reeling in, the belt may not get this much longer than the shortest it has been since the pull began
     static constexpr float PAYOUT_LIMIT_MM = 5.0f;
     // The target current moves at most this much per tick (~0.24 kg): a sudden drop in pull of ~5 kg lets a gearbox
@@ -97,7 +103,7 @@ public:
     void start(unsigned long now, float pos);
 
     // targetAdc: the current to pull at; speedMmS: how fast the belt is expected to come in (>= 0); behindMm: how far the
-    // sled has lately moved on without it (SpiralSweep::slip()).
+    // sled has moved on without it (SpiralSweep::behind()).
     // Returns the motor command: < 0 in, > 0 out (never, today), 0 off. Acts once per TICK_MS.
     int update(unsigned long now, float targetAdc, float speedMmS, float current, float pos, float behindMm = 0);
 
@@ -109,33 +115,37 @@ public:
     float       targetAdc() const { return _targetUsed; }  // the target in use: slewed, plus the running current
     float       speed() const { return _speed; }           // measured reel-in speed, mm/s
     float       trim() const { return _trim; }
+    float       adcPerPwm() const { return _adcPerPwm; }
     int         command() const { return _command; }
 
 private:
     int fail(const char* why);
 
-    bool          _running     = false;
-    bool          _primed      = false;  // the current read on the first tick still shows the motor's earlier state
-    bool          _overLatched = false;  // went over OVER_TARGET; cleared once below the target again
-    unsigned long _latchedAt = 0, _latchHold = RETRY_MS / 2;
-    float         _latchPos     = 0;
-    float         _nudge        = 0;
-    int           _stallTicks   = 0;
-    unsigned long _standingSince = 0;
-    const char*   _failure     = nullptr;
-    float         _pwm         = 0;
-    float         _trim        = 0;
-    int           _command     = 0;
-    float         _shortest    = 0;
-    float         _target       = 0;  // the target current in use (slewed), without the running current
-    float         _targetUsed   = 0;
-    float         _pwmPerMmS    = PWM_PER_REV_S / 43.975f;
-    float         _runAdcPerMmS = RUN_ADC_PER_REV_S / 43.975f;
-    float         _lastPos     = 0;
-    float         _speed       = 0;  // measured reel-in speed, mm/s (> 0 coming in)
-    float         _follow        = 0;  // the speed the feed-forward is for, mm/s
-    bool          _onTarget    = false;
-    int           _overTicks   = 0;
-    unsigned long _lastTick    = 0;
-    unsigned long _deadSince   = 0;
+    static constexpr int PAST_TICKS = 3;  // the current is an average over about this many ticks
+
+    bool          _running          = false;
+    bool          _primed           = false;  // the current read on the first tick still shows the motor's earlier state
+    const char*   _failure          = nullptr;
+    float         _pwm              = 0;
+    float         _past[PAST_TICKS] = {};  // the PWMs before it, latest first
+    float         _turnPwm          = 0;   // what the motor's speed takes, going by its PWM and current
+    float         _drive            = 0;   // the speed the feed-forward is for, mm/s
+    float         _trim             = 0;
+    float         _nudge            = 0;  // ADC
+    int           _standTicks       = 0;
+    int           _stillTicks       = 0;
+    unsigned long _standingSince    = 0;
+    int           _command          = 0;
+    float         _shortest         = 0;
+    float         _target           = 0;  // the target current in use (slewed), without the running current
+    float         _targetUsed       = 0;
+    float         _adcPerPwm        = ADC_PER_PWM;
+    float         _pwmPerMmS        = PWM_PER_REV_S / 43.975f;
+    float         _runAdcPerMmS     = RUN_ADC_PER_REV_S / 43.975f;
+    float         _lastPos          = 0;
+    float         _speed            = 0;  // measured reel-in speed, mm/s (> 0 coming in)
+    bool          _onTarget         = false;
+    int           _overTicks        = 0;
+    unsigned long _lastTick         = 0;
+    unsigned long _deadSince        = 0;
 };
