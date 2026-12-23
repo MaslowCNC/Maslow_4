@@ -1485,7 +1485,7 @@ namespace {
     constexpr unsigned long SPIRAL_TRACE_MS             = 20;
     constexpr int           SPIRAL_TRACE_CHUNK          = 32;  // rows written to the file per pass of the update loop
     constexpr char          SPIRAL_TRACE_FILE[]         = "/spiral_trace.bin";
-    constexpr int           SPIRAL_TRACE_ESTIMATES      = 64;  // anchor estimates kept in the file's header: the first of a run
+    constexpr int           SPIRAL_TRACE_ESTIMATES      = 160;  // anchor estimates kept in the file's header: the first of a run
 }
 
 // A trace of every belt through the spiral, for working out afterwards what the belts really did (the status report

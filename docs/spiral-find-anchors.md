@@ -86,8 +86,8 @@ minutes).
 
 Nothing here has its own 36 V numbers. The firmware scales the belt motors on that board (`DCMotor`: duty x 24/36,
 measured current x 1.4), so the PWM and current values below keep the meaning they had on the 24 V machine they were
-measured on. That is by design and has not been checked with the spiral. On the first run, compare the `Spiral:` lines
-with [run 6](#what-the-later-runs-showed): pulling belts near their target current, held belts within about 1 mm.
+measured on. The run of 2026-12-22 14:59 bears that out: at 14-16 mm/s its held belts ran 0.57 mm behind their targets (0.60
+and 0.59 in two runs on the 24 V board), and its standing motors drew 9-11 ADC per PWM count (9-12).
 
 **Anchors found before 2026-12-22 on a Mini have to be found again** if its config has `fixedZ: true` and its Z was not
 at 0: until then the measurements added the router's Z to the arm heights and the moves did not, so the two disagreed
@@ -284,8 +284,8 @@ it to `/spiral_trace.bin` on the local filesystem when the run is over and the m
 a little per pass of the update loop (6 s on the 24 V Mini; longer on a board whose flash erases slowly). A job or a
 jog pauses it. Then the memory is freed. If it doesn't fit, the file is removed again. Little-endian: a
 `SpiralTraceHeader` (magic `SPT1`, header and row sizes, row count, belt per turn, arm extension, speed, tension, the
-five anchor coordinates and the centre at the start, the four arm-to-anchor heights, and since 2026-12-22 the first 64
-anchor estimates the path was moved to, with their times), then 56-byte `SpiralTraceRow`s, oldest first:
+five anchor coordinates and the centre at the start, the four arm-to-anchor heights, and since 2026-12-22 the first 160
+anchor estimates the path was moved to, with their times, 64 in that day's files), then 56-byte `SpiralTraceRow`s, oldest first:
 time (ms), four belt lengths (float), four currents, four motor commands, four "aux" values (held: reading minus
 target in 0.01 mm; reeling: target current), the path point (0.1 mm from the ring's centre, in the frame of the estimate
 in use), which belts are reeling, the path speed in percent, per belt the added tension (held) or planned tension
