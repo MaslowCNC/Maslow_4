@@ -131,6 +131,15 @@ the 36 V one the firmware has already scaled current and PWM to a 24 V motor's.
   30 mm/s (the bench machine spinning free: 400-550), at a PWM of about 90 + 12 per mm/s. To start with nothing on the belt
   takes 700-1200 ADC, about what the current table gives for a pull of 7-15 kg. So a pull planned at a few kg can stand
   still on a loose belt with its current on target.
+- **A steady PWM evens out the tension.** For each mm/s that a Mini's belt comes in, its motor takes 14 PWM (a full-size
+  Maslow's 22), and what is left makes the pull. So at a steady PWM the pull changes by about 2.3 kg for each mm/s on a Mini and 5.6
+  on a full-size machine: a tight belt slows down and a slack one is taken in faster, with no control at all. Cutting the PWM
+  whenever the current is high works against that: the belt stops, slack collects, and the next pull brings a new surge of
+  current. In the run of 2026-12-22 21:19 that went round every 1.1 s.
+- **Paying out** at 3-25 mm/s takes about 18 PWM + 14 per mm/s, less up to 60 when the belt is tight, because its tension helps.
+- **The Legacy position loop hunts on a Mini.** With 300 PWM per mm and at least 75, belts paying out at a steady speed changed
+  direction 1.8 times a second and stood still in between. A Mini's belt moves 70 mm for a turn of its encoder roller, a full-size
+  machine's 44, so the same gain per mm is 1.6 times as stiff for its motor. Whether it does so in jobs hasn't been looked at.
 - **The arms stick and snap.** The belt goes from the anchor to the arm's tip and turns there towards the sled. While the arm
   points past its anchor the belt goes round a corner and reads too long: 2 mm at 10 degrees, 4 mm at 15. In 3 minutes of the
   run of 2026-12-22 there were 29 sudden steps of 1.3-2.9 mm (BR 11, TL 10, TR 4, BL 4), which is an arm turning by about

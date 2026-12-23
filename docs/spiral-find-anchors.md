@@ -19,9 +19,11 @@ with bad samples in it. On 2026-12-22 the branch was brought up to date with the
 (`webui/`). Two runs on a 36 V board that day, on a frame wider than it is tall, stopped after a third of a lap: they
 began from default anchors, which the spiral could not do then. The third began the same way and finished
 ([Starting without known anchors](#starting-without-known-anchors)), but its anchors are wrong by about 1 cm, because that
-machine still had the full-size Maslow's arm heights ([Check the arm heights first](#check-the-arm-heights-first)). What
-that run led to has been tested only in the simulation. See also [What the later runs showed](#what-the-later-runs-showed)
-and [Before trusting it](#before-trusting-it).
+machine still had the full-size Maslow's arm heights ([Check the arm heights first](#check-the-arm-heights-first)). The
+fourth, with the right heights, finished with a 0.31 mm fit, and after it the belts were tight when jogging round the work
+area. But the sled moved in jerks. The smoother control made after that run ([Moving smoothly](#moving-smoothly)) has been
+tested only in the simulation. See also [What the later runs showed](#what-the-later-runs-showed) and
+[Before trusting it](#before-trusting-it).
 
 ## Check the arm heights first
 
@@ -87,15 +89,15 @@ minutes).
 Nothing here has its own 36 V numbers. The firmware scales the belt motors on that board (`DCMotor`: duty x 24/36,
 measured current x 1.4), so the PWM and current values below keep the meaning they had on the 24 V machine they were
 measured on. The run of 2026-12-22 14:59 bears that out: at 14-16 mm/s its held belts ran 0.57 mm behind their targets (0.60
-and 0.59 in two runs on the 24 V board), and its standing motors drew 9-11 ADC per PWM count (9-12).
+and 0.59 in two runs on the 24 V board, with the same loop), and its standing motors drew 9-11 ADC per PWM count (9-12).
 
 **Anchors found before 2026-12-22 on a Mini have to be found again** if its config has `fixedZ: true` and its Z was not
 at 0: until then the measurements added the router's Z to the arm heights and the moves did not, so the two disagreed
 by several mm (`Kinematics/BeltGeometry.h` is now the one place for this). From the 17-point grid run
 of that day on 36vmaslow.local, the top anchors should come out about 7 mm lower than the ones it had saved.
 
-The held belts always use a proportional loop with the gains of the Legacy preset, whatever `Maslow_Belt_PID` is set
-to: the path leads each held belt by exactly what that loop needs. Jobs and jogs keep the chosen preset.
+The held belts have a loop of their own, whatever `Maslow_Belt_PID` is set to ([Moving smoothly](#moving-smoothly)). Jobs and
+jogs keep the chosen preset.
 
 ## How the belts are driven
 
@@ -121,30 +123,80 @@ where 8 mm ends a run.)
 A belt can't push, so a held belt only gets longer as the reeling belts draw the sled away. Four things keep
 that honest:
 
-- **The path waits for the sled.** A held belt runs a known distance behind its target (its position loop's own
-  lag, the same at any tension). Further behind than that by 0.6 mm, the path slows; by 2 mm it waits; after 6 s
-  of waiting the run stops ("is not being pulled out").
-- **A held belt's motor never runs ahead of the belt.** The encoder reads the belt after the spool, so a motor told
-  to pay out faster than the belt is leaving unwinds belt inside the arm. The target sent to the motor leads the
-  reading by no more than paying out ~4 mm/s faster than the belt is really moving would need.
-- **A pulling belt that the sled leaves behind starts again at once.** A pull whose current is over its target is let go
-  until the belt turns again, because a stalled motor's current says nothing about the belt. Once the sled has moved on by
-  1 mm more than the belt has come in, the belt can't be too tight whatever its current says, so the pull starts right away
-  and with enough drive: a Mini's motors need about 1000 ADC to start even with nothing on the belt, more than most pulls
-  ask for.
+- **The path waits for the sled.** A held belt that is pulled out as it should be is at its target. When it is 1 mm behind,
+  the path slows; at 3.5 mm it waits; after 6 s of waiting the run stops ("is not being pulled out").
+- **A held belt's motor never runs far ahead of the belt.** The encoder reads the belt after the spool, so a motor told
+  to pay out faster than the belt is leaving unwinds belt inside the arm. A held belt is never driven for more than paying
+  out 8 mm/s faster than it is really moving.
+- **A pulling belt that the sled leaves behind starts again at once.** Once the sled has moved on by 1.5 mm more than the belt
+  has come in, the belt can't be too tight whatever its current says, so the pull gets enough drive right away: a Mini's
+  motors need about 1000 ADC to start even with nothing on the belt, more than most pulls ask for.
 - **A held belt that falls behind gets more tension.** Its planned tension rises (3 kg/s, up to +6 kg) and falls
   back slowly, so the reeling belts pull harder against it.
 
-The pulls stay between 0.5 and 1.6 times the measuring tension (4.5 and 14.4 kg). When a pull would have to be stronger,
+The pulls stay between 0.7 and 1.6 times the measuring tension (6.3 and 14.4 kg). When a pull would have to be stronger,
 the held belt that needs less gives up tension first, down to half the measuring tension if it needs no extra at all: that
 pull works mostly against the tight belt, while it is the other one that tightens the slack belt. Only then do both
 pulls come down together. And once the path has to slow down for the sled, both limits rise within a second, to 8.1 and
 17.1 kg (never above 17.5: a gearbox at rest slides from about 18), and fall back over 13 s. An arm that delivers a few kg less than its
-current says pulls nothing at all when it is planned at 4.5.
+current says pulls nothing at all when it is planned at 4.5 (the lower limit until 2026-12-22).
 
 The target current of a reeling belt is the force table's value plus the current that only turns the gearbox at
 that speed (about 13 ADC per mm/s on a Mini, from its free retractions). The motor constants are scaled by the
 belt per turn of the encoder roller, so a 22-tooth and a 35-tooth machine both get the right feed-forward.
+
+### Moving smoothly
+
+Until 2026-12-22 the sled moved in jerks. In the last three minutes of that day's fourth run on the 36 V board its speed swung
+by 4.3 mm/s round a mean of 14 (15 was set), and it all but stopped every 7 s. Several things did that, and each was changed:
+
+- **The pulls had a rhythm of their own.** When a pull's current went over 1.25 times its target, the drive was cut to what
+  a stalled motor needs. The belt stopped, and the sled with it, slack collected, the belt raced to take it in, and that made
+  the current surge again: once every 1.1 s. Now a pull is driven for the path's speed. A motor given a steady PWM slows down
+  when its belt gets tighter and speeds up when it gets looser, by about 2.3 kg per mm/s on a Mini, and that alone keeps the
+  tension even. Slow trim takes the current to its target. Only the part of the PWM that makes tension is limited (250 ADC over
+  the target), and the part for the speed is taken away gradually, from 400 ADC over the target on: a sled that stops dead
+  would otherwise be pulled at 29 kg.
+- **What a motor draws per PWM differs** from motor to motor (9 to 12 ADC on a Mini, 16 to 17 on a full-size Maslow), so each pull
+  learns it while its belt stands still.
+- **A pull that starts with a slack belt** gets enough current to turn within about half a second. In that run BR stood or crawled
+  for 16 s near the top: the extra it was given to start was too little for a belt with nothing on it.
+- **The held belts had the loop that jobs use**, 300 PWM per mm and at least 75. At that gain a Mini's belts changed direction
+  about twice a second and stood still in between: its encoder roller turns 1.6 times less per mm than a full-size
+  machine's. Now they get the PWM that pays out at the path's speed (`holdPwm`, about 18 + 14 per mm/s on a Mini), and the loop
+  corrects only the rest, with 150 PWM per mm there and 239 on a full-size machine.
+- **The path stopped and started at once** when a held belt fell behind. Now it slows down over a quarter of a second and picks up
+  over two thirds. The pulling belts keep the drive for the full speed while it waits, because they bring the sled.
+- **A new estimate moved the path by 30 mm** while a pulling belt hung 25 mm slack, because the point fitted to all four lengths
+  was off. The path now stays where the two held belts are.
+- **The belts were read a third as often while an estimate was worked out**, every 35 ms instead of 11: the solver took 32
+  samples per pass of the loop. Now it takes 8.
+
+One more thing came out of the simulation. The belts changed over in pairs at the turn to the centre: if the path left the ring
+straight across the line between two opposite anchors, those two belts were level, and that kept a third from being let go.
+It was then pulled out while it pulled, and the run stopped. Now each belt changes over by itself.
+
+In the simulation, 60 machines like the one that made that run (fitted to its recording), three runs each, from anchors 10 mm off:
+
+| | Before | Now | The real run |
+|---|---|---|---|
+| Finished | 128 of 180 | 180 of 180 | yes |
+| Sled speed, mm/s | 13.7 +- 3.4 | 14.8 +- 1.8 | 14.1 +- 4.3 |
+| Path braked to under half speed | every 3.8 s | every 44 s | every 3.9 s |
+| Sled all but stopped | every 12 s | every 48 s | every 7 s |
+| Path slowed | 26 % of the time | 9 % | 26 % |
+| Data kept | 61 % | 81 % | 49 % |
+| Highest belt tension, average and worst run | 26 and 38 kg | 24 and 26 kg | not known |
+| Move error, where both finish | 0.36 mm rms | 0.29 mm rms | not known |
+
+(Speeds and stops are from the last 177 s, which is what the recording holds. Four or five of the stops in a run are part of the
+path.) It stays like that with motors that turn 20 % faster or slower or draw 15-25 % less or more per PWM, with half as much
+friction again under the sled, with weaker arms, with arms that stick and with arms that bend twice as much: 480 of 480 runs
+finished at +- 2.1 mm/s or better.
+
+One thing it does not help: a sled that moves evenly doesn't shake loose an arm that sticks. In the other simulation
+([below](#how-often-it-works-in-the-simulation)), whose arms take up to 2 Nm to turn, a Mini's anchors come out 0.17 mm off on
+average instead of 0.12.
 
 ## How the anchors are estimated
 
@@ -215,29 +267,38 @@ With starts up to 15 % of the frame's shorter side off the middle:
 
 | Frame | From the guess | From anchors 20 mm off | Move error after a finished run |
 |---|---|---|---|
-| 1212 x 687 (36vmaslow.local) | 94 of 96 | 96 of 96 | 0.12 mm rms, 0.5 in the worst run |
-| 706 x 1202 (the Mini of the runs below) | 96 of 96 | 95 of 96 | 0.13 mm rms, 0.5 in the worst run |
-| 800 x 816 | 95 of 96 | 95 of 96 | 0.05 mm rms, 0.2 in the worst run |
-| 1485 x 985, skewed | 93 of 96 | 94 of 96 | 0.19 mm rms, 0.5 in the worst run |
-| 1500 x 600 | 94 of 96 | 96 of 96 | 0.22 mm rms, 0.6 in the worst run |
-| 600 x 1500 | 95 of 96 | 94 of 96 | 0.22 mm rms, 0.4 in the worst run |
-| 1300 x 2600, Maslow 4 | 32 of 32 | 32 of 32 | 0.82 mm rms, 1.2 in the worst run |
-| 3605 x 2302, Maslow 4 | 30 of 32 | 27 of 32 | 1.12 mm rms, 1.5 in the worst run |
-| 4000 x 1800, Maslow 4 | 32 of 32 | 31 of 32 | 1.59 mm rms, 2.4 in the worst run |
-| 4335 x 3229, Maslow 4 | 25 of 32 | 25 of 32 | 1.29 mm rms, 1.7 in the worst run |
+| 1212 x 687 (36vmaslow.local) | 96 of 96 | 96 of 96 | 0.17 mm rms, 0.9 in the worst run |
+| 706 x 1202 (the Mini of the runs below) | 96 of 96 | 96 of 96 | 0.17 mm rms, 1.0 in the worst run |
+| 800 x 816 | 96 of 96 | 96 of 96 | 0.06 mm rms, 0.3 in the worst run |
+| 1485 x 985, skewed | 96 of 96 | 96 of 96 | 0.24 mm rms, 0.8 in the worst run |
+| 1500 x 600 | 96 of 96 | 96 of 96 | 0.20 mm rms, 0.7 in the worst run |
+| 600 x 1500 | 96 of 96 | 96 of 96 | 0.21 mm rms, 0.8 in the worst run |
+| 1300 x 2600, Maslow 4 | 32 of 32 | 32 of 32 | 0.55 mm rms, 1.0 in the worst run |
+| 3605 x 2302, Maslow 4 | 32 of 32 | 32 of 32 | 0.93 mm rms, 1.5 in the worst run |
+| 4000 x 1800, Maslow 4 | 32 of 32 | 32 of 32 | 1.11 mm rms, 1.7 in the worst run |
+| 4335 x 3229, Maslow 4 | 32 of 32 | 32 of 32 | 1.22 mm rms, 1.8 in the worst run |
 
 These machines have 2-5 kg of friction, arms that on average pull up to 3.5 kg less than their current says and take up to
-2 Nm to turn, and 0.2-1.5 sticks a second. Their arm heights are right. The version that made the run of 2026-12-22 14:59, on
-the same machines: 1,088 of 1,152 on the Mini's frames (now 1,137) with 0.39 mm (now 0.15), and 228 of 256 on the large ones
-(now 234) with 1.1 mm (now 1.2). So the changes since then help a Mini and make no real difference on a large frame.
+2 Nm to turn, and 0.2-1.5 sticks a second. Their arm heights are right. Earlier versions on the same machines:
+
+| Version | Mini's frames | Large frames |
+|---|---|---|
+| that made the run of 2026-12-22 14:59 | 1,088 of 1,152, 0.39 mm | 228 of 256, 1.1 mm |
+| that made the run of 21:19 | 1,137 of 1,152, 0.15 mm | 234 of 256, 1.2 mm |
+| now, with the smoother control | 1,152 of 1,152, 0.17 mm | 256 of 256, 0.95 mm |
+
+The simulation that was fitted to the run of 21:19 ([Moving smoothly](#moving-smoothly)) moves more like the real machine. There, all
+600 runs on two Mini frames finish, from anchors 10 or 20 mm off or from the guess. **From the guess on a full-size frame, 26 of
+32 do** (3 of 32 with the version of 21:19). The other six stop with "the belt lengths don't fit any anchor positions": they
+have 0.7-1.0 mm of noise in the fit, where 0.7 mm is the limit for the first estimate. No full-size Maslow has run the spiral
+yet, so whether that limit is too tight there is open.
 
 Forty machines fitted to the recording of the morning of 2026-12-22 (36vmaslow.local; arms 1.7 to 3 kg weak on average, up to
 6) were harder for that version: 291 of 320 finished from the guess and 151 of 160 from good anchors. With the tension plan as
 it was that morning, 40 and 35 of 160 did.
 
 On a rectangular Mini the frame is known after about 35 s, 80 s at the latest (the skewed one: 1 and 2 minutes), with its
-middle within 25 mm. A whole run takes 6 to 9 minutes there. What still stops a run is mostly an arm 5 kg or more too weak,
-whose belt goes slack: "the belt lengths don't fit any anchor positions".
+middle within 25 mm. A whole run takes 5 to 9 minutes there, and 13 to 30 on a full-size frame.
 
 The simulation knows only what the recordings showed. It has not been checked against a run with these changes.
 
@@ -289,8 +350,9 @@ anchor estimates the path was moved to, with their times, 64 in that day's files
 time (ms), four belt lengths (float), four currents, four motor commands, four "aux" values (held: reading minus
 target in 0.01 mm; reeling: target current), the path point (0.1 mm from the ring's centre, in the frame of the estimate
 in use), which belts are reeling, the path speed in percent, per belt the added tension (held) or planned tension
-(reeling) in 0.1 kg, and how many of the header's estimates were in use by then. The header has grown, so go by its size
-field for where the rows begin. The structs are in `Calibration.cpp`.
+(reeling) in 0.1 kg, how many of the header's estimates were in use by then, and a 1 where a held belt's motor command is what
+the motor gets. (0 in recordings up to 2026-12-22 21:28: there the loop put 75 to 1023 on the motor for 0 to 1023.) The header
+has grown, so go by its size field for where the rows begin. The structs are in `Calibration.cpp`.
 
 ## What the first run showed
 
@@ -373,8 +435,19 @@ still:
     sled leaves behind starts again at once.
   - Readings of slack belts and stuck arms counted in full, and the tension errors soaked them up. Now they are set aside.
 
+- **The fourth run on the 36 V board (2026-12-22 21:19, 8 min 53 s, completed).** From the anchors that the run of 14:59 had saved,
+  up to 9 mm off, with the arm heights set right. 741 samples, 0.31 mm rms, tension errors of -2 to 0 kg, 7 to 11 % of each belt's readings set aside. From lap 2
+  on the estimates stayed within 1.5 mm. tl=(-0.23, 712.98) tr=(1202.93, 711.30) brX=1200.45, and the four orders of the arms cost
+  1.00 as set and 1.10 to 1.30 otherwise. The user found the belts much tighter when jogging than before.
+  - The run of 14:59 fitted again with these heights gives tl=(-1.07, 708.71) tr=(1205.47, 706.23) brX=1202.57: 5 mm lower and
+    2 mm wider. That is within what either recording can tell (+-1.5 and +-3 mm for the height, which trades against the width),
+    and a move with the one instead of the other goes 0.8 mm wrong. Measuring the distances between the anchors would tell.
+  - The sled moved in jerks, and only half of the data was good. [Moving smoothly](#moving-smoothly) has the causes and what was
+    changed.
+
 Still open: the estimates made on the small rings sit 10-20 mm from the anchors the grid found (they came back to
-within 12 mm at 59 %). The held belts are planned at 4-6 kg extra for most of a lap; belts that stick explain most of that,
+within 12 mm at 59 %), and in the run of 2026-12-22 21:19 40 mm from the final
+ones after half a lap and 18 mm after one, though the anchors it began with were only 9 mm off. The held belts are planned at 4-6 kg extra for most of a lap; belts that stick explain most of that,
 arms that pull less than their currents say the rest, and which of the two matters more is not known.
 
 From known anchors, the first estimate, from 20 samples, is still used however uncertain it is.
@@ -395,8 +468,8 @@ The four classes have no hardware access, so `pio test -e tests -f test_unit` ru
 
 ## Before trusting it
 
-The simulation finds the anchors to within 0.13 mm (Mini) and 0.26 mm (4340 x 3230 frame) from a start
-20–45 mm off, with arm tension errors, misjudged friction and noise. But these things are guesses until
+The simulations find a Mini's anchors to within 0.2-0.3 mm and a full-size frame's to within about 1 mm, from a start
+10-20 mm off or unknown, with arm tension errors, misjudged friction and noise. But these things are guesses until
 measured on a machine:
 
 1. **A belt reeling in at a set current while the sled moves.** The first run says the moving tension sits far
@@ -409,9 +482,11 @@ measured on a machine:
    (~1,500 with the arm terms) are estimated, not measured. Watch for `Slow ... took N ms` warnings.
 4. **Constants:** the belt stiffness (EA 100 kN), the sled's friction (2 kg), the 1.5 mm abort and the
    0.5 mm warning come from the bench notes and the simulation.
-5. **Friction and weak arms.** The simulated runs that stop have mostly an arm 5 kg or more weaker than its current says.
+5. **Friction and weak arms.** The simulated runs that stopped had mostly an arm 5 kg or more weaker than its current says.
    What a real arm delivers while it moves is not known (see 1).
 6. **Model errors** (anchor heights, arm length, frame flex) are not simulated. On the real Mini they gave
    ~0.15 mm of residual with the balanced grid.
+7. **The smoother control** of 2026-12-22 has only run in the simulation. In its first run the `Spiral:` lines should seldom
+   say `path at N % speed`, and `kept` should be near 80 %, against 49 % in the run before it.
 
 A first run on the Mini, compared with a balanced grid run on the same setup, will show most of this.
