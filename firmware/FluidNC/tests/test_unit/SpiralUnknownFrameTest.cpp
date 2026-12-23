@@ -20,6 +20,7 @@ namespace {
     const double TALL[5]   = { -1.1, 1203.3, 702.1, 1201.6, 704.6 };  // the Mini on the bench
     const double SQUARE[5] = { 5, 820, 790, 812, 800 };
     const double SKEWED[5] = { -40, 1010, 1500, 960, 1430 };  // further off a rectangle than any frame measured so far
+    const double LARGE[5]  = { 12, 2300, 3611, 2304, 3611 };  // a full-size Maslow's
 
     double widthOf(const double* p) {
         return ((p[2] - p[0]) + p[4]) / 2;
@@ -93,7 +94,7 @@ namespace {
         cfg.sweep.halfWidth     = float(0.2 * side);
         cfg.sweep.halfHeight    = float(0.2 * side);
         cfg.sweep.frameFraction = 0.2f;
-        cfg.sweep.firstRing     = 50;
+        cfg.sweep.firstRing     = m.mmPerRev < 60 ? 150 : 50;  // as Calibration::spiralStart(): a Maslow 4.1's or a Mini's
         std::vector<SpiralSample> samples(3000);
         SpiralFindAnchors         fa;
         fa.configure(cfg);
@@ -207,6 +208,56 @@ TEST(SpiralUnknownFrame, FindsASquareFrame) {
 
 TEST(SpiralUnknownFrame, IsNotFooledByAFrameThatIsNoRectangle) {
     expectFound("skewed", SKEWED, 60, 40);
+}
+
+// A pull that isn't what the current says changes a long belt's length more than a Mini's, so on a large frame even right anchors
+// fit less well. With the Mini's 0.7 mm there too, this machine stopped after three laps ("rms 0.98 mm after 3.2 laps"), as did
+// most full-size ones in the simulation.
+TEST(SpiralUnknownFrame, FindsAFullSizeFrame) {
+    const Outcome r = run(LARGE, 150, -120, 0, 3000, [](DynamicMaslow& m) {
+        m.mmPerRev   = 43.975;  // a Maslow 4.1's encoder roller and motors
+        m.adcPerPwm  = 16;
+        m.frictionKg = 4;
+        m.sticksPerS = 1;
+        m.lossKg[0] = m.lossKg[1] = 2;
+        m.lossKg[2] = m.lossKg[3] = 4;
+    });
+    const double  w = widthOf(LARGE), h = heightOf(LARGE);
+    ASSERT_EQ(r.status, SpiralFindAnchors::Status::Done) << "after " << r.seconds << " s, lap " << r.laps << ": " << r.failure;
+    const double off = spiraltest::distortion(LARGE, r.params, w / 2, h / 2, 0.6 * w, 0.6 * h);
+    printf("  full size: frame known at %.0f s as %.0f x %.0f (really %.0f x %.0f), %.1f min in all, fit rms %.2f mm, distortion %.2f mm "
+           "rms\n",
+           r.knownAt,
+           r.knownWidth,
+           r.knownHeight,
+           w,
+           h,
+           r.seconds / 60,
+           r.rms,
+           off);
+    EXPECT_NEAR(r.knownWidth, w, 0.05 * w);
+    EXPECT_NEAR(r.knownHeight, h, 0.05 * h);
+    EXPECT_LT(off, 3);
+}
+
+TEST(SpiralUnknownFrame, AllowsLongBeltsALooserFirstFit) {
+    auto limit = [](const double* frame, float armExtMm) {
+        // From the guess: a square with the frame's diagonal
+        const double            side      = std::hypot(widthOf(frame), heightOf(frame)) / std::sqrt(2.0);
+        const double            square[5] = { 0, side, side, side, side };
+        const float             d[4]      = { float(side), float(side), float(side), float(side) };
+        SpiralSample            samples[1];
+        SpiralFindAnchorsConfig cfg;
+        SpiralFindAnchors       fa;
+        cfg.solver.armExtMm = armExtMm;
+        fa.configure(cfg);
+        fa.begin(0, d, d, square, samples, 1);
+        return fa.firstRmsLimit();
+    };
+    for (const double* mini : { WIDE, TALL, SQUARE }) {
+        EXPECT_FLOAT_EQ(limit(mini, 151), 0.7f);  // no looser than the recordings of two Minis need
+    }
+    EXPECT_NEAR(limit(LARGE, 153.4f), 1.3, 0.05);
 }
 
 TEST(SpiralUnknownFrame, StopsWhenTheBeltsFitNoFrame) {

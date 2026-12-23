@@ -205,6 +205,17 @@ bool SpiralFindAnchors::misfit() {
     return false;
 }
 
+// From corner to corner of the frame in use. A guess has it right, whatever the frame's real shape is.
+double SpiralFindAnchors::frameDiagonal() const {
+    const double w = ((_params[2] - _params[0]) + _params[4]) / 2, h = (_params[1] + _params[3]) / 2;
+    return std::sqrt(w * w + h * h);
+}
+
+float SpiralFindAnchors::firstRmsLimit() const {
+    const float belt = float(frameDiagonal() / 2) - _cfg.solver.armExtMm;
+    return _cfg.firstRmsMm + _cfg.firstRmsKg * _cfg.solver.stretchPerKgPerMm * std::max(belt - _cfg.firstBeltMm, 0.0f);
+}
+
 bool SpiralFindAnchors::startEstimate(int samples) {
     SpiralSolverConfig sc = _cfg.solver;
     if (_sweep.laps() < _cfg.armTermsAfterLaps || !_frameKnown) {
@@ -221,8 +232,7 @@ bool SpiralFindAnchors::startEstimate(int samples) {
     // The guess's distance from the middle to a corner, in a wide, a square and a tall rectangle: the diagonal at 30, 45
     // and 60 degrees. (Numbers, not cos() and sin(): in double precision those are 5 KB of flash used nowhere else.)
     sc.rectangleWeight = _cfg.rectangleWeight;
-    const double gw = ((_params[2] - _params[0]) + _params[4]) / 2, gh = (_params[1] + _params[3]) / 2;
-    const double diagonal = std::sqrt(gw * gw + gh * gh);
+    const double diagonal = frameDiagonal();
     const double w        = diagonal * (_shape == 0 ? 0.8660 : _shape == 1 ? 0.7071 : 0.5);
     const double h        = diagonal * (_shape == 0 ? 0.5 : _shape == 1 ? 0.7071 : 0.8660);
     double       start[SpiralSolver::MAX_PARAMS] = { 0, h, w, h, w };
@@ -292,7 +302,7 @@ void SpiralFindAnchors::firstEstimate(unsigned long now) {
         lowY  = std::min(lowY, y);
         highY = std::max(highY, y);
     }
-    bool good = _bestRms <= _cfg.firstRmsMm && std::min(highX - lowX, highY - lowY) >= _cfg.firstSpreadMm;
+    bool good = _bestRms <= firstRmsLimit() && std::min(highX - lowX, highY - lowY) >= _cfg.firstSpreadMm;
     for (int k = 0; k < SHAPES; k++) {
         const bool different = std::fabs(_shapeWidth[k] - width(_best)) > 0.05 * std::fabs(width(_best));
         good                 = good && !(different && _shapeCost[k] < _cfg.rivalCost * _bestCost);

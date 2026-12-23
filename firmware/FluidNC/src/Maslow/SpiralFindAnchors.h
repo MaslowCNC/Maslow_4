@@ -60,10 +60,16 @@ struct SpiralFindAnchorsConfig {
     // part of a small ring, a frame well off a rectangle can look like a tall one or a wide one). The ring moves to that
     // frame, which is fitted from scratch again every two seconds until the check above lets the spiral grow. Then the
     // run goes on as usual.
-    bool  frameKnown      = true;
-    float firstRings      = 1;
-    float firstRmsMm      = 0.7f;  // mm rms, for the estimate to be used
-    float firstSpreadMm   = 60;    // how far the sled must have been from side to side and from top to bottom
+    bool  frameKnown = true;
+    float firstRings = 1;
+    // How well that estimate must fit, mm rms: firstRmsMm while a belt from the middle is no longer than firstBeltMm (a Mini's).
+    // A pull that isn't what the current says changes a longer belt's length more, so there the limit grows by what firstRmsKg
+    // stretches the rest of the belt: to 1.3 mm on a 3605 x 2302 mm frame, 1.5 mm on a 4340 x 3230 mm one. At 0.7 mm most
+    // simulated runs on such frames never got going. It is not what tells a right frame from a wrong one: the checks below do.
+    float firstRmsMm    = 0.7f;
+    float firstBeltMm   = 550;
+    float firstRmsKg    = 3;
+    float firstSpreadMm = 60;  // how far the sled must have been from side to side and from top to bottom
     // The solver's own error estimate for the first ring, as a part of its radius. In a Mini's recordings the good first
     // frames came with 0.07 to 0.21, the one wrong one (163 mm too narrow, from a slack belt, yet a 0.46 mm fit) with 0.48.
     float firstSigma = 0.25f;
@@ -120,6 +126,7 @@ public:
     float               holdGain() const { return _cfg.sweep.holdGainPwmPerMm; }  // for the held belts, PWM per mm
     const double*       params() const { return _params; }  // the latest estimate: anchors, then tension terms
     bool                frameKnown() const { return _frameKnown; }  // false: still close to the centre, the spiral may not grow
+    float               firstRmsLimit() const;                      // mm, see SpiralFindAnchorsConfig::firstRmsMm
     int                 estimates() const { return _estimates; }
     int                 usedEstimates() const { return _used; }  // those the path was moved to
     double              estimateRms() const { return _estimateRms; }
@@ -142,6 +149,8 @@ private:
     bool mayGrow();
     void firstEstimate(unsigned long now);
     void changeHeights(const float from[4], const float to[4]);
+
+    double frameDiagonal() const;
 
     SpiralFindAnchorsConfig _cfg;
     SpiralSweep             _sweep;
