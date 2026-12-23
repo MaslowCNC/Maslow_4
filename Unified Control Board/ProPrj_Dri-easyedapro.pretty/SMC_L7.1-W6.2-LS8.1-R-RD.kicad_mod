@@ -238,9 +238,8 @@
 			(layer "Dwgs.User")
 			(uuid "3fd489a6-daba-4e33-a871-dd4610d69ab7")
 		)
-		(fp_rect
-			(start -5.2 -3.257433)
-			(end 5.2 3.228)
+		(fp_poly
+			(pts (xy -3.98 -3.24) (xy 3.98 -3.24) (xy 3.98 -1.65) (xy 5.2 -1.65) (xy 5.2 1.65) (xy 3.98 1.65) (xy 3.98 3.24) (xy -3.98 3.24) (xy -3.98 1.65) (xy -5.2 1.65) (xy -5.2 -1.65) (xy -3.98 -1.65))
 			(stroke
 				(width 0.05)
 				(type default)

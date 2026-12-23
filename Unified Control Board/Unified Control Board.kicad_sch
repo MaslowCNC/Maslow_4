@@ -43615,7 +43615,7 @@
 				(justify left top)
 			)
 		)
-		(property "Value" "KH-TYPE-C-16P"
+		(property "Value" "GT-USB-7051A"
 			(at 102.1842 142.3289 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -43627,7 +43627,7 @@
 				(justify left top)
 			)
 		)
-		(property "Footprint" "MaslowMerged:USB-C-SMD_KH-TYPE-C-16P"
+		(property "Footprint" "MaslowMerged:USB_C_Receptacle_G-Switch_GT-USB-7051A"
 			(at 106.68 162.56 0)
 			(hide yes)
 			(show_name no)
@@ -43638,7 +43638,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://datasheet.lcsc.com/lcsc/2108072030_G-Switch-GT-USB-7051A_C2843970.pdf"
 			(at 106.68 162.56 0)
 			(hide yes)
 			(show_name no)
@@ -43649,7 +43649,7 @@
 				)
 			)
 		)
-		(property "Description" ""
+		(property "Description" "USB-C 2.0 socket, 16 pins, upright (plug goes in from above), 10.5 mm tall"
 			(at 106.68 162.56 0)
 			(hide yes)
 			(show_name no)
@@ -43660,7 +43660,7 @@
 				)
 			)
 		)
-		(property "MPN" "KH-TYPE-C-16P"
+		(property "MPN" "GT-USB-7051A"
 			(at 106.68 162.56 0)
 			(hide yes)
 			(show_name no)
@@ -43671,7 +43671,7 @@
 				)
 			)
 		)
-		(property "Manufacturer" "kinghelm(金航标)"
+		(property "Manufacturer" "G-Switch"
 			(at 106.68 162.56 0)
 			(hide yes)
 			(show_name no)
@@ -43682,7 +43682,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C709357"
+		(property "Supplier Part" "C2843970"
 			(at 106.68 162.56 0)
 			(hide yes)
 			(show_name no)

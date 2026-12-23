@@ -24,10 +24,10 @@
 	(constraint track_width (min 0.3mm))
 	(condition "A.NetClass == 'Motor' && A.Width < 0.35mm"))
 
-# USB1 (KH-TYPE-C-16P) has pads 0.18-0.21 mm from its own NPTH locating holes, as the footprint is drawn and
-# as JLCPCB builds it; the head design excluded these markers. Allow it for that footprint only.
+# USB1 (GT-USB-7051A) has two pads 0.42 mm from its own oval locating hole, as KiCad's footprint and the maker's drawing
+# have it. Allow it for that footprint only.
 (rule "USB1 locating holes"
-	(constraint hole_clearance (min 0.15mm))
+	(constraint edge_clearance (min 0.4mm))
 	(condition "A.memberOfFootprint('USB1') && B.memberOfFootprint('USB1')"))
 
 # C60 (100 uF THT bulk cap): its GND pad is joined on B and through its barrel; one thermal spoke on F
@@ -72,11 +72,6 @@
 	(layer F.Cu)
 	(constraint disallow track)
 	(condition "A.intersectsArea('ISL_06') && A.NetName != 'VIN_RAW'"))
-
-(rule "ISL_07: VCC pour F.Cu stays whole"
-	(layer F.Cu)
-	(constraint disallow track)
-	(condition "A.intersectsArea('ISL_07') && A.NetName != 'VCC' && A.NetName != 'GND'"))
 
 (rule "ISL_08: VCC VCC top Q22 F.Cu stays whole"
 	(layer F.Cu)
