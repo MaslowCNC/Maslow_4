@@ -194,14 +194,18 @@ path.) It stays like that with motors that turn 20 % faster or slower or draw 15
 friction again under the sled, with weaker arms, with arms that stick and with arms that bend twice as much: 480 of 480 runs
 finished at +- 2.1 mm/s or better.
 
+The belts in those runs were stiffer than real ones (100 kN, see [the constants](#before-trusting-it)). With the measured 69.85 kN
+it moves the same: 14.8 +- 1.9 mm/s, and 240 of 240 runs on two Mini frames finished. The move error goes from 0.3 to 0.4 mm rms.
+
 One thing it does not help: a sled that moves evenly doesn't shake loose an arm that sticks. In the other simulation
 ([below](#how-often-it-works-in-the-simulation)), whose arms take up to 2 Nm to turn, a Mini's anchors come out 0.17 mm off on
 average instead of 0.12.
 
 ## How the anchors are estimated
 
-- Every ~10 mm of path, one sample: the four XY-plane distances (stretch-compensated with the planned
-  tensions), which belts were pulling, and the force-balance coefficients of the held ones.
+- Every ~10 mm of path, one sample: the four XY-plane distances, which belts were pulling, and the force-balance
+  coefficients of the held ones. A belt pulled harder than the measuring tension reads short, by 0.14 mm per kg and metre
+  (`BELT_AXIAL_STIFFNESS` in `Kinematics/BeltGeometry.h`), so each distance is corrected to that tension, with the planned one.
 - Every 4 s while moving, a few iterations of `SpiralSolver`, a slice of samples per loop. After the first lap
   it fits each arm's current → tension error and its drift besides the anchors (before that there is too little
   data to tell them apart, and a loose estimate moves the path). The roles keep changing, so these
@@ -267,31 +271,43 @@ With starts up to 15 % of the frame's shorter side off the middle:
 
 | Frame | From the guess | From anchors 20 mm off | Move error after a finished run |
 |---|---|---|---|
-| 1212 x 687 (36vmaslow.local) | 96 of 96 | 96 of 96 | 0.17 mm rms, 0.9 in the worst run |
-| 706 x 1202 (the Mini of the runs below) | 96 of 96 | 96 of 96 | 0.17 mm rms, 1.0 in the worst run |
-| 800 x 816 | 96 of 96 | 96 of 96 | 0.06 mm rms, 0.3 in the worst run |
-| 1485 x 985, skewed | 96 of 96 | 96 of 96 | 0.24 mm rms, 0.8 in the worst run |
-| 1500 x 600 | 96 of 96 | 96 of 96 | 0.20 mm rms, 0.7 in the worst run |
-| 600 x 1500 | 96 of 96 | 96 of 96 | 0.21 mm rms, 0.8 in the worst run |
-| 1300 x 2600, Maslow 4 | 32 of 32 | 32 of 32 | 0.55 mm rms, 1.0 in the worst run |
-| 3605 x 2302, Maslow 4 | 32 of 32 | 32 of 32 | 0.93 mm rms, 1.5 in the worst run |
-| 4000 x 1800, Maslow 4 | 32 of 32 | 32 of 32 | 1.11 mm rms, 1.7 in the worst run |
-| 4335 x 3229, Maslow 4 | 32 of 32 | 32 of 32 | 1.22 mm rms, 1.8 in the worst run |
+| 1212 x 687 (36vmaslow.local) | 96 of 96 | 96 of 96 | 0.20 mm rms, 0.8 in the worst run |
+| 706 x 1202 (the Mini of the runs below) | 96 of 96 | 96 of 96 | 0.20 mm rms, 1.2 in the worst run |
+| 800 x 816 | 96 of 96 | 96 of 96 | 0.05 mm rms, 0.4 in the worst run |
+| 1485 x 985, skewed | 96 of 96 | 96 of 96 | 0.26 mm rms, 0.8 in the worst run |
+| 1500 x 600 | 96 of 96 | 96 of 96 | 0.18 mm rms, 0.6 in the worst run |
+| 600 x 1500 | 96 of 96 | 96 of 96 | 0.19 mm rms, 0.7 in the worst run |
+| 1300 x 2600, Maslow 4 | 32 of 32 | 32 of 32 | 0.44 mm rms, 0.8 in the worst run |
+| 3605 x 2302, Maslow 4 | 32 of 32 | 32 of 32 | 0.67 mm rms, 1.1 in the worst run |
+| 4000 x 1800, Maslow 4 | 32 of 32 | 32 of 32 | 0.78 mm rms, 1.2 in the worst run |
+| 4335 x 3229, Maslow 4 | 32 of 32 | 31 of 32 | 0.80 mm rms, 1.1 in the worst run |
 
 These machines have 2-5 kg of friction, arms that on average pull up to 3.5 kg less than their current says and take up to
-2 Nm to turn, and 0.2-1.5 sticks a second. Their arm heights are right. Earlier versions on the same machines:
+2 Nm to turn, and 0.2-1.5 sticks a second. Their belts stretch as much as the measured one, and their arm heights are right.
+Earlier versions on the same machines, with belts of 100 kN except in the last row:
 
 | Version | Mini's frames | Large frames |
 |---|---|---|
 | that made the run of 2026-12-22 14:59 | 1,088 of 1,152, 0.39 mm | 228 of 256, 1.1 mm |
 | that made the run of 21:19 | 1,137 of 1,152, 0.15 mm | 234 of 256, 1.2 mm |
-| now, with the smoother control | 1,152 of 1,152, 0.17 mm | 256 of 256, 0.95 mm |
+| with the smoother control | 1,152 of 1,152, 0.17 mm | 256 of 256, 0.95 mm |
+| now, with belts of 69.85 kN | 1,152 of 1,152, 0.18 mm | 255 of 256, 0.67 mm |
 
-The simulation that was fitted to the run of 21:19 ([Moving smoothly](#moving-smoothly)) moves more like the real machine. There, all
-600 runs on two Mini frames finish, from anchors 10 or 20 mm off or from the guess. **From the guess on a full-size frame, 26 of
-32 do** (3 of 32 with the version of 21:19). The other six stop with "the belt lengths don't fit any anchor positions": they
-have 0.7-1.0 mm of noise in the fit, where 0.7 mm is the limit for the first estimate. No full-size Maslow has run the spiral
-yet, so whether that limit is too tight there is open.
+The simulation that was fitted to the run of 21:19 ([Moving smoothly](#moving-smoothly)) moves more like the real machine. With
+belts of 69.85 kN, 478 of 480 runs on two Mini frames finish there, from anchors 10 mm off or from the guess (600 of 600 with belts
+of 100 kN, some of them from 20 mm off), and so do 118 of 120 on two full-size frames from anchors 10 mm off. **From the guess on
+a full-size frame most stop**, with "the belt lengths don't fit any anchor positions":
+
+| From the guess | 3605 x 2302 | 4340 x 3230 |
+|---|---|---|
+| belts of 100 kN | 49 of 60 | 33 of 60 |
+| belts of 69.85 kN | 29 of 60 | 15 of 60 |
+| the same, with a limit of 1.0 mm for the first estimate | 53 of 60 | 49 of 60 |
+| the same, with a limit of 1.4 mm | 59 of 60 | 59 of 60 |
+
+The limit for the first estimate, 0.7 mm rms, is what stops them: the longer and stretchier a belt, the more a tension that isn't
+what the current says changes its length. With the looser limits the runs that finished were about as good (1.2 mm rms on average,
+the worst 4.9 mm against 2.9). The limit is still 0.7 mm on every frame, and no full-size Maslow has run the spiral yet.
 
 Forty machines fitted to the recording of the morning of 2026-12-22 (36vmaslow.local; arms 1.7 to 3 kg weak on average, up to
 6) were harder for that version: 291 of 320 finished from the guess and 151 of 160 from good anchors. With the tension plan as
@@ -468,7 +484,7 @@ The four classes have no hardware access, so `pio test -e tests -f test_unit` ru
 
 ## Before trusting it
 
-The simulations find a Mini's anchors to within 0.2-0.3 mm and a full-size frame's to within about 1 mm, from a start
+The simulations find a Mini's anchors to within 0.2-0.4 mm and a full-size frame's to within about 1 mm, from a start
 10-20 mm off or unknown, with arm tension errors, misjudged friction and noise. But these things are guesses until
 measured on a machine:
 
@@ -480,13 +496,21 @@ measured on a machine:
    held. That the last pull is now kept up there is untested; before, it was where the held belts fell furthest behind.
 3. **The solver's cost on the ESP32-S3:** about 350 multiply-adds and 12 square roots per sample per pass
    (~1,500 with the arm terms) are estimated, not measured. Watch for `Slow ... took N ms` warnings.
-4. **Constants:** the belt stiffness (EA 100 kN), the sled's friction (2 kg), the 1.5 mm abort and the
-   0.5 mm warning come from the bench notes and the simulation.
+4. **Constants:** the sled's friction (2 kg), the 1.5 mm abort and the 0.5 mm warning come from the bench notes and the
+   simulation. The belt's stiffness is measured, on one length of belt: 69,850 N (PR #1204). Until 2026-12-23 it was taken as
+   100 kN, which nobody had measured. Fitted again with the measured value, the recordings of two Minis move their top anchors by
+   up to 1.3 mm and their moves by 0.1-0.2 mm. They fit about equally well with either, so they can't tell which is right.
 5. **Friction and weak arms.** The simulated runs that stopped had mostly an arm 5 kg or more weaker than its current says.
    What a real arm delivers while it moves is not known (see 1).
 6. **Model errors** (anchor heights, arm length, frame flex) are not simulated. On the real Mini they gave
    ~0.15 mm of residual with the balanced grid.
-7. **The smoother control** of 2026-12-22 has only run in the simulation. In its first run the `Spiral:` lines should seldom
+7. **The stretch at the measuring tension itself** is not corrected, here or in the grid. At 9 kg a belt is 0.13 % longer than it
+   reads, so the frame comes out about 1 mm per metre too small (0.09 % by tape after three grid runs, PR #1204). The belts are
+   as tight as they should be all the same, because moves pay them out by the same measure. PR #1204 corrects both for the
+   grid. While its setting is on, it marks any anchors saved through `setCalibrationAnchors()` as corrected, and the spiral saves
+   its anchors that way. So where the two come together the spiral has to correct its readings too, or every belt ends up about
+   0.1 % too short.
+8. **The smoother control** of 2026-12-22 has only run in the simulation. In its first run the `Spiral:` lines should seldom
    say `path at N % speed`, and `kept` should be near 80 %, against 49 % in the run before it.
 
 A first run on the Mini, compared with a balanced grid run on the same setup, will show most of this.
