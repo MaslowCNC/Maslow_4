@@ -26,6 +26,7 @@ public:
         int    floor = 75;   // PWM that an output of 0 maps to (runAtPWM scales 0..1023 onto floor..1023)
         double tauMs = 10;   // time constant of the filters on the target and belt velocities
         double split = 2;    // > 0: a separate I term for each belt direction, fully on above this target speed (mm/s); 0: one I term
+        double lead  = 4;    // pay a belt out at most this much faster (mm/s) than it should or does move (BeltPayOut.h); 0: no limit
     };
     static Control control;
 

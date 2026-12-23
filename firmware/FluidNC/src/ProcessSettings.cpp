@@ -1322,13 +1322,14 @@ static Error maslow_telemetry_set(const char* value, AuthenticationLevel auth_le
 }
 
 // Belt position control gains, for tuning without a reflash.  Not saved: a reboot restores the
-// defaults.  $BPID logs them; $BPID=P300 I0 D0 V0 B0 M300 F75 T10 sets any of them (see
+// defaults.  $BPID logs them; $BPID=P300 I0 D0 V0 B0 M300 F75 T10 S2 L4 sets any of them (see
 // MotorUnit::Control): P, I, D gains, V velocity feed-forward, B bias toward reeling in, M limit on
-// the I term, F PWM floor, T velocity filter in ms.  Changes are refused while the belts are moving.
+// the I term, F PWM floor, T velocity filter in ms, S split I term, L limit on paying out (0: none).
+// Changes are refused while the belts are moving.
 static void log_belt_pid() {
     const auto& c = MotorUnit::control;
-    log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " B" << c.bias << " M" << c.iMax << " F" << c.floor << " T" << c.tauMs
-                            << " S" << c.split);
+    log_info("Belt PID: P" << c.p << " I" << c.i << " D" << c.d << " V" << c.v << " B" << c.bias << " M" << c.iMax << " F" << c.floor
+                           << " T" << c.tauMs << " S" << c.split << " L" << c.lead);
     if (c.split > 0 && c.i > 0) {
         auto& a = Maslow.axis;
         log_info("Belt PID learned (PWM paying out / reeling in): TL " << a[_TL].learnedI(0) << " / " << a[_TL].learnedI(1) << ", TR "
@@ -1400,6 +1401,12 @@ static Error maslow_belt_pid(const char* value, AuthenticationLevel auth_level, 
                         return Error::InvalidValue;
                     }
                     c.split = v;
+                    break;
+                case 'L':
+                    if (v > 100) {
+                        return Error::InvalidValue;
+                    }
+                    c.lead = v;
                     break;
                 default:
                     return Error::InvalidValue;

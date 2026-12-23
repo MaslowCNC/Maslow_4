@@ -49,6 +49,9 @@ belts, so any error shows up as lag along a stroke and, when belts differ, as an
 - **M4 Recommended (P300 I300 V20, S2):** on m4 (vertical) and maslow.local (horizontal) it removed the
   direction offset (edges within ±0.005 mm) and the lag; corners better on m4, about equal on the
   horizontal frame. Both machines' motors needed 18–21 PWM per mm/s.
+- **L (limit on paying out, default 4 mm/s):** the motor may pay a belt out at most this much faster than
+  its target or the belt itself moves (`BeltPayOut.h`). Without it a belt that nothing pulls is unwound
+  inside the arm at full power. L0 switches it off.
 - B (bias toward reeling in), D, M (I limit), F (floor) and T (velocity filter) exist for
   experiments; the defaults have worked so far.
 

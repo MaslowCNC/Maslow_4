@@ -8,6 +8,7 @@
 
 #include "../Report.h"
 #include "Maslow.h"
+#include "BeltPayOut.h"
 #include "BoardId.h"
 #include <algorithm>
 #include <cmath>
@@ -283,7 +284,7 @@ bool MotorUnit::takeFreshRead() {
 
 // Recomputes the PID and drives the output.  Runs on every update() while the belts are under
 // control, with the gains in MotorUnit::control unless the caller has its own.  With the defaults
-// (P only) this is 300 * error.
+// (P only) this is 300 * error, outwards never more than the belt can use (BeltPayOut.h).
 double MotorUnit::recomputePID(const Control& gains) {
     unsigned long now = micros();
     double        dt  = (now - _pidMicros) / 1e6;
@@ -302,6 +303,8 @@ double MotorUnit::recomputePID(const Control& gains) {
         output += gains.v * _targetVelocity;
     }
     output -= gains.bias;  // negative output reels in
+    const double outMax = BeltPayOut::limit(gains.lead, _targetVelocity, _beltVelocity, _mmPerRevolution, gains.floor);
+    const auto   within = [outMax](double out) { return out > -1023 && out < outMax; };
     if (gains.i != 0 && gains.split > 0) {
         // One I term per belt direction, picked by the target velocity.  At a reversal the belt
         // takes up what it learned the last time it moved that way instead of unwinding the other
@@ -310,19 +313,19 @@ double MotorUnit::recomputePID(const Control& gains) {
         double& learned = _iDirection[_targetVelocity > 0 ? 0 : 1];
         double  weight  = std::min(std::abs(_targetVelocity) / gains.split, 1.0);
         double  iTerm   = std::clamp(learned + gains.i * error * dt * weight, -gains.iMax, gains.iMax);
-        if (std::abs(output + weight * iTerm) < 1023 || std::abs(iTerm) < std::abs(learned)) {
+        if (within(output + weight * iTerm) || std::abs(iTerm) < std::abs(learned)) {
             learned = iTerm;
         }
         output += weight * learned;
     } else if (gains.i != 0) {
         double iTerm = std::clamp(_iTerm + gains.i * error * dt, -gains.iMax, gains.iMax);
         // Don't wind it up while the output is saturated
-        if (std::abs(output + iTerm) < 1023 || std::abs(iTerm) < std::abs(_iTerm)) {
+        if (within(output + iTerm) || std::abs(iTerm) < std::abs(_iTerm)) {
             _iTerm = iTerm;
         }
         output += _iTerm;
     }
-    _commandPWM = std::clamp(output, -1023.0, 1023.0);
+    _commandPWM = std::clamp(output, -1023.0, outMax);
 
     motor.runAtPWM(_commandPWM, gains.floor);
 

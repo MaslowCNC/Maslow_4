@@ -1845,7 +1845,11 @@ bool Calibration::spiralStart() {
 void Calibration::spiral_loop() {
     // The sweep leads a held belt's target by what a proportional loop needs to pay it out at speed (the hold gains
     // in SpiralSweepConfig), so its belts get that loop whatever preset the user has chosen (Maslow_Belt_PID)
-    static constexpr MotorUnit::Control holdGains {};
+    static const MotorUnit::Control holdGains = [] {
+        MotorUnit::Control gains;
+        gains.lead = 0;  // the sweep limits it itself, through the target (leadMarginMmS)
+        return gains;
+    }();
     if (!spiral && !spiralStart()) {
         spiralThisRun = false;  // carry on with the grid from here
         return;
