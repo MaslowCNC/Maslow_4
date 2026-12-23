@@ -48,14 +48,44 @@ function extending(mm) {
   return sim;
 }
 
+// The tester says the belts were pulled out: the last answer the simulator offers while extending
+const pullOut = (sim) => sim.getState().pending.options.at(-1).apply();
+
 test("Extend distance 0: Extend waits for Done extending, which ends it in Extended", () => {
   const sim = extending(0);
+  pullOut(sim);
+  assert.equal(sim.getState().maslow, 3);
   assert.equal(sim.getState().pending, null);   // nothing ends it by itself
   sim.send("doneExtending");
   const s = sim.getState();
   assert.equal(s.maslow, 4);
   assert.equal(s.fluid, "Idle");
+  assert.deepEqual(s.belts, [790, 790, 790, 790]);
   assert.ok(s.log.some(l => l.endsWith("$EXTDONE")));
+});
+
+test("a double press on Extend belts keeps extending: Done extending is refused until a belt is out", () => {
+  const sim = extending(0);
+  sim.send("doneExtending");
+  let s = sim.getState();
+  assert.equal(s.maslow, 3);
+  assert.equal(s.fluid, "Home");
+  assert.match(s.log.at(-2), /Done extending ignored: no belt has been pulled out yet/);
+  assert.ok(s.log.at(-1).endsWith("error:3"));
+  pullOut(sim);
+  sim.send("doneExtending");
+  assert.equal(sim.getState().maslow, 4);
+});
+
+test("extending again with the belts already out, Done extending works at once", () => {
+  const sim = extending(0);
+  pullOut(sim);
+  sim.send("stop");
+  sim.send("extend");
+  assert.equal(sim.getState().maslow, 3);
+  sim.send("doneExtending");
+  assert.equal(sim.getState().maslow, 4);
+  assert.deepEqual(sim.getState().belts, [790, 790, 790, 790]);
 });
 
 test("a set Extend distance ends by itself, or early with Done extending", () => {
@@ -64,6 +94,7 @@ test("a set Extend distance ends by itself, or early with Done extending", () =>
   assert.equal(sim.getState().maslow, 4);
   assert.deepEqual(sim.getState().belts, [1200, 1200, 1200, 1200]);
   sim = extending(1200);
+  pullOut(sim);
   sim.send("doneExtending");
   assert.equal(sim.getState().maslow, 4);
   assert.equal(sim.getState().pending, null);

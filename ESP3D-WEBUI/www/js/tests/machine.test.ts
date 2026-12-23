@@ -194,11 +194,25 @@ describe("belt operations", () => {
     expect(g.machine.runningCount()).toBe(0);
   });
 
+  test("done extending refused while every belt is still wound in: says so, and Extend goes on", async () => {
+    reply(idle(2));
+    const extend = g.machine.extendBelts();
+    reply("ok", home(3));
+    await tick();
+    const op = g.machine.doneExtending();
+    reply("[MSG:INFO: Done extending ignored: no belt has been pulled out yet]", "error:3");
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 3, detail: "done extending: no belt was out yet" });
+    expect(g.machine.runningCount()).toBe(1);
+    reply(home(3), idle(4));
+    await extend;
+    expect(g.machine.runningCount()).toBe(0);
+  });
+
   test("done extending refused when not extending", async () => {
     reply(idle(7));
     const op = g.machine.doneExtending();
     reply("error:3");
-    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 3 });
+    await expect(op).rejects.toMatchObject({ reason: "rejected", code: 3, detail: "$EXTDONE: error 3" });
   });
 
   test("apply tension falling back to EXTENDEDOUT fails it", async () => {

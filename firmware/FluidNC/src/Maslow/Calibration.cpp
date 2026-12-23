@@ -1,6 +1,7 @@
 #include "Calibration.h"
 #include "Maslow.h"
 #include "BoardId.h"
+#include "ExtendDone.h"
 #include "../Kinematics/MaslowKinematics.h"
 #include "../Machine/MachineConfig.h"  // config->_axes, for each belt's max_travel_mm
 #include "../Serial.h"
@@ -442,6 +443,11 @@ bool Calibration::finishExtending() {
     }
     if (currentState != EXTENDING) {
         log_info("Done extending ignored: the belts aren't extending");
+        return false;
+    }
+    if (!extendCanBeDone(
+            Maslow.axis[_TL].getPosition(), Maslow.axis[_TR].getPosition(), Maslow.axis[_BL].getPosition(), Maslow.axis[_BR].getPosition())) {
+        log_info("Done extending ignored: no belt has been pulled out yet");
         return false;
     }
     for (int arm = _TL; arm < ARM_COUNT; arm++) {

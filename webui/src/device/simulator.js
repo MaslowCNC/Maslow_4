@@ -348,18 +348,22 @@ export function createSimulator() {
     },
     // Extend distance 0: the belts pay out until Done extending. A set distance also ends by itself, as the firmware does.
     extend() {
+      const mm = s.extendDist, all = (len) => [len, len, len, len];
       log("[MSG:INFO: Extending all belts]");
-      set({ maslow: state(3), fluid: "Home", result: null, lastJob: null, pending: null });
-      if (s.extendDist > 0) {
-        ask("Extending belts", `They stop by themselves at ${s.extendDist} mm, or when you press Done extending.`,
-          [[`Belts reached ${s.extendDist} mm`, () => { log(`[MSG:INFO: All belts extended to ${s.extendDist}mm]`);
-            set({ maslow: state(4), fluid: "Idle", belts: [0, 0, 0, 0].map(() => s.extendDist), pending: null }); }]]);
-      }
+      set({ maslow: state(3), fluid: "Home", result: null, lastJob: null });
+      const reached = [`Belts reached ${mm} mm`, () => { log(`[MSG:INFO: All belts extended to ${mm}mm]`);
+        set({ maslow: state(4), fluid: "Idle", belts: all(mm), pending: null }); }];
+      const pulled = ["Belts pulled out by hand", () => set({ belts: all(mm > 0 ? Math.min(790, mm) : 790), pending: mm > 0 ? s.pending : null })];
+      ask("Extending belts", mm > 0 ? `They stop by themselves at ${mm} mm, or when you press Done extending.`
+        : "They pay out as they're pulled, until you press Done extending.", mm > 0 ? [reached, pulled] : [pulled]);
     },
+    // Refused while every belt is still wound in, as the firmware does (ExtendDone.h)
     doneExtending() {
-      if (s.maslow !== 3) { log("$EXTDONE", "[MSG:INFO: Done extending ignored: the belts aren't extending]", "error:3"); set({}); return; }
-      log("$EXTDONE", "[MSG:INFO: Done extending: belts at TL:790 TR:790 BL:790 BR:790]");
-      set({ maslow: state(4), fluid: "Idle", belts: [790, 790, 790, 790], result: null, pending: null });
+      const refused = s.maslow !== 3 ? "the belts aren't extending" : Math.max(...s.belts) < 50 ? "no belt has been pulled out yet" : null;
+      if (refused) { log("$EXTDONE", `[MSG:INFO: Done extending ignored: ${refused}]`, "error:3"); set({}); return; }
+      const [tl, tr, bl, br] = s.belts;
+      log("$EXTDONE", `[MSG:INFO: Done extending: belts at TL:${tl} TR:${tr} BL:${bl} BR:${br}]`);
+      set({ maslow: state(4), fluid: "Idle", result: null, pending: null });
     },
     tension() {
       tensionRecovering = s.maslow === 0;
