@@ -341,6 +341,10 @@ arrives. The full table of states, subheaders and actions is the UI modes map.
     (`$EXTDONE`, `machine.doneExtending()`) or Stop. A belt stops paying out at its axis's `max_travel_mm`
     (4000 mm in the shipped configs) with a log warning; the others carry on.
   - With a set length Extend still ends by itself; Done extending finishes it early.
+  - **A double press on Extend belts doesn't end it** (2026-12-23). Done extending comes up in the same place
+    about 0.1 s after the press, so the second press landed on it, and Extend ended with every belt still wound
+    in (seen on a Mini, 2026-12-22). A step's buttons now ignore presses for their first half second, except Stop
+    (`webui/src/flow/settle.js`), and the firmware refuses `$EXTDONE` until a belt is out by 50 mm.
   - Both end in EXTENDEDOUT (4) with the belt positions saved, as a finished extend always has.
   - **Stop during Extend ends in EXTENDEDOUT too** (`Calibration::stopExtending`): the belts were measured
     from the retract, so their lengths are known. The page shows "Extending stopped" (Extend again, or

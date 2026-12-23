@@ -3,6 +3,7 @@ import { jobFit, jobDepth, jobHeight, stickoutInUse, Z_TRAVEL } from "./fit.js";
 import { SEAT_TO_WORK, helperZ } from "./screens.js";
 import { stopActs } from "./stop.js";
 import { anchorsFailure } from "./findanchors.js";
+import { createSettle } from "./settle.js";
 import { editText, editedMm, fmtU, fmtProse, numMode, unitName } from "../units.js";
 import { matchSuggestion, stickoutSuggestions } from "../device/tools.js";
 import { QueueLine } from "../ui/queue.jsx";
@@ -88,8 +89,10 @@ const LOST_NAMES = { TL: "top left", TR: "top right", BL: "bottom left", BR: "bo
 // its buttons are disabled so it can't be sent twice; Stop stays live. If it failed, the reason leads the text.
 export const JOG_ENDS = { top: "Top of travel: Z stops at the light beam. Higher would push the bit out; to take it out, use Remove tool.",
   bottom: "Bottom of travel: Z can't go lower." };
+const settle = createSettle();   // the page shows one step at a time
 export function ask(k, ctx) {
   const q0 = askFor(k, ctx);
+  q0.buttons = settle(k, q0.buttons);
   // A step's own Stop button shows only while Stop would act (flow/stop.js)
   const q1 = stopActs(ctx.d) ? q0 : { ...q0, buttons: q0.buttons.filter(b => b.style !== "stopping") };
   // Find anchors gave up: the machine's reason leads. A failing encoder ends it in Unknown
@@ -246,7 +249,8 @@ function askFor(k, ctx) {
 }
 
 // The main actions outside setup: Run and its relatives, always next to Stop
-export function mainActions(k, ctx) {
+export const mainActions = (k, ctx) => settle(k, mainActionsFor(k, ctx));
+function mainActionsFor(k, ctx) {
   const { d, a, setA, send } = ctx;
   const B = (label, onClick, style = "") => ({ label, onClick, style });
   // Trace boundary moves around the chosen file's extent (the real machine reads the file for it)
