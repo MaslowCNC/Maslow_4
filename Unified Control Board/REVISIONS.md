@@ -948,14 +948,14 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
 
 ### Firmware for the v1.2 pinout (not written yet)
 
-- **G474** (`spindle-g474/`, branch `ucb-v1.1-bringup`; none of this is on Maslow-Main yet):
+- **G474** (`spindle-g474/`; lines as on Maslow-Main at 0b80e1723):
   - `main.cpp:27`: `HardwareSerial Link(PA_3_ALT1, PA_2_ALT1)` (USART2) becomes `HardwareSerial Link(PA_10, PA_9)`
     (USART1).
-  - The register-level users change from USART2 to USART1 too: the main-loop TX path (`main.cpp` around lines 69-78),
-    the polled fault writes (`fault.cpp` lines 17, 20 and 50), the paced queue (`linktx.h` lines 27-28) and the ISR's
-    UART error sampling (`foc.cpp:796`).
-  - Comments and checks follow: `board.h:20-21`, `link.h:2`, `config.h:209`, `hw.cpp:228`, and
-    `tools/check_pins.py` (pads 43/44 instead of 14/17).
+  - The register-level users change from USART2 to USART1 too: the polled fault writes (`fault.cpp` lines 17, 20 and
+    50) and the ISR's UART error sampling (`foc.cpp:821`). Branch `ucb-v1.1-bringup` has two more, in its paced
+    transmission: `linktx.h` lines 27-28 and `main.cpp` around lines 69-78.
+  - Comments and checks follow: `board.h:20-21`, `link.h:2`, `hw.cpp:228`, the simulator's `USART2`
+    (`test/sim/Arduino.h:30`), and `tools/check_pins.py:27` (pads 43/44 instead of 14/17).
 - **One image for v1.0, v1.1 and v1.2.** Make the link's USART a variable chosen at boot, and never drive the TX pin
   of the other pair: PA2 on a v1.2 board would put TX edges beside ISA1 again. Two ways:
   - **Listen first** (no part). Set DBDIS, then put PA3 and PA10 in input mode with pull-downs. The XY board's TX idles
@@ -967,10 +967,10 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
 - **XY board** (`firmware/FluidNC/src/Spindles/`): no functional change.
   - The ESP32-S3 side (IO15/IO16) is the same.
   - The flasher sends 0x7F and the G474 bootloader answers on whichever of USART1/USART2 heard it.
-  - Only text names the old pins: `SpindleBoard.cpp:109`'s "G474 RX PA3 ... TX PA2" warning, and `G474Flasher.h:8`'s
+  - Only text names the old pins: `SpindleBoard.cpp:111`'s "G474 RX PA3 ... TX PA2" warning, and `G474Flasher.h:8`'s
     comment ("USART2").
-- The paced transmission can stay; it still keeps TX edges away from samples on older boards. On v1.2 it could go,
-  for the 13 % of throughput it costs.
+- The paced transmission (not on Maslow-Main) can stay; it still keeps TX edges away from samples on older boards. On
+  v1.2 it could go, for the 13 % of throughput it costs.
 
 ### Checks (as of this commit)
 
