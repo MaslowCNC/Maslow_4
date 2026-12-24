@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors, on branch `36V-board-v1.2-mr30`; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors, on branch `36V-board-v1.2-mr30`; DRC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
 
 To open an older revision without touching your checkout:
 
@@ -1099,12 +1099,13 @@ connector that carries more and fits the riser without pockets (2026-12-23).
    The arm cables' plugs sit on the headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the
    board). No opening in the case has to change. Still open in the CAD: the board has no hole for the front bolt, and
    two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
-7. Before ordering, check JLCPCB's stock of USB1's new part (C2843970, an extended part).
+7. Before ordering, look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC
+   database showed no figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included.
 8. Before ordering, measure an MR30PB-M sample against the footprint: leg diameter (the 1.8 mm holes are an estimate),
    3.5 mm pitch, 11.9 × 5.3 mm collar. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots.
-9. Regenerate `jlcpcb/` only when the board is final. What it holds now is v1.1's order. A trial run of
-   `gen_jlcpcb.py` on this board (2026-12-23) gave 71 BOM lines and 241 parts, all with LCSC numbers; against the board
-   without the MR30s, only CN9's and CN11's lines and the places of C56 and U2 differ.
+9. `jlcpcb/` holds v1.2's files as of 2026-12-23, with the MR30s: 71 BOM lines, 241 parts, all with LCSC numbers
+   (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before items 1 and 8 are done. If the board
+   changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
 
 ## Tools
 
