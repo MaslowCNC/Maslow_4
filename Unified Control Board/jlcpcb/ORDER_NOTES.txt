@@ -1,18 +1,17 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
-Generated 2026-12-23 from Unified Control Board.kicad_pcb (KiCad 10), board revision v1.2 with the MR30 motor
-connectors, branch 36V-board-v1.2-mr30
+Generated 2026-12-24 from Unified Control Board.kicad_pcb (KiCad 10), board revision v1.2 with the MR30 motor
+connectors and C49 on the bottom side, branch 36V-board-v1.2-mr30
 (v1.1's files, ordered in Nov 2026, are on branch 36V-board-v1.1; v1.0's are at tag hw/ucb-36v/v1.0)
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
 DO NOT ORDER YET (details: REVISIONS.md, "Still to do for v1.2")
-  1. Look over the layout in KiCad (item 1 there). So far it was only checked by script.
-  2. C49 stands in the dust channel (item 10 there). Its move to the bottom side needs a decision.
-  If either of these changes the board, run the generator again.
+  Look over the layout in KiCad first (item 1 there). So far it was only checked by script.
+  If that changes the board, run the generator again.
 
 FILES
   UnifiedControlBoard_Gerbers.zip    -> PCB quote page (gerbers + PTH/NPTH drill)
   UnifiedControlBoard_BOM_JLCPCB.csv -> PCB Assembly: BOM (71 lines, one per LCSC part, 241 parts)
-  UnifiedControlBoard_CPL_JLCPCB.csv -> PCB Assembly: CPL / pick-and-place (241 parts: 71 top, 170 bottom)
+  UnifiedControlBoard_CPL_JLCPCB.csv -> PCB Assembly: CPL / pick-and-place (241 parts: 70 top, 171 bottom)
   UnifiedControlBoard_JLCPCB.zip     -> all of the above in one archive
 
 PCB SETTINGS
@@ -22,7 +21,7 @@ PCB SETTINGS
   Size: 101.58 x 122.10 mm board outline (111.58 x 122.10 mm with JLCPCB's 5 mm edge rails left and right)
   Min track/space: 0.1 / 0.1 mm (Fine net class: MCU, logic, sense and I2C nets);
     0.15 / 0.15 mm elsewhere; plane pours (GND, 3V3, VCC) 0.25 mm clearance
-  Vias: 0.6 / 0.3 mm (588 vias)
+  Vias: 0.6 / 0.3 mm (586 vias)
   Via covering: Epoxy filled & capped -- 110 vias are centred in 51 SMD pads (current-sense filter
     caps on the top side over their node vias, driver exposed pads, regulator thermal pad, FET drain pads)
 
@@ -48,11 +47,11 @@ CHECK BEFORE CONFIRMING
   - The pads nearest to the board edge: SW3 and USB1 0.53 mm, SW2 0.56, Q1 0.61, C166 0.64, SW1 0.67 mm.
 
 DESIGN STATUS (v1.2)
-  DRC with schematic parity: 0 errors, 0 unconnected, nothing dangling. 172 warnings: thin phase taps
+  DRC with schematic parity: 0 errors, 0 unconnected, nothing dangling. 171 warnings: thin phase taps
   and FET drain stubs (inside pours), library-version notices, silkscreen overlaps. ERC: 46 "pin not
   driven" notices from imported symbols and missing power flags, as in v1.0.
   Changes since the v1.1 order are listed in REVISIONS.md (v1.2). In short: the XY-G474 link moved to
   PA9/PA10 (it needs new G474 firmware), the sense ground restored, a fan tach on CN10, room for the front
-  motors to swing, an upright USB-C socket, MR30 connectors for the spindle motors.
+  motors to swing, an upright USB-C socket, MR30 connectors for the spindle motors, C49 on the bottom side.
   CN10 (fan/vacuum) pin 2 is VCC 36 V: only plug in a 36 V-rated device. Old XH-3 fan cables do not fit.
   Spindle motors need an MR30-FB plug (LCSC C99875); XH plugs do not fit.
