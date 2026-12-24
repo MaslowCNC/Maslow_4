@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -928,6 +928,24 @@ outline now follows their path.
 - **More room in front** would need the fan to move. 2.5 mm further out gives 28°; beyond that the XT60, 16 mm wide,
   is in the way too. At 17° the two motors would touch each other. It takes another fan housing, so it was left alone.
 
+### C1: out of the back left motor's way (`tools/v1.2_c1_move.py`)
+
+C1 (22 µF on VCC, 7.7 mm tall) stood under the board at (13.800, 46.800), right over the middle of the back left
+motor's end. As that motor turned, it sometimes hit C1 (the user, 2026-12-23). The CAD has 2.3 mm between C1 and the
+motor's shaft boss, but it does not model the solder tabs and wires beside the boss.
+
+- **C1 is now at the rear edge**, (-11.700, 70.400), 180°, on the same side, between C164 and C32. The motors sweep r
+  35.1 to 64.1; C1's nearest corner is at r 67.6. Its keep-out block in the CAD ends at r 76.6, inside the dust
+  collector's wall (r 77.0).
+- It is a bulk capacitor on the VCC plane, not tied to one chip, so the place does not matter electrically. VCC faces
+  the buck converter; GND faces C164 and the analog supply.
+- No track moved. C1 has two vias to the VCC plane and one GND via, at y 69.200; the VCC via in its old pad is gone.
+  C164's label moved to the other end of its part, (-17.800, 72.350): C1's GND pad is where it stood.
+- **The other tall parts on this side** are the 10.5 mm cans, which hang 2.8 mm lower than C1 did:
+  - C28 begins at r 64.1, just outside the motors' circle.
+  - C74 and C75 are inside it, but over the back right motor, whose end is 12.5 mm below them. The back left motor's
+    boss would reach C75 about 25° past straight back, its tabs a little earlier.
+
 ### Firmware for the v1.2 pinout (not written yet)
 
 - **G474** (`spindle-g474/`, branch `ucb-v1.1-bringup`; none of this is on Maslow-Main yet):
@@ -968,17 +986,19 @@ outline now follows their path.
   - The front motors' change took ten away and added twelve: four silkscreen outlines cut by the new edge (CN3's, CN6's,
     two of C74's), R8's and R13's library mismatches, four 0.3 mm USB5V straps between USB1's pads, and Q1's outline
     over D3's pad (twice).
+  - C1's move changed none.
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
 - **3V3 plane (In2):** 7 pieces (v1.1: 6). The new one is 1.1 mm² at CN4's 3V3 pin, which joins it to the main part. The
-  main part is 3868 mm² (v1.1: 4588):
+  main part is 3866 mm² (v1.1: 4588):
   - the old link's In2 runs are gone (+18 mm²);
   - the three sense-ground reroutes slot it (−95 mm²);
   - VAC_TACH, CN10's new pads and R180's via take 55 mm², the front tab's outline 2;
-  - the front motors' pockets and the signals routed round them take 587 mm².
+  - the front motors' pockets and the signals routed round them take 587 mm²;
+  - C1's new vias take 2 mm².
 
   C44's and C49's 3V3 vias land in it. In2's two GND islands: 622 and 109 mm², as before (the stage island +0.8 mm²,
   where DETECTORLED's via by the column was).
-- **Vias:** 583 → 592 → 578. Up to the front tab:
+- **Vias:** 583 → 592 → 578 → 580. Up to the front tab:
   - GND 131 → 133: C49's new GND via, the two stitching vias, and C166's and R180's, less the three at pin 7 of U5, U2
     and U3. C44 uses v1.1's GND via.
   - VAC_CONTROL 3 → 5 (R180's tap), DETECTORLED 6 → 5, TEMP2 5 → 6, VAC_TACH 0 → 4.
@@ -986,8 +1006,9 @@ outline now follows their path.
     new in).
 
   The front motors' change: VCC 71 → 65 (the pour by CN4), BL IN2 7 → 3, GND 133 → 134, the other signals five fewer.
+  C1's move: VCC 65 → 66, GND 134 → 135.
 - **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (only the front motors' change moved the
-  figures since the sense-ground fix, by a few hundredths):
+  figures since the sense-ground fix, by a few hundredths; C1's move, by 0.003 and 0.06 mΩ at most):
   - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.13 to −0.03 mV against VSSA.
   - VSSA to the shunt pads: 18.9 → 7.3 mΩ.
   - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.08 / +0.04 / +0.04.
@@ -1009,6 +1030,7 @@ outline now follows their path.
    - the two pockets and the signals routed round them; CN1-CN8 in their new places;
    - USB1 and the tracks between its pads, with R8, R13, C24 and C25;
    - C60 between U2 and U3; C10 and C74 beside the pocket;
+   - C1 at the rear edge, (-11.70, 70.40), with its three vias;
    - U2 and U3, moved in, with their OUT1 / OUT2 pours; C162 beside CN6;
    - VAC_TACH from U20 pad 6 to C166.
 
@@ -1019,11 +1041,12 @@ outline now follows their path.
    - no common offset growing with speed;
    - `#GCAL` gains within about 10 %.
 4. Firmware: the USART1 move and the board detection above, and the fan tach on PF1 (EXTI1 + TIM2, "Vacuum fan").
-5. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). From the fan's datasheet, check:
+5. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
+   speed output (the user, 2026-12-23), so it goes to pin 3. From the fan's datasheet, check:
    - the tach's pulses per revolution;
    - that its PWM input reads 3.3 V as high;
    - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
-6. The CAD (Maslow_Mini's board model) has this layout as of 2026-12-23, front motors' change included, and is saved.
+6. The CAD (Maslow_Mini's board model) has this layout as of 2026-12-23, C1's move included, and is saved.
    The arm cables' plugs sit on the headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the
    board). No opening in the case has to change. Still open in the CAD: the board has no hole for the front bolt, and
    two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
@@ -1139,6 +1162,8 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
   - `v1.2_motor_room_sch.py <dir>` and `v1.2_motor_room.py <dir>`: the front motors' room, schematic (USB1) then layout,
     applied after `v1.2_front_tab.py` (both assert too, so neither runs twice). `v1.2_motor_room_routes.json` holds the
     signals' new routes.
+  - `v1.2_c1_move.py <dir> [--dry]`: C1 to the rear edge, applied after `v1.2_motor_room.py` (it asserts too, so it
+    won't run twice).
   - `octoroute.py` with `octoroute.cpp`: routes a list of nets again inside a window, on F.Cu, In2 and B.Cu at 45/90 only.
     The planes give way; other pours and the rule areas do not. It compiles the C++ part when it is first used.
   - `v1.2_whatif.py <in> <out> NET:LAYER:x0,y0,x1,y1 ...`: a copy of the board with those runs taken out and the
