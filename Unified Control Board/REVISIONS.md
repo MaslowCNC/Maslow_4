@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors, on branch `36V-board-v1.2-mr30`; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -365,6 +365,8 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
   from the board edge by about 1 mm and get even spacing ("Edge connectors: 1 mm further in, evenly spaced").
 - **Front tab** (`tools/v1.2_front_tab.py`): the XT60 and the fan connector sit side by side on one board tab instead
   of two. The outline follows the CAD model ("Front tab: the XT60 and the fan connector side by side").
+- **Spindle motor connectors** (`tools/v1.2_mr30_sch.py`, `tools/v1.2_mr30.py`): CN9 and CN11 become Amass MR30 and move
+  round the ring, clear of the dust riser. See "Spindle motor connectors".
 
 ### Pin checks
 
@@ -946,6 +948,44 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
   - C74 and C75 are inside it, but over the back right motor, whose end is 12.5 mm below them. The back left motor's
     boss would reach C75 about 25° past straight back, its tabs a little earlier.
 
+### Spindle motor connectors: Amass MR30 (`tools/v1.2_mr30_sch.py`, `tools/v1.2_mr30.py`)
+
+CN9 and CN11 were JST B3B-XH-2: 3 A per contact, the weakest part of the spindle drive (it reaches its rating at 4.2 A of
+motor current; the drive allows 8 A), and so wide that the dust riser needed pockets for their plugs. The user asked for a
+connector that carries more and fits the riser without pockets (2026-12-23).
+
+- **Part.** Amass MR30PB-M, upright, 3 pins at 3.5 mm, 15 A (LCSC C30170185). The motor's plug is MR30-FB (C99875).
+- **Pins 1, 2, 3 are phases A, B, C on both connectors, as before.** All motors get the same plug, wired alike.
+- **Places**, both on the bottom side, 21.15 mm from the spindle motors' axis:
+
+  | | centre | rotation | pin 1 | pin 2 | pin 3 | moved |
+  |---|---|---|---|---|---|---|
+  | CN9 (motor 1) | (-21.053, -2.027) | -95.5° | (-20.72, -5.51) | (-21.05, -2.03) | (-21.39, 1.46) | 7.8 mm |
+  | CN11 (motor 2) | (-16.226, -13.567) | 50.1° | (-18.47, -10.88) | (-16.23, -13.57) | (-13.98, -16.25) | 8.4 mm |
+
+- **They stand between the upper motor (r 18.0) and the riser's wall (r 25).** The collar is 5.3 mm wide, so it has 0.5 mm
+  to the motor. SOLDER THEM ON STRAIGHT: 1° of lean towards the motor uses 0.33 mm of it. The two collars are 0.9 mm
+  apart. They could not stay where they were, because the riser's third screw column stands there.
+- **CN9 is turned end for end**, or motor 1's three tracks would have to cross. Round the ring the pins now run 3-2-1
+  (CN11), 1-2-3 (CN9). So, with all plugs wired alike, the three wires of one motor cross on their way up.
+- **Hole size: an estimate.** Amass gives none for the upright part. Its legs measure 1.6 mm in the drawing; the holes are
+  1.8 mm in 2.5 mm pads. Amass's sheet for the right-angle part (MR30PW) asks for 1.7 mm. Measure a sample first.
+- **Pin 1.** The part looks the same turned round, but for the narrow neck of its socket between pins 1 and 2. The
+  silkscreen shows that neck under the part and a dot beside pin 1.
+- **It holds by friction only.** There is no latch.
+- **What gave way:**
+  - The ends of the six motor tracks. PHB1 goes down to the bottom side through four vias at (-21.9, 6.4) and runs below
+    PHA1 (x -18.4). PHA1 is 15 mm longer, PHB1 and PHA2 10 mm.
+  - U2 moves 0.10 mm out, to (-20.324, -16.388). It stands between CN2 and CN11, whose pins are soldered from its side.
+    The copper gap is 0.35 mm to CN2 (0.44 before) and 0.34 to CN11.
+  - C56 (22 µF on 3V3) to (-10.500, -12.500), 180°.
+  - TR IN1, TR IN2, BR IN2 and the current limits' IPROPI lines of U2 and U3, routed again by `tools/octoroute.py`
+    (`tools/v1.2_mr30_routes.json`); BR IN1, VAC_CONTROL, VAC_TACH and U3's 3V3 via by hand.
+  - PHA2's new lane cut C10's ground off. Two GND vias at (-26.85, 21.10) and (-26.85, 18.50) join it again.
+  - The silkscreen labels TR and BR, to (-22.3, -8.2) and (-22.4, -11.4).
+- **Plugs.** Motors with an XH plug need an MR30-FB soldered on.
+- **The riser** needs no pockets for this board. Boards with the XH connectors (v1.0, v1.1) still need the riser with them.
+
 ### Firmware for the v1.2 pinout (not written yet)
 
 - **G474** (`spindle-g474/`; lines as on Maslow-Main at 0b80e1723):
@@ -975,11 +1015,11 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
 ### Checks (as of this commit)
 
 - **ERC:** errors unchanged from v1.1 (42 `pin_not_driven`, 4 `power_pin_not_driven`). Warnings: 154 library warnings
-  (the fan change's new 3V3 symbol has the same "library not in the configuration" warning as the other 28), 127
+  (the fan change's new 3V3 symbol has the same "library not in the configuration" warning as the other 28), 121
   `pin_to_pin`, 1 `no_connect_dangling`. The link change moved two `pin_to_pin` warnings from pins 14/17 to 43/44.
   The fan change took four away (CN10's pins are now passive) and added one (C56 against the new 3V3 symbol). The new USB1
-  changes nothing.
-- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 174 warnings, compared item by item:
+  changes nothing. The MR30s took six `pin_to_pin` away (CN9's and CN11's pins are now passive).
+- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 172 warnings, compared item by item:
   - v1.1's 192, less the old CN10's six, the eleven that the connector move took away (six connector outlines on the
     board edge, four short TR OUT1 tracks, C162's library mismatch), and three silkscreen lines at the old tabs' edges
     (two of CN10's, one of D3's): 172.
@@ -987,18 +1027,20 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
     two of C74's), R8's and R13's library mismatches, four 0.3 mm USB5V straps between USB1's pads, and Q1's outline
     over D3's pad (twice).
   - C1's move changed none.
+  - The MR30s took two away: the old CN9's and CN11's unmirrored texts.
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
 - **3V3 plane (In2):** 7 pieces (v1.1: 6). The new one is 1.1 mm² at CN4's 3V3 pin, which joins it to the main part. The
-  main part is 3866 mm² (v1.1: 4588):
+  main part is 3828 mm² (v1.1: 4588):
   - the old link's In2 runs are gone (+18 mm²);
   - the three sense-ground reroutes slot it (−95 mm²);
   - VAC_TACH, CN10's new pads and R180's via take 55 mm², the front tab's outline 2;
   - the front motors' pockets and the signals routed round them take 587 mm²;
-  - C1's new vias take 2 mm².
+  - C1's new vias take 2 mm²;
+  - the MR30s' holes and the signals moved round them take 38 mm².
 
   C44's and C49's 3V3 vias land in it. In2's two GND islands: 622 and 109 mm², as before (the stage island +0.8 mm²,
   where DETECTORLED's via by the column was).
-- **Vias:** 583 → 592 → 578 → 580. Up to the front tab:
+- **Vias:** 583 → 592 → 578 → 580 → 587. Up to the front tab:
   - GND 131 → 133: C49's new GND via, the two stitching vias, and C166's and R180's, less the three at pin 7 of U5, U2
     and U3. C44 uses v1.1's GND via.
   - VAC_CONTROL 3 → 5 (R180's tap), DETECTORLED 6 → 5, TEMP2 5 → 6, VAC_TACH 0 → 4.
@@ -1006,10 +1048,11 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
     new in).
 
   The front motors' change: VCC 71 → 65 (the pour by CN4), BL IN2 7 → 3, GND 133 → 134, the other signals five fewer.
-  C1's move: VCC 65 → 66, GND 134 → 135.
+  C1's move: VCC 65 → 66, GND 134 → 135. The MR30s: PHB1 6 → 10, GND 135 → 137, BR IN2 2 → 3.
 - **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (only the front motors' change moved the
-  figures since the sense-ground fix, by a few hundredths; C1's move, by 0.003 and 0.06 mΩ at most):
-  - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.13 to −0.03 mV against VSSA.
+  figures since the sense-ground fix, by a few hundredths; C1's move, by 0.003 and 0.06 mΩ at most; the MR30s, only
+  the first figure, −0.13 → −0.10):
+  - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.10 to −0.03 mV against VSSA.
   - VSSA to the shunt pads: 18.9 → 7.3 mΩ.
   - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.08 / +0.04 / +0.04.
   - Motor 2 → motor 1 coupling +0.10 / +0.02 / +0.01 → +0.06 / +0.03 / +0.02.
@@ -1017,9 +1060,9 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
 
 ### Still to do for v1.2
 
-1. Look over the layout in KiCad. Open this worktree's copy,
-   `.claude/worktrees/ucb-36v-v1-2-link-pins-de23cb/Unified Control Board/Unified Control Board.kicad_pro`, not
-   `../FluidNC-g474fw`. Check:
+1. Look over the layout in KiCad. The MR30 connectors are on their own branch, `36V-board-v1.2-mr30`; open that copy,
+   `.claude/worktrees/ucb-36v-mr30/Unified Control Board/Unified Control Board.kicad_pro`, not the ones in
+   `ucb-36v-v1-2-link-pins-de23cb` (v1.2 without them) or `../FluidNC-g474fw`. Check:
    - the two link routes from pads 43/44;
    - the INLA1 move under U20;
    - C44 at (-20.60, 58.95) and C49, now at (-14.30, 56.40);
@@ -1032,7 +1075,8 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
    - C60 between U2 and U3; C10 and C74 beside the pocket;
    - C1 at the rear edge, (-11.70, 70.40), with its three vias;
    - U2 and U3, moved in, with their OUT1 / OUT2 pours; C162 beside CN6;
-   - VAC_TACH from U20 pad 6 to C166.
+   - VAC_TACH from U20 pad 6 to C166, now past CN9 on In2;
+   - CN9 and CN11, the ends of the motor tracks, PHB1's four vias, U2 between CN2 and CN11, C56.
 
    They were placed by script; DRC and the checks above are the only review so far.
 2. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
@@ -1051,7 +1095,11 @@ motor's shaft boss, but it does not model the solder tabs and wires beside the b
    board). No opening in the case has to change. Still open in the CAD: the board has no hole for the front bolt, and
    two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
 7. Before ordering, check JLCPCB's stock of USB1's new part (C2843970, an extended part).
-8. Regenerate `jlcpcb/` only when the board is final.
+8. Before ordering, measure an MR30PB-M sample against the footprint: leg diameter (the 1.8 mm holes are an estimate),
+   3.5 mm pitch, 11.9 × 5.3 mm collar. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots.
+9. Regenerate `jlcpcb/` only when the board is final. What it holds now is v1.1's order. A trial run of
+   `gen_jlcpcb.py` on this board (2026-12-23) gave 71 BOM lines and 241 parts, all with LCSC numbers; against the board
+   without the MR30s, only CN9's and CN11's lines and the places of C56 and U2 differ.
 
 ## Tools
 
@@ -1164,6 +1212,9 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
     signals' new routes.
   - `v1.2_c1_move.py <dir> [--dry]`: C1 to the rear edge, applied after `v1.2_motor_room.py` (it asserts too, so it
     won't run twice).
+  - `v1.2_mr30_sch.py <dir>` and `v1.2_mr30.py <dir> [--stage-a]`: the MR30 motor connectors, schematic (footprint, 3D
+    model, symbols) then layout, applied after `v1.2_c1_move.py` (both assert too, so neither runs twice).
+    `v1.2_mr30_routes.json` holds the routes of the five signals that `octoroute.py` laid; `--stage-a` stops before them.
   - `octoroute.py` with `octoroute.cpp`: routes a list of nets again inside a window, on F.Cu, In2 and B.Cu at 45/90 only.
     The planes give way; other pours and the rule areas do not. It compiles the C++ part when it is first used.
   - `v1.2_whatif.py <in> <out> NET:LAYER:x0,y0,x1,y1 ...`: a copy of the board with those runs taken out and the
