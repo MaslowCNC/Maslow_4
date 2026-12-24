@@ -1,6 +1,6 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
 Generated 2026-12-24 from Unified Control Board.kicad_pcb (KiCad 10), board revision v1.2 with the MR30 motor
-connectors and C49 on the bottom side, branch 36V-board-v1.2-mr30
+connectors and C49 on the bottom side, branch 36V-board-v1.2
 (v1.1's files, ordered in Nov 2026, are on branch 36V-board-v1.1; v1.0's are at tag hw/ucb-36v/v1.0)
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 

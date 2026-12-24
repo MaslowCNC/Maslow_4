@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors, on branch `36V-board-v1.2-mr30`; C49 on the bottom side, out of the dust channel (same branch); DRC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; DRC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
 
 To open an older revision without touching your checkout:
 
@@ -1088,9 +1088,8 @@ Applied on 2026-12-24, after the MR30s.
 
 ### Still to do for v1.2
 
-1. Look over the layout in KiCad. The MR30 connectors are on their own branch, `36V-board-v1.2-mr30`; open that copy,
-   `.claude/worktrees/ucb-36v-mr30/Unified Control Board/Unified Control Board.kicad_pro`, not the ones in
-   `ucb-36v-v1-2-link-pins-de23cb` (v1.2 without them) or `../FluidNC-g474fw`. Check:
+1. Look over the layout in KiCad. Everything of v1.2 is on branch `36V-board-v1.2`; open the copy in that branch's folder
+   (`.claude/worktrees/ucb-36v-v1-2-link-pins-de23cb`), not the v1.0 one in `../FluidNC-g474fw`. Check:
    - the two link routes from pads 43/44;
    - the INLA1 move under U20;
    - C44 at (-20.60, 58.95);
