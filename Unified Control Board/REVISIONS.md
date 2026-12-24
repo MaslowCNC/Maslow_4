@@ -968,8 +968,13 @@ connector that carries more and fits the riser without pockets (2026-12-23).
   apart. They could not stay where they were, because the riser's third screw column stands there.
 - **CN9 is turned end for end**, or motor 1's three tracks would have to cross. Round the ring the pins now run 3-2-1
   (CN11), 1-2-3 (CN9). So, with all plugs wired alike, the three wires of one motor cross on their way up.
-- **Hole size: an estimate.** Amass gives none for the upright part. Its legs measure 1.6 mm in the drawing; the holes are
-  1.8 mm in 2.5 mm pads. Amass's sheet for the right-angle part (MR30PW) asks for 1.7 mm. Measure a sample first.
+- **Hole size: 1.8 mm in 2.5 mm pads, as the maker asks** (checked 2026-12-24; it was an estimate until then).
+  - The datasheet LCSC links for C30170185 (Amass MR30APB, 2021V1) draws three 1.80 +0.20/-0.00 mm holes, 3.50 ± 0.05 mm
+    apart. The legs measure 1.6 mm in the catalogue's drawing.
+  - EasyEDA's footprint for C30170185 (CONN-TH_MR30PB-M30.A.G.Y, by LCSC) has the same holes, pads and pitch, and pin 1
+    at the same end.
+  - JLCPCB's plated holes may come out 0.08 mm smaller or 0.13 mm larger than drawn. The smallest, 1.72 mm, still leaves
+    the legs 0.12 mm.
 - **Pin 1.** The part looks the same turned round, but for the narrow neck of its socket between pins 1 and 2. The
   silkscreen shows that neck under the part and a dot beside pin 1.
 - **It holds by friction only.** There is no latch.
@@ -1100,11 +1105,13 @@ connector that carries more and fits the riser without pockets (2026-12-23).
    board). No opening in the case has to change. Still open in the CAD: the board has no hole for the front bolt, and
    two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
 7. Before ordering, look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC
-   database showed no figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included.
-8. Before ordering, measure an MR30PB-M sample against the footprint: leg diameter (the 1.8 mm holes are an estimate),
-   3.5 mm pitch, 11.9 × 5.3 mm collar. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots.
+   database showed no figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included. LCSC's
+   own store, whose stock is separate from JLCPCB's, had 877 of U7 on 2026-12-24.
+8. When ordering, check in JLCPCB's preview that CN9 and CN11 stand with pin 1 at their dots. The holes need no sample
+   any more: 1.8 mm is the maker's figure. The footprint's description, in the board file and in the library, still calls
+   it an estimate; correct it with the next change to the board.
 9. `jlcpcb/` holds v1.2's files as of 2026-12-23, with the MR30s: 71 BOM lines, 241 parts, all with LCSC numbers
-   (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before items 1, 8 and 10 are done. If the
+   (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before items 1 and 10 are done. If the
    board changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
 10. C49 (100 nF, top side, (-14.30, 56.40)) stands in the dust channel since the link change: between the silkscreen lines
     at x -18.04 and 18.29, below the curved slot, there must be no top-side part. A move to the bottom side, to
