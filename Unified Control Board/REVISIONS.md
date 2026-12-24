@@ -1104,8 +1104,11 @@ connector that carries more and fits the riser without pockets (2026-12-23).
 8. Before ordering, measure an MR30PB-M sample against the footprint: leg diameter (the 1.8 mm holes are an estimate),
    3.5 mm pitch, 11.9 × 5.3 mm collar. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots.
 9. `jlcpcb/` holds v1.2's files as of 2026-12-23, with the MR30s: 71 BOM lines, 241 parts, all with LCSC numbers
-   (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before items 1 and 8 are done. If the board
-   changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
+   (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before items 1, 8 and 10 are done. If the
+   board changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
+10. C49 (100 nF, top side, (-14.30, 56.40)) stands in the dust channel since the link change: between the silkscreen lines
+    at x -18.04 and 18.29, below the curved slot, there must be no top-side part. A move to the bottom side, to
+    (-25.65, 56.50), was worked out on 2026-12-14 and waits for the user's OK. Decide before ordering.
 
 ## Tools
 

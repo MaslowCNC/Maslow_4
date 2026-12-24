@@ -8,7 +8,8 @@ DO NOT ORDER YET
   1. Measure an MR30PB-M sample (CN9, CN11): the 1.8 mm holes are an estimate from its 1.6 mm legs, because
      Amass gives no hole size. REVISIONS.md, "Still to do for v1.2", item 8.
   2. Look over the layout in KiCad (item 1 there). So far it was only checked by script.
-  If either changes the board, run the generator again.
+  3. C49 stands in the dust channel (item 10 there). Its move to the bottom side needs a decision.
+  If any of these changes the board, run the generator again.
 
 FILES
   UnifiedControlBoard_Gerbers.zip    -> PCB quote page (gerbers + PTH/NPTH drill)
