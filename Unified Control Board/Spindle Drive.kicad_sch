@@ -4398,7 +4398,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "SPINDLE MCU  STM32G474RBT3 (HSI16, no crystal). Flashed by the XY ESP32 through the ROM bootloader on USART2 (BoardCOM1/2, BOOT, RST)."
+	(text "SPINDLE MCU  STM32G474RBT3 (HSI16, no crystal). Flashed by the XY ESP32 through the ROM bootloader on USART1 (BoardCOM1/2, BOOT, RST)."
 		(exclude_from_sim no)
 		(at 25.4 22.86 0)
 		(effects
@@ -4420,7 +4420,7 @@
 		)
 		(uuid "ed0686b2-7d35-4be2-95e3-20734a7121f9")
 	)
-	(text "Shunt sense: OPAMP1-6 in PGA mode (gain 16, internal output to ADC1/2/3 and ADC5/5/4) on PA1/PA7/PB0 and PB11/PB14/PB13,"
+	(text "Shunt sense: OPAMP1-6 in PGA mode (gain 8, internal output to ADC1/2/3 and ADC5/5/4) on PA1/PA7/PB0 and PB11/PB14/PB13,"
 		(exclude_from_sim no)
 		(at 25.4 31.75 0)
 		(effects
@@ -4442,7 +4442,7 @@
 		)
 		(uuid "cdc27d87-0c03-4abf-8cde-a97a89b24c04")
 	)
-	(text "Sense: Vin = 3V3A/32.6 + 0.969*I*5m -> PGA x16: 1.62 V at 0 A, 77.5 mV/A, about +-21 A full scale, 10 mA/LSB."
+	(text "Sense: Vin = 3V3A/16 + 0.9375*I*10m -> PGA x8: 1.65 V at 0 A, 75 mV/A, about +-22 A full scale, 11 mA/LSB."
 		(exclude_from_sim no)
 		(at 25.4 39.37 0)
 		(effects
@@ -17133,7 +17133,7 @@
 				)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 269.24 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17176,7 +17176,7 @@
 				)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 266.7 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -17187,7 +17187,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 266.7 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -17357,7 +17357,7 @@
 				)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 281.94 118.11 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -17400,7 +17400,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 279.4 111.76 0)
 			(hide yes)
 			(show_name no)
@@ -17411,7 +17411,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 279.4 111.76 0)
 			(hide yes)
 			(show_name no)
@@ -18607,7 +18607,7 @@
 				)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 332.74 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18650,7 +18650,7 @@
 				)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 330.2 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -18661,7 +18661,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 330.2 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -18831,7 +18831,7 @@
 				)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 345.44 118.11 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -18874,7 +18874,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 342.9 111.76 0)
 			(hide yes)
 			(show_name no)
@@ -18885,7 +18885,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 342.9 111.76 0)
 			(hide yes)
 			(show_name no)
@@ -20081,7 +20081,7 @@
 				)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 396.24 107.95 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -20124,7 +20124,7 @@
 				)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 393.7 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -20135,7 +20135,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 393.7 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -20305,7 +20305,7 @@
 				)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 408.94 118.11 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -20348,7 +20348,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 406.4 111.76 0)
 			(hide yes)
 			(show_name no)
@@ -20359,7 +20359,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 406.4 111.76 0)
 			(hide yes)
 			(show_name no)
@@ -22296,7 +22296,7 @@
 				)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 269.24 247.65 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22339,7 +22339,7 @@
 				)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 266.7 241.3 0)
 			(hide yes)
 			(show_name no)
@@ -22350,7 +22350,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 266.7 241.3 0)
 			(hide yes)
 			(show_name no)
@@ -22520,7 +22520,7 @@
 				)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 281.94 257.81 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22563,7 +22563,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 279.4 251.46 0)
 			(hide yes)
 			(show_name no)
@@ -22574,7 +22574,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 279.4 251.46 0)
 			(hide yes)
 			(show_name no)
@@ -23770,7 +23770,7 @@
 				)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 332.74 247.65 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -23813,7 +23813,7 @@
 				)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 330.2 241.3 0)
 			(hide yes)
 			(show_name no)
@@ -23824,7 +23824,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 330.2 241.3 0)
 			(hide yes)
 			(show_name no)
@@ -23994,7 +23994,7 @@
 				)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 345.44 257.81 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -24037,7 +24037,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 342.9 251.46 0)
 			(hide yes)
 			(show_name no)
@@ -24048,7 +24048,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 342.9 251.46 0)
 			(hide yes)
 			(show_name no)
@@ -25244,7 +25244,7 @@
 				)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 396.24 247.65 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -25287,7 +25287,7 @@
 				)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 393.7 241.3 0)
 			(hide yes)
 			(show_name no)
@@ -25298,7 +25298,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 393.7 241.3 0)
 			(hide yes)
 			(show_name no)
@@ -25468,7 +25468,7 @@
 				)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 408.94 257.81 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -25511,7 +25511,7 @@
 				)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 406.4 251.46 0)
 			(hide yes)
 			(show_name no)
@@ -25522,7 +25522,7 @@
 				)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 406.4 251.46 0)
 			(hide yes)
 			(show_name no)

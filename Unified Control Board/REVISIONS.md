@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; DRC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; DRC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
 
 To open an older revision without touching your checkout:
 
@@ -1011,6 +1011,36 @@ Applied on 2026-12-24, after the MR30s.
 - **Compared with the board before it:** every pad on its old net, no other part moved, no new DRC warning. The noise
   audit gives the same result.
 
+### Current sense: 10 mΩ shunts (values only)
+
+Applied on 2026-12-24, after C49. Twelve resistors have new values, on the same footprints in the same places. No copper
+changed.
+
+| | up to v1.1 | v1.2 |
+|---|---|---|
+| Shunts R113-R115, R143-R145 (1206, 1 W) | 5 mΩ, STE1206M1W0R005FS (C201272) | 10 mΩ, STE1206M1W0R010F (C201276) |
+| Bias to 3V3A, R119-R121, R149-R151 (0402) | 31.6 kΩ, 0402WGF3162TCE (C11463) | 15 kΩ, 0402WGF1502TCE (C25756) |
+| PGA gain (set by the firmware) | 16 | 8 |
+| At U20's pin | 0.101 V + 4.85 mV/A | 0.206 V + 9.38 mV/A |
+| At the ADC | 1.620 V + 77.5 mV/A | 1.650 V + 75.0 mV/A |
+| Range | -20.9 to +21.7 A | ±22.0 A |
+| Resolution | 10.4 mA per count | 10.7 mA per count |
+
+- **Why.** Most of the error in the current readings is voltage added between the shunts and U20: the drop in the ground
+  copper, and switching edges that couple into the sense inputs. Twice the resistance gives twice the signal, so the
+  same voltage reads as half the current.
+- **Why the gain and the bias too.** At gain 16 the range would halve, to about ±10.5 A. At gain 8 the old 31.6 kΩ would
+  put the zero at 0.81 V, and negative currents would clip at -10.4 A. 15 kΩ puts it back in the middle.
+- **What stays.** The ADC sees almost the same signal per amp, so its own noise counts for as much as before.
+- **Speed.** The input filter stays about the same (94 ns, was 97). The PGA is twice as fast at gain 8 (typically 1.6 MHz,
+  was 0.8), which helps when the low side is on only briefly. It also lets more fast noise through: at 1 MHz the error
+  drops to about 0.7 of what it was, not to half. 220 pF instead of 100 pF in C106-C108 and C126-C128 would make it half
+  there too. Not changed yet.
+- **Heat.** 0.16 W per shunt while running at the firmware's 8 A limit (was 0.08 W), 0.64 W if a low side stayed on at 8 A.
+  The part takes 1 W up to 70 °C.
+- **Fit.** The maker's datasheet gives both values the same body, terminals and pads.
+- **The firmware has to match**, see the next section. If it does not, the motors stay off.
+
 ### Firmware for the v1.2 pinout (not written yet)
 
 - **G474** (`spindle-g474/`; lines as on Maslow-Main at 0b80e1723):
@@ -1021,8 +1051,21 @@ Applied on 2026-12-24, after the MR30s.
     transmission: `linktx.h` lines 27-28 and `main.cpp` around lines 69-78.
   - Comments and checks follow: `board.h:20-21`, `link.h:2`, `hw.cpp:228`, the simulator's `USART2`
     (`test/sim/Arduino.h:30`), and `tools/check_pins.py:27` (pads 43/44 instead of 14/17).
-- **One image for v1.0, v1.1 and v1.2.** Make the link's USART a variable chosen at boot, and never drive the TX pin
-  of the other pair: PA2 on a v1.2 board would put TX edges beside ISA1 again. Two ways:
+  - The current sense (table above; lines as on Maslow-Main at b2b2a4e3e):
+    - `board.h` lines 38-40 and 50: `SHUNT_OHMS` 0.010, `SENSE_DIVIDER` 15/16, `PGA_GAIN` 8, `VINP_ZERO_V` `ADC_VREF`/16;
+    - `hw.cpp:231`: `OPAMP_PGA_GAIN_8_OR_MINUS_7`;
+    - the nominal zero, 2048 counts instead of 2010: `foc.cpp:934` and `:963`, and the text at `main.cpp:589-593`;
+    - `tools/check_pins.py:59-65`: 10m and 15k.
+
+    With constants that do not match the board, the zero at boot is far outside the ±310 counts that `foc.cpp:963` allows
+    (near 4095 counts with today's constants on a v1.2 board, 1005 with v1.2's on an older one), and the motors stay off.
+- **One image for v1.0, v1.1 and v1.2.** Make the link's USART and the sense constants variables chosen at boot, and never
+  drive the TX pin of the other pair: PA2 on a v1.2 board would put TX edges beside ISA1 again. Three ways to tell the
+  boards apart:
+  - **The sense bias** (no part; the simplest, possible since the 10 mΩ shunts). With the gate drivers off, each sense
+    input rests at 3V3A/32.6 up to v1.1 and at 3V3A/16 on v1.2: 126 or 256 ADC counts, read without the PGA. 3V3A is the
+    ADC's reference too, so the supply's exact voltage does not matter. Read it before the link's UART starts. The answer
+    picks both the link's pins and the sense constants.
   - **Listen first** (no part). Set DBDIS, then put PA3 and PA10 in input mode with pull-downs. The XY board's TX idles
     high once its UART is up, so the pin that reads high is the link. If neither does yet, enable both USARTs as
     receive-only and take the one where the first byte arrives. Hold the reset-reason line in the queue until then.
@@ -1043,7 +1086,8 @@ Applied on 2026-12-24, after the MR30s.
   (the fan change's new 3V3 symbol has the same "library not in the configuration" warning as the other 28), 121
   `pin_to_pin`, 1 `no_connect_dangling`. The link change moved two `pin_to_pin` warnings from pins 14/17 to 43/44.
   The fan change took four away (CN10's pins are now passive) and added one (C56 against the new 3V3 symbol). The new USB1
-  changes nothing. The MR30s took six `pin_to_pin` away (CN9's and CN11's pins are now passive).
+  changes nothing. The MR30s took six `pin_to_pin` away (CN9's and CN11's pins are now passive). The new shunt values
+  change nothing, and every net keeps its pins.
 - **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 171 warnings, compared item by item:
   - v1.1's 192, less the old CN10's six, the eleven that the connector move took away (six connector outlines on the
     board edge, four short TR OUT1 tracks, C162's library mismatch), and three silkscreen lines at the old tabs' edges
@@ -1054,6 +1098,7 @@ Applied on 2026-12-24, after the MR30s.
   - C1's move changed none.
   - The MR30s took two away: the old CN9's and CN11's unmirrored texts.
   - C49's move took one away: its text, which was mirrored on the top side.
+  - The new shunt values changed none.
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
 - **3V3 plane (In2):** 7 pieces (v1.1: 6). The new one is 1.1 mm² at CN4's 3V3 pin, which joins it to the main part. The
   main part is 3828 mm² (v1.1: 4588):
@@ -1085,6 +1130,8 @@ Applied on 2026-12-24, after the MR30s.
   - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.08 / +0.04 / +0.04.
   - Motor 2 → motor 1 coupling +0.10 / +0.02 / +0.01 → +0.06 / +0.03 / +0.02.
   - Fitted gains M1 0.85 / 1.01 / 1.15 → 1.07 / 0.96 / 0.98, M2 0.99 / 1.06 / 0.95 → 0.93 / 1.08 / 0.99.
+  - All that is with 5 mΩ shunts. With 10 mΩ the first two lines stay, and the errors in amps halve: motor 1 → motor 2
+    +0.04 / +0.02 / +0.02, motor 2 → motor 1 +0.03 / +0.01 / +0.01, gains M1 1.04 / 0.98 / 0.99, M2 0.96 / 1.04 / 1.00.
 
 ### Still to do for v1.2
 
@@ -1112,7 +1159,8 @@ Applied on 2026-12-24, after the MR30s.
    - `#ONLY` coupling well under board 3's 0.15;
    - no common offset growing with speed;
    - `#GCAL` gains within about 10 %.
-4. Firmware: the USART1 move and the board detection above, and the fan tach on PF1 (EXTI1 + TIM2, "Vacuum fan").
+4. Firmware: the USART1 move, the sense constants and the board detection above, and the fan tach on PF1 (EXTI1 + TIM2,
+   "Vacuum fan").
 5. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
    speed output (the user, 2026-12-23), so it goes to pin 3. From the fan's datasheet, check:
    - the tach's pulses per revolution;
@@ -1130,9 +1178,9 @@ Applied on 2026-12-24, after the MR30s.
    own store, whose stock is separate from JLCPCB's, had 877 of U7 on 2026-12-24.
 8. When ordering, check in JLCPCB's preview that CN9 and CN11 stand with pin 1 at their dots. The holes need no sample
    any more: 1.8 mm is the maker's figure.
-9. `jlcpcb/` holds v1.2's files as of 2026-12-24, with the MR30s and C49 on the bottom side: 71 BOM lines, 241 parts,
-   all with LCSC numbers (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before item 1 is done.
-   If the board changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
+9. `jlcpcb/` holds v1.2's files as of 2026-12-24, with the MR30s, C49 on the bottom side and the 10 mΩ shunts: 71 BOM
+   lines, 241 parts, all with LCSC numbers (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before
+   item 1 is done. If the board changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
 
 ## Tools
 
@@ -1213,7 +1261,7 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
   - `v1.2_audit.py <board> [label] [sense regex]`: how close switching nets come to the sense nets, on the same layer
     and across F.Cu / In1 and In2 / B.Cu, with the length of sense track within 1 mm.
   - `v1.2_gnddrop.py <board> [label] [--step MM]` (window: `WIN=x0,y0,x1,y1`, `WIN=-52,-46,52,78` for the whole
-    board): the GND copper as a resistor mesh. It prints:
+    board): the GND copper as a resistor mesh, with the shunts' value taken from the board. It prints:
     - each motor's reading error per amp of phase current, and the gains `#GCAL` would fit;
     - the shift between the shunt pads and VSSA for 1 A of supply return;
     - the resistance from VSSA to the shunt pads.

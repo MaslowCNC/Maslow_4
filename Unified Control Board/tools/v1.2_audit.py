@@ -1,4 +1,4 @@
-# v1.2_audit.py <board.kicad_pcb> [label]: how close the six current-sense inputs' copper (IS[ABC][12], the 1k || 31.6k
+# v1.2_audit.py <board.kicad_pcb> [label]: how close the six current-sense inputs' copper (IS[ABC][12], the 1k || 15k
 # with 100 pF nodes between the RC block and U20) comes to copper of nets that switch.  Run with KiCad 10's Python.
 # For each sense net and each aggressor net: the smallest edge-to-edge distance on the same layer, and across the two
 # layer pairs with nothing between them (F.Cu / In1.Cu and In2.Cu / B.Cu, 0.2 mm apart on this stack-up), plus the length

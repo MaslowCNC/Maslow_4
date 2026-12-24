@@ -4,7 +4,7 @@
 # shunts and U20 turns phase current into sense error.  Run with KiCad 10's Python (it has numpy and scipy).
 #
 # Each phase's current is measured as the voltage from its shunt's top (S*, taken at the shunt's own pad 1 on this
-# board) to U20's VSSA, through the 1k / 31.6k divider and the x16 PGA.  The shunt's bottom (pad 2) is not where
+# board) to U20's VSSA, through the bias divider and the G474's PGA.  The shunt's bottom (pad 2) is not where
 # VSSA is, so the measurement also contains the drop in the GND copper between that pad and VSSA:
 #     measured_x = i_x - (V(pad2_x) - V(VSSA)) / R_shunt
 # In the sampled zero vector (all low sides on) the three phase currents of a motor go round between its three
@@ -42,10 +42,11 @@ RHO = 1.72e-8
 SIG = {"F.Cu": 35e-6 / RHO, "In2.Cu": 17.5e-6 / RHO, "B.Cu": 35e-6 / RHO}   # sheet conductance, S per square
 LAYERS = ["F.Cu", "In2.Cu", "B.Cu"]
 BARREL = RHO / (math.pi * 0.3e-3 * 25e-6)       # ohm per metre of a 0.3 mm via barrel
-R_SHUNT = 0.005
 MOTORS = {"M1": ("R113", "R114", "R115"), "M2": ("R143", "R144", "R145")}   # phases a, b, c
 
 b = pcbnew.LoadBoard(PCB)
+# ohm, from the board: "5m" up to v1.1, "10m" on v1.2 (this stops if the six are not all the same)
+R_SHUNT, = {float(b.FindFootprintByReference(r).GetValue().rstrip("m")) * 1e-3 for refs in MOTORS.values() for r in refs}
 nx = int(round((X1 - X0) / STEP))
 ny = int(round((Y1 - Y0) / STEP))
 

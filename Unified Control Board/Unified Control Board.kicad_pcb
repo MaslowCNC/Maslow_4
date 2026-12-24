@@ -24363,7 +24363,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 0 -1.83 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -24413,7 +24413,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -24426,7 +24426,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -42443,7 +42443,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 0 -1.83 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -42493,7 +42493,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -42506,7 +42506,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -42637,7 +42637,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 0 -1.17 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -42687,7 +42687,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -42700,7 +42700,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -44116,7 +44116,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 0 -1.83 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -44166,7 +44166,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -44179,7 +44179,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -45109,7 +45109,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 0 -1.83 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -45159,7 +45159,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -45172,7 +45172,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -47718,7 +47718,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 0 -1.83 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -47768,7 +47768,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -47781,7 +47781,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -50418,7 +50418,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 0 -1.17 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -50468,7 +50468,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -50481,7 +50481,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -54533,7 +54533,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 0 -1.17 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -54583,7 +54583,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -54596,7 +54596,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -62058,7 +62058,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 0 -1.17 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -62108,7 +62108,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -62121,7 +62121,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -63961,7 +63961,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "5m"
+		(property "Value" "10m"
 			(at 0 -1.83 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -64011,7 +64011,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "STE1206M1W0R005FS"
+		(property "MPN" "STE1206M1W0R010F"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -64024,7 +64024,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C201272"
+		(property "Supplier Part" "C201276"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -67242,7 +67242,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 0 -1.17 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -67292,7 +67292,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -67305,7 +67305,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -67436,7 +67436,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Value" "31.6k"
+		(property "Value" "15k"
 			(at 0 -1.17 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -67486,7 +67486,7 @@
 				(justify mirror)
 			)
 		)
-		(property "MPN" "0402WGF3162TCE"
+		(property "MPN" "0402WGF1502TCE"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
@@ -67499,7 +67499,7 @@
 				(justify mirror)
 			)
 		)
-		(property "Supplier Part" "C11463"
+		(property "Supplier Part" "C25756"
 			(at 0 0 0)
 			(layer "B.Fab")
 			(hide yes)
