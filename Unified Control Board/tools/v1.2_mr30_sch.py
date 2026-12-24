@@ -40,7 +40,7 @@ for n in (1, 2, 3):
 open(D + "MaslowMerged.pretty/" + NAME + ".kicad_mod", "w", encoding="utf-8").write(
     '(footprint "%s"\n\t(version 20241229)\n\t(generator "v1.2_mr30_sch.py")\n\t(layer "F.Cu")\n'
     '\t(descr "Amass MR30PB-M, upright 3-pin board connector, 3.5 mm pitch, 10.4 mm tall, collar 11.9 x 5.3 mm, legs 3.0 mm. Catalogue Feb 2026 p. 12, %s. '
-    'No hole size given there: 1.8 mm is an estimate, check a sample")\n\t(tags "Amass MR30 MR30PB-M 3 pin motor")\n\t(attr through_hole)\n\t%s\n\t(embedded_fonts no)\n'
+    'Holes 1.80 +0.20/-0.00 mm, as the datasheet of C30170185 (MR30APB, 2021V1) asks")\n\t(tags "Amass MR30 MR30PB-M 3 pin motor")\n\t(attr through_hole)\n\t%s\n\t(embedded_fonts no)\n'
     '\t(model "${KIPRJMOD}/EASYEDA_MODELS/%s.wrl" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))\n)\n' % (NAME, CATALOGUE, "\n\t".join(lines), NAME))
 
 # ---------------------------------------------------------------- its 3D model (mm here; KiCad reads VRML in 0.1 inch)

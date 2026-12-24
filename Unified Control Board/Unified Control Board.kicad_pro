@@ -70,24 +70,7 @@
         }
       },
       "diff_pair_dimensions": [],
-      "drc_exclusions": [
-        [
-          "hole_clearance|33403712|18308098|85130516-7fe4-411d-9ea2-2b9e9e25bed6|179e9260-f70a-4c87-8c94-4080cea4b8fd",
-          ""
-        ],
-        [
-          "hole_clearance|33455450|18501187|6d1ae387-93bb-4191-85e3-d3ff5b850617|179e9260-f70a-4c87-8c94-4080cea4b8fd",
-          ""
-        ],
-        [
-          "hole_clearance|34852880|23717238|57af3c46-d292-4fb2-873a-09393e93ebd7|37a31ff0-fdfa-49cf-8a74-1475331db1cc",
-          ""
-        ],
-        [
-          "hole_clearance|34904695|23910617|24dc4ab1-42ef-4a8d-8808-22550a9d7c36|37a31ff0-fdfa-49cf-8a74-1475331db1cc",
-          ""
-        ]
-      ],
+      "drc_exclusions": [],
       "meta": {
         "version": 2
       },
