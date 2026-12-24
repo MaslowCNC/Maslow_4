@@ -1,6 +1,6 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
 Generated 2026-12-24 from Unified Control Board.kicad_pcb (KiCad 10), board revision v1.2 with the MR30 motor
-connectors and C49 on the bottom side, branch 36V-board-v1.2
+connectors, C49 on the bottom side and the 10 mOhm shunts, branch 36V-board-v1.2
 (v1.1's files, ordered in Nov 2026, are on branch 36V-board-v1.1; v1.0's are at tag hw/ucb-36v/v1.0)
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
@@ -43,7 +43,8 @@ CHECK BEFORE CONFIRMING
   - Stock on 2026-12-23 (community LCSC database, can lag): every part covers more than 200 boards, except
     C2830323 (ZDSD01GLGEAG, U7), which shows no figure (583 in Nov): look it up on jlcpcb.com. LCSC's own
     store, whose stock is separate, had 877 on 2026-12-24. The new
-    parts: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C) 9740.
+    parts: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C) 9740; on
+    2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
   - The pads nearest to the board edge: SW3 and USB1 0.53 mm, SW2 0.56, Q1 0.61, C166 0.64, SW1 0.67 mm.
 
 DESIGN STATUS (v1.2)
@@ -52,6 +53,7 @@ DESIGN STATUS (v1.2)
   driven" notices from imported symbols and missing power flags, as in v1.0.
   Changes since the v1.1 order are listed in REVISIONS.md (v1.2). In short: the XY-G474 link moved to
   PA9/PA10 (it needs new G474 firmware), the sense ground restored, a fan tach on CN10, room for the front
-  motors to swing, an upright USB-C socket, MR30 connectors for the spindle motors, C49 on the bottom side.
+  motors to swing, an upright USB-C socket, MR30 connectors for the spindle motors, C49 on the bottom side,
+  10 mOhm current shunts with 15k bias resistors (these need new G474 firmware too).
   CN10 (fan/vacuum) pin 2 is VCC 36 V: only plug in a 36 V-rated device. Old XH-3 fan cables do not fit.
   Spindle motors need an MR30-FB plug (LCSC C99875); XH plugs do not fit.
