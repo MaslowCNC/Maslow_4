@@ -978,7 +978,10 @@ connector that carries more and fits the riser without pockets (2026-12-23).
     PHA1 (x -18.4). PHA1 is 15 mm longer, PHB1 and PHA2 10 mm.
   - U2 moves 0.10 mm out, to (-20.324, -16.388). It stands between CN2 and CN11, whose pins are soldered from its side.
     The copper gap is 0.35 mm to CN2 (0.44 before) and 0.34 to CN11.
-  - C56 (22 µF on 3V3) to (-10.500, -12.500), 180°.
+  - C56 (22 µF on 3V3) to (-8.500, -13.600), 0°, with its own GND via at (-6.20, -13.60). It must stay clear of the two
+    M3 screws that hold the board to the upper spindle motor. Their ø6 heads are on this side, at (-9.14, -8.53) and
+    (11.95, -3.66) in the CAD, and can stand up to 15° either way of (∓10.85, -6.26) in their slots. DRC does not know
+    them. C56 keeps 1.07 mm to the head all along its slot. The nearest pad is R58's, 0.15 mm, as on the older boards.
   - TR IN1, TR IN2, BR IN2 and the current limits' IPROPI lines of U2 and U3, routed again by `tools/octoroute.py`
     (`tools/v1.2_mr30_routes.json`); BR IN1, VAC_CONTROL, VAC_TACH and U3's 3V3 via by hand.
   - PHA2's new lane cut C10's ground off. Two GND vias at (-26.85, 21.10) and (-26.85, 18.50) join it again.
@@ -1030,17 +1033,17 @@ connector that carries more and fits the riser without pockets (2026-12-23).
   - The MR30s took two away: the old CN9's and CN11's unmirrored texts.
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
 - **3V3 plane (In2):** 7 pieces (v1.1: 6). The new one is 1.1 mm² at CN4's 3V3 pin, which joins it to the main part. The
-  main part is 3828 mm² (v1.1: 4588):
+  main part is 3827 mm² (v1.1: 4588):
   - the old link's In2 runs are gone (+18 mm²);
   - the three sense-ground reroutes slot it (−95 mm²);
   - VAC_TACH, CN10's new pads and R180's via take 55 mm², the front tab's outline 2;
   - the front motors' pockets and the signals routed round them take 587 mm²;
   - C1's new vias take 2 mm²;
-  - the MR30s' holes and the signals moved round them take 38 mm².
+  - the MR30s' holes and the signals moved round them take 39 mm².
 
   C44's and C49's 3V3 vias land in it. In2's two GND islands: 622 and 109 mm², as before (the stage island +0.8 mm²,
   where DETECTORLED's via by the column was).
-- **Vias:** 583 → 592 → 578 → 580 → 587. Up to the front tab:
+- **Vias:** 583 → 592 → 578 → 580 → 588. Up to the front tab:
   - GND 131 → 133: C49's new GND via, the two stitching vias, and C166's and R180's, less the three at pin 7 of U5, U2
     and U3. C44 uses v1.1's GND via.
   - VAC_CONTROL 3 → 5 (R180's tap), DETECTORLED 6 → 5, TEMP2 5 → 6, VAC_TACH 0 → 4.
@@ -1048,7 +1051,7 @@ connector that carries more and fits the riser without pockets (2026-12-23).
     new in).
 
   The front motors' change: VCC 71 → 65 (the pour by CN4), BL IN2 7 → 3, GND 133 → 134, the other signals five fewer.
-  C1's move: VCC 65 → 66, GND 134 → 135. The MR30s: PHB1 6 → 10, GND 135 → 137, BR IN2 2 → 3.
+  C1's move: VCC 65 → 66, GND 134 → 135. The MR30s: PHB1 6 → 10, GND 135 → 138, BR IN2 2 → 3.
 - **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (only the front motors' change moved the
   figures since the sense-ground fix, by a few hundredths; C1's move, by 0.003 and 0.06 mΩ at most; the MR30s, only
   the first figure, −0.13 → −0.10):
@@ -1090,7 +1093,9 @@ connector that carries more and fits the riser without pockets (2026-12-23).
    - the tach's pulses per revolution;
    - that its PWM input reads 3.3 V as high;
    - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
-6. The CAD (Maslow_Mini's board model) has this layout as of 2026-12-23, C1's move included, and is saved.
+6. The CAD (Maslow_Mini's board model) has this layout as of 2026-12-23, C1's move and the MR30s included, and is saved.
+   Its dust riser has no pockets for the motor connectors any more, so it has to be printed again for this board. The
+   riser with the pockets, for boards with XH connectors, is in that project's commit 9b22ac98.
    The arm cables' plugs sit on the headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the
    board). No opening in the case has to change. Still open in the CAD: the board has no hole for the front bolt, and
    two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
