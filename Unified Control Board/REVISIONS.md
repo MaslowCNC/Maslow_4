@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the XT60 and the fan connector side by side on one tab; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; DRC clean; not reviewed in KiCad yet. `jlcpcb/` still holds v1.1's files |
 
 To open an older revision without touching your checkout:
 
@@ -779,7 +779,8 @@ resistors both lines need.
 CN1-CN8, the JST PA headers of the four arms' motors and encoders (bottom side), stuck out past the board edge, each by
 a different amount, and the gap between an arm's two connectors differed from arm to arm.
 
-- **New places.** Every connector is square to the edge, and the left side mirrors the right:
+- **New places.** Every connector is square to the edge, and the left side mirrors the right (CN4 and CN8 have moved again
+  since, see "Front motors"):
 
   | | Centre before | Centre now | Rotation now | Pin row, in from the edge |
   |---|---|---|---|---|
@@ -825,6 +826,8 @@ a different amount, and the gap between an arm's two connectors differed from ar
 
 ### Front tab: the XT60 and the fan connector side by side (`tools/v1.2_front_tab.py`)
 
+The next change, "Front motors", replaces this arrangement. What is said about the plugs still holds.
+
 U1 (the XT60) and CN10 (the vacuum fan) each had a board tab of their own, turned by 12° and 18°, with 6.6 mm between the
 two bodies. Now they stand side by side on one tab, square to the board, as close as their plugs allow.
 
@@ -861,6 +864,70 @@ two bodies. Now they stand side by side on one tab, square to the board, as clos
   fan's plug to the fan housing 4.4 mm and to the nearest arm connector 5.2 mm. Both are inside the machine: no opening in
   the case belongs to them.
 
+### Front motors: room to swing (`tools/v1.2_motor_room_sch.py`, `tools/v1.2_motor_room.py`)
+
+The two front arms' motors turn round the spindle right beside the board, and the board's edge stopped them. The
+outline now follows their path.
+
+- **The swing**, as the motor's angle from straight ahead, measured in the CAD's full machine:
+
+  | | Before | Now |
+  |---|---|---|
+  | Front left (+x side here: BL, CN1) | 34.1° to 85.0°, 51° in all | 31.0° to 111.1°, 80° in all |
+  | Front right (-x side: BR, CN2) | 31.7° to 93.1°, 61° in all | 31.1° to 110.0°, 79° in all |
+
+  - In front, both now stop at the vacuum fan's shroud, not at the board. At the back they stop at the end of the
+    pocket. On the right the model's square C74 is touched first; the real part has a chamfer there and clears by
+    about 1 mm.
+  - Wires and cables are not counted. The motors' own two wires come up through the same pocket. They flex out of the
+    way, so the board has no cut-out for them (the user's decision, 2026-12-23). The front arms' encoder cables need
+    slack: their plugs on the arms travel about 40 mm round the spindle.
+- **Outline.** On each side a pocket with round ends, along the circle that the motor's axis runs on (r 49.6), from
+  30.5° to 110°. It is 31.2 mm wide: the motor (r 14.5) with 1.1 mm of air. Between the pockets the board is round, r
+  34. The front tab is 19.4 mm wide (26.4 before) and reaches y -45.1. The round back edge is the same, point for
+  point. The numbers are the CAD model's ("Motor Swing Path" in its PCB molecule); the two outlines agree within 0.04
+  mm.
+- **USB1 is an upright socket** (G-Switch GT-USB-7051A, LCSC C2843970, 10.5 mm tall), at (30.200, 28.000), 90°. The
+  side-entry one needed the edge where the front left motor now swings. Same 16 pins, same nets.
+  - The plug goes in from above. There are about 19 mm between the board and the dust collector, so that has to come
+    off first.
+  - The footprint is KiCad's, checked against the maker's drawing. KiCad has no 3D model for it; ours is a plain one.
+  - R13 (33.950, 28.600), C24 (40.300, 33.300) and C25 (36.650, 33.100) moved with it, and R8 to the bottom side,
+    (27.600, 29.200).
+- **Front tab.** The XT60 and the fan connector stand behind each other. CN10's latch faces the middle of the board,
+  and the fan's plug has about 2.5 mm to the XT60 (0.5 before).
+
+  | | Before | Now |
+  |---|---|---|
+  | U1 (bottom) | (3.600, -39.230), 0° | (0.000, -41.300), 0° |
+  | CN10 (bottom, pin 1) | (-7.250, -39.040), 90° | (-8.300, -32.150), 180° |
+  | Q1 | (6.500, -31.600), 180° | (6.950, -31.600), -90° |
+  | D3 | (-3.500, -31.500), 180° | (-1.900, -33.400), 180° |
+  | C16 (bottom) | (-11.399, -30.063), 3° | (1.400, -33.200), -90° |
+  | C166 | (-11.754, -33.000), 0° | (-10.500, -34.500), 90° |
+  | R180 | (-10.647, -31.027), 0° | (-8.300, -34.500), 90° |
+
+- **Other parts that gave way.** CN4 and CN8 follow the new edge, on the same 30.6 mm circle as the front connectors.
+  FID1, FID2 and FID5 have new places too.
+
+  | | Before | Now |
+  |---|---|---|
+  | CN4 / CN8 (bottom) | (∓33.660, 8.936), ∓105.0° | (∓29.069, 9.557), ∓71.8° |
+  | C60 | (-34.970, 19.390), 0° | (-28.200, -9.200), -90°, between U2 and U3 |
+  | C10 | (-27.075, 20.430), -90° | (-25.000, 21.000), -90° |
+  | C74 (bottom) | (-34.250, 28.500), 0° | (-29.200, 29.900), -90° |
+  | SW1 (bottom) | (41.908, 31.859), 105° | (43.073, 36.206), 105° |
+  | LED4 / R175 | (-38.600 / -36.000, 31.600) | (-38.600 / -36.000, 32.300) |
+
+- **Copper.** 36 nets changed. The signals round the two pockets were routed again at 45/90 (`tools/octoroute.py`),
+  and PHA2, PHB1 and PHC1 follow the new edge. A VCC pour with nine vias that no part used, with its rule area ISL_07,
+  made way for CN4.
+- **What it costs.** The VCC plane is 12.8 mm wide between each pocket and the dust slot (21.6 before). It carries
+  about 5 A a side there: 1.2 mΩ, and by estimate at most 10-12 °C of warming. The board is 412 mm² smaller (7371).
+- **The board file's title block** said Rev 1.1. It says 1.2 now, like the schematic's, so the silkscreen reads v1.2.
+- **More room in front** would need the fan to move. 2.5 mm further out gives 28°; beyond that the XT60, 16 mm wide,
+  is in the way too. At 17° the two motors would touch each other. It takes another fan housing, so it was left alone.
+
 ### Firmware for the v1.2 pinout (not written yet)
 
 - **G474** (`spindle-g474/`, branch `ucb-v1.1-bringup`; none of this is on Maslow-Main yet):
@@ -892,32 +959,40 @@ two bodies. Now they stand side by side on one tab, square to the board, as clos
 - **ERC:** errors unchanged from v1.1 (42 `pin_not_driven`, 4 `power_pin_not_driven`). Warnings: 154 library warnings
   (the fan change's new 3V3 symbol has the same "library not in the configuration" warning as the other 28), 127
   `pin_to_pin`, 1 `no_connect_dangling`. The link change moved two `pin_to_pin` warnings from pins 14/17 to 43/44.
-  The fan change took four away (CN10's pins are now passive) and added one (C56 against the new 3V3 symbol).
-- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 172 warnings, compared item by item:
-  v1.1's 192, less the old CN10's six, the eleven that the connector move took away (six connector outlines on the
-  board edge, four short TR OUT1 tracks, C162's library mismatch), and three silkscreen lines at the old tabs' edges
-  (two of CN10's, one of D3's). Nothing new.
+  The fan change took four away (CN10's pins are now passive) and added one (C56 against the new 3V3 symbol). The new USB1
+  changes nothing.
+- **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 174 warnings, compared item by item:
+  - v1.1's 192, less the old CN10's six, the eleven that the connector move took away (six connector outlines on the
+    board edge, four short TR OUT1 tracks, C162's library mismatch), and three silkscreen lines at the old tabs' edges
+    (two of CN10's, one of D3's): 172.
+  - The front motors' change took ten away and added twelve: four silkscreen outlines cut by the new edge (CN3's, CN6's,
+    two of C74's), R8's and R13's library mismatches, four 0.3 mm USB5V straps between USB1's pads, and Q1's outline
+    over D3's pad (twice).
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
-- **3V3 plane (In2):** 6 pieces as in v1.1. The main part is 4455 mm² (v1.1: 4588):
+- **3V3 plane (In2):** 7 pieces (v1.1: 6). The new one is 1.1 mm² at CN4's 3V3 pin, which joins it to the main part. The
+  main part is 3868 mm² (v1.1: 4588):
   - the old link's In2 runs are gone (+18 mm²);
   - the three sense-ground reroutes slot it (−95 mm²);
-  - VAC_TACH, CN10's new pads and R180's via take 55 mm², the front tab's outline 2.
+  - VAC_TACH, CN10's new pads and R180's via take 55 mm², the front tab's outline 2;
+  - the front motors' pockets and the signals routed round them take 587 mm².
 
   C44's and C49's 3V3 vias land in it. In2's two GND islands: 622 and 109 mm², as before (the stage island +0.8 mm²,
   where DETECTORLED's via by the column was).
-- **Vias:** 583 → 592.
+- **Vias:** 583 → 592 → 578. Up to the front tab:
   - GND 131 → 133: C49's new GND via, the two stitching vias, and C166's and R180's, less the three at pin 7 of U5, U2
     and U3. C44 uses v1.1's GND via.
   - VAC_CONTROL 3 → 5 (R180's tap), DETECTORLED 6 → 5, TEMP2 5 → 6, VAC_TACH 0 → 4.
   - 3V3 48 → 49 (R179's). BoardCOM1 7 → 7, BoardCOM2 4 → 4, INLA1 2 → 2 (C44's and C49's two old 3V3 vias out, two
     new in).
-- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (the fan change, the connector
-  move and the front tab leave every figure as it was):
-  - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.01 to +0.02 mV against VSSA.
-  - VSSA to the shunt pads: 18.9 → 8.0 mΩ.
-  - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.09 / +0.06 / +0.05.
-  - Motor 2 → motor 1 coupling +0.10 / +0.02 / +0.01 → +0.05 / +0.02 / +0.02.
-  - Fitted gains M1 0.85 / 1.01 / 1.15 → 1.05 / 0.96 / 0.99, M2 0.99 / 1.06 / 0.95 → 0.94 / 1.08 / 0.99.
+
+  The front motors' change: VCC 71 → 65 (the pour by CN4), BL IN2 7 → 3, GND 133 → 134, the other signals five fewer.
+- **Sense ground** (`v1.2_gnddrop.py`, `WIN=-46,14,4,78`, 0.15 mm), v1.1 → v1.2 (only the front motors' change moved the
+  figures since the sense-ground fix, by a few hundredths):
+  - 1 A of supply return moves the shunt pads 11.2-13.0 → −0.13 to −0.03 mV against VSSA.
+  - VSSA to the shunt pads: 18.9 → 7.3 mΩ.
+  - Motor 1 → motor 2 coupling +0.25 / +0.18 / +0.17 → +0.08 / +0.04 / +0.04.
+  - Motor 2 → motor 1 coupling +0.10 / +0.02 / +0.01 → +0.06 / +0.03 / +0.02.
+  - Fitted gains M1 0.85 / 1.01 / 1.15 → 1.07 / 0.96 / 0.98, M2 0.99 / 1.06 / 0.95 → 0.93 / 1.08 / 0.99.
 
 ### Still to do for v1.2
 
@@ -930,10 +1005,11 @@ two bodies. Now they stand side by side on one tab, square to the board, as clos
    - the two stitching vias at (-7.75, 58.00) and (-6.25, 56.50);
    - VAC_CONTROL, TEMP2 and DETECTORLED's new In2 runs, along x -28.9 to -28.25 west of the stage GND island, and
      their ends at (-27.82, 16.44), (-17.74, 10.46) and RT2;
-   - the XT60 and CN10 on their shared tab, with the VIN_RAW pour, and C166 and R179 near the tab's edge;
-   - CN1-CN8 in their new places;
+   - the front tab: the XT60 with CN10 behind it, Q1 turned, D3, the VIN_RAW pour;
+   - the two pockets and the signals routed round them; CN1-CN8 in their new places;
+   - USB1 and the tracks between its pads, with R8, R13, C24 and C25;
+   - C60 between U2 and U3; C10 and C74 beside the pocket;
    - U2 and U3, moved in, with their OUT1 / OUT2 pours; C162 beside CN6;
-   - R180's via on VAC_CONTROL, and C16's new GND track;
    - VAC_TACH from U20 pad 6 to C166.
 
    They were placed by script; DRC and the checks above are the only review so far.
@@ -947,12 +1023,11 @@ two bodies. Now they stand side by side on one tab, square to the board, as clos
    - the tach's pulses per revolution;
    - that its PWM input reads 3.3 V as high;
    - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
-6. The CAD (Maslow_Mini's board model) was brought to these places on 2026-12-23: CN1-CN8, C162, U2, U3, the front tab
-   with the XT60 and CN10, R179 and C166. The arm cables' plugs sit on the headers' pins again, at JST's mated height
-   (the end of the plug is 9.9 mm from the board). The project is saved. No opening in the case has to change; the
-   nearest case part is more than 20 mm from the arm connectors. Still open in the CAD: the board has no hole for the
-   front bolt.
-7. Before ordering, try a real fan plug (105308-1204) beside a real XT60 plug: by the drawings they pass with 0.5 mm.
+6. The CAD (Maslow_Mini's board model) has this layout as of 2026-12-23, front motors' change included, and is saved.
+   The arm cables' plugs sit on the headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the
+   board). No opening in the case has to change. Still open in the CAD: the board has no hole for the front bolt, and
+   two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
+7. Before ordering, check JLCPCB's stock of USB1's new part (C2843970, an extended part).
 8. Regenerate `jlcpcb/` only when the board is final.
 
 ## Tools
@@ -1061,6 +1136,11 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
     asserts too, so it won't run twice). It rebuilds only the front of the outline, from the CAD model's numbers.
     - Lesson: turning a part that sat at an odd angle leaves 1 nm rounding errors in its drawing, enough for DRC to say
       that it no longer matches its library. The script rounds them away.
+  - `v1.2_motor_room_sch.py <dir>` and `v1.2_motor_room.py <dir>`: the front motors' room, schematic (USB1) then layout,
+    applied after `v1.2_front_tab.py` (both assert too, so neither runs twice). `v1.2_motor_room_routes.json` holds the
+    signals' new routes.
+  - `octoroute.py` with `octoroute.cpp`: routes a list of nets again inside a window, on F.Cu, In2 and B.Cu at 45/90 only.
+    The planes give way; other pours and the rule areas do not. It compiles the C++ part when it is first used.
   - `v1.2_whatif.py <in> <out> NET:LAYER:x0,y0,x1,y1 ...`: a copy of the board with those runs taken out and the
     zones refilled, for asking the model what moving them would do.
     Grid steps of 0.2-0.3 mm do not resolve narrow necks in the pours. Use `WIN=-46,14,4,78` at 0.15 mm or finer,
