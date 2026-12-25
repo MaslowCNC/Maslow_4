@@ -1,14 +1,15 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
-Generated 2026-12-25 from Unified Control Board.kicad_pcb (KiCad 10), v1.2 ON SIX LAYERS (silkscreen "v1.2-6L"),
-branch 36V-board-6-layer. The four-layer v1.2's files are on branch 36V-board-v1.2, v1.1's (ordered in Nov 2026) on
-36V-board-v1.1, v1.0's at tag hw/ucb-36v/v1.0. Do not mix them: 84 parts stand in other places here.
+Generated 2026-12-25 from Unified Control Board.kicad_pcb (KiCad 10): v1.3, SIX LAYERS (silkscreen "v1.3").
+Older versions' files: v1.2 (four layers, never ordered) in commit 8ceb44b15, v1.1 (ordered in Nov 2026) in commit
+94d0de994, v1.0 at tag hw/ucb-36v/v1.0. Do not mix them: 84 parts stand in other places here than on v1.2.
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
-NOT ORDERED YET (details: REVISIONS.md, "Still to do for the six-layer version")
+NOT ORDERED YET (details: REVISIONS.md, "Still to do for v1.3")
   The user looked at the layout in KiCad on 2026-12-25. A third review and a check against the housing in the CAD
   led to three small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
   v1.2's place, clear of the dust collector's bolt post). These files have all three.
-  Whether this version or the four-layer v1.2 is ordered is not decided. If the board changes, run the generator again.
+  Open: C27 and that bolt post take up the same 0.6 mm in the CAD, as on every version. Slim the post or move C27.
+  If the board changes, run the generator again.
 
 FILES
   UnifiedControlBoard_Gerbers.zip    -> PCB quote page (gerbers + PTH/NPTH drill)
@@ -46,9 +47,10 @@ CHECK BEFORE CONFIRMING
     2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
   - The pads nearest to the board edge: USB1 0.52 mm, SW3 0.53, SW2 0.56, SW1 0.58, Q1 0.60, C166 0.64, C24 0.68 mm.
 
-DESIGN STATUS (v1.2 on six layers)
+DESIGN STATUS (v1.3)
   DRC with schematic parity: 0 errors, 0 unconnected, nothing dangling. 114 warnings: library-version notices,
   silkscreen, thin taps. ERC: nothing. Same circuit and parts list as the four-layer v1.2 (REVISIONS.md).
-  It needs the new G474 firmware of v1.2 (link on PA9/PA10, 10 mOhm shunts with 15k bias resistors).
+  It needs new G474 firmware (link on PA9/PA10, 10 mOhm shunts with 15k bias resistors), not written yet: REVISIONS.md,
+  "Firmware for the v1.2 and v1.3 pinout".
   CN10 (fan/vacuum) pin 2 is VCC 36 V: only plug in a 36 V-rated device. Old XH-3 fan cables do not fit.
   Spindle motors need an MR30-FB plug (LCSC C99875); XH plugs do not fit.

@@ -35,6 +35,6 @@ for c in sorted((r for r in FP[1] if r[0]=='C' and r[1:].isdigit()),key=key):
     A='%.1f'%a[0]+(' ↕' if a[1] else ''); Bt='%.1f'%b[0]+(' ↕' if b[1] else '')
     now='`%s.%s`'%(rn[0],rn[1]); jb=u(rn[3]) if c not in NEW else u(rn[3])+' (was: %s at `%s.%s`)'%(OLDJOB[c],ref,pin)
     rows.append((c,u(FP[1][c]['val']),jb,now,A,Bt if mv else 'same','moved' if mv else 'stays: '+WHY[c]))
-print('| | Value | Job | Pin it serves | v1.2, mm | six layers, mm | |\n|---|---|---|---|---|---|---|')
+print('| | Value | Job | Pin it serves | v1.2, mm | v1.3, mm | |\n|---|---|---|---|---|---|---|')
 for r in rows: print('| '+' | '.join(r)+' |')
 print('\n%d capacitors, %d moved, %d stay.'%(len(rows),sum(r[-1]=='moved' for r in rows),sum(r[-1]!='moved' for r in rows)),file=sys.stderr)

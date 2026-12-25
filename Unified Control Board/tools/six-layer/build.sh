@@ -1,5 +1,5 @@
 #!/bin/sh
-# build.sh WORKDIR [route] : makes the six-layer board again from the four-layer v1.2 board (commit 8ceb44b15)
+# build.sh WORKDIR [route] : makes the six-layer board, v1.3, again from the four-layer v1.2 board (commit 8ceb44b15)
 #   placement  plan/placement.json   where every moved capacitor and resistor goes
 #   planes     mk6.py, mk6b.py       layers, copper areas, fixed vias
 #   tracks     routes.txt            the routed result; "route" routes again instead (8 cores, some minutes)

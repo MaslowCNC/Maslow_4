@@ -1,4 +1,4 @@
-# How the six-layer board was made
+# How v1.3, the six-layer board, was made
 
 `build.sh WORKDIR` makes the board again from the four-layer v1.2 (`8ceb44b15`) in about a minute and a half and runs the
 rule check. It gives the committed board, apart from the exact corner points of the filled areas, which KiCad does not

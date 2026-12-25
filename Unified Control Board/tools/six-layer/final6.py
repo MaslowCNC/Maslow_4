@@ -1,4 +1,4 @@
-# final6.py in.kicad_pcb out.kicad_pcb : the six-layer stack (JLC06161H-3313, jlcpcb.com/impedance), filled and capped vias, the revision text
+# final6.py in.kicad_pcb out.kicad_pcb : the six-layer stack (JLC06161H-3313, jlcpcb.com/impedance), filled and capped vias, the title block of v1.3
 import sys,re
 s=open(sys.argv[1]).read()
 cu=lambda n,t:'\t\t\t(layer "%s"\n\t\t\t\t(type "copper")\n\t\t\t\t(thickness %s)\n\t\t\t)\n'%(n,t)
@@ -10,5 +10,6 @@ assert '(stackup' not in s
 s=s.replace('(setup\n','(setup\n'+st,1)
 for k in('capping','filling'):
     assert s.count('(%s no)'%k)>=1; s=s.replace('\t\t(%s no)'%k,'\t\t(%s yes)'%k,1)
-s=s.replace('(rev "1.2")','(rev "1.2-6L")',1)
+for o,n in(('(rev "1.2")','(rev "1.3")'),('(date "2026-11-21")','(date "2026-12-25")')):
+    assert s.count(o)==1; s=s.replace(o,n)
 open(sys.argv[2],'w').write(s)

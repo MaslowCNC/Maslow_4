@@ -1,6 +1,6 @@
-# v1.2 on six layers
+# v1.3: the board on six layers
 
-Branch `36V-board-6-layer`, made from v1.2 (`8ceb44b15`) on 25 December 2026. The circuit, the parts, the connectors,
+v1.3 is v1.2 (commit `8ceb44b15`) with a new layout, made on 25 December 2026. The circuit, the parts, the connectors,
 the outline and every hole are the same as on v1.2. Two copper layers were added, 84 small parts moved (50 capacitors
 and 34 resistors), and every signal track was drawn again.
 
@@ -12,7 +12,7 @@ against the housing in the CAD to a third: see "After the third review".**
 
 ## In short
 
-| | v1.2, four layers | six layers |
+| | v1.2, four layers | v1.3, six layers |
 |---|---|---|
 | Solid ground layers | none | 2 |
 | Tracks cut through the 36 V and 3.3 V layers | 1,721 mm | 0 |
@@ -46,7 +46,7 @@ The stack is JLCPCB's standard one for six layers, JLC06161H-3313, 1.6 mm. The t
 
 The history is in `REVISIONS.md`.
 
-| Seen or found | On v1.2 | On six layers |
+| Seen or found | On v1.2 | On v1.3 |
 |---|---|---|
 | Converter ripple in all six current readings (v1.0) | converter moved away and synchronised (v1.1); its input capacitor C28 still 14 mm from the chip | C28 at 2.5 mm, C1 at 5 mm from the input diode; solid ground above and below every sense line |
 | One motor's current in the other motor's readings through shared ground | ground is a patchwork on the outer layers: 6.3 mΩ from the processor's reference to the shunts | two solid layers: 1.3 mΩ |
@@ -60,7 +60,7 @@ The history is in `REVISIONS.md`.
 
 ## The other numbers
 
-| | v1.2, four layers | six layers |
+| | v1.2, four layers | v1.3, six layers |
 |---|---|---|
 | All signal tracks | 5,166 mm | 4,126 mm |
 | ... compared with the shortest possible | 23 % longer | 2 % longer |
@@ -138,7 +138,7 @@ The same day every part of the board was checked against the housing in the CAD 
 can of its height, against the dust collector, the dust shoot and the bolts as exported from the CAD. The CAD's own
 board model was not changed: it still shows v1.2's part places.
 
-| Tall part that moved | Nearest housing part | v1.2 | six layers |
+| Tall part that moved | Nearest housing part | v1.2 | v1.3 |
 |---|---|---|---|
 | C7 (top side, 7.7 mm tall) | the dust collector (its bolt post at (0, -23.5) is 1.4 mm away) | 1.2 mm | 1.2 mm |
 | C28 (bottom, 10.5 mm) | the collector's wall | 1.7 mm | 0.7 mm |
@@ -179,7 +179,7 @@ expensive kind with four. Six layers take three or four days longer to make.
 The distance is measured from the edge of the capacitor's pad to the edge of the pin it serves, seen from above.
 `↕` means it sits on the other side of the board.
 
-| | Value | Job | Pin it serves | v1.2, mm | six layers, mm | |
+| | Value | Job | Pin it serves | v1.2, mm | v1.3, mm | |
 |---|---|---|---|---|---|---|
 | C1 | 22µF/63V | 36 V bulk at the converter input | `D1.2` | 16.0 | 5.2 | moved |
 | C5 | 100nF/100V | HF bypass of C27 | `C27.1` | 0.0 ↕ | same | stays: sits on the bulk capacitor it relieves |

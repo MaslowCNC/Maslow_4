@@ -10,9 +10,9 @@ changes with it.
 | Revision | In git | Status |
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
-| v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; the schematic redrawn as nine pages (`docs/schematic.pdf`); DRC and ERC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
-| v1.2 on six layers | branch `36V-board-6-layer` | The same circuit, parts, connectors, outline and holes as v1.2, with two solid ground layers added, every capacitor's place reviewed (50 of 87 moved) and every signal track drawn again. The silkscreen says `v1.2-6L`. Checked by script and by three AI reviews, and looked at in KiCad by the user (25 December): not ordered, nothing measured. Comparison with v1.2: `docs/six-layer-board.md` |
+| v1.1 | commit 94d0de994 (branch `36V-board-v1.1`) | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
+| v1.2 | commit 8ceb44b15 | Never ordered: v1.3 replaced it. Four layers. Against v1.1: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; the schematic redrawn as nine pages (`docs/schematic.pdf`); DRC and ERC clean |
+| **v1.3** | **this folder, on `Maslow-Main`** | The current version. v1.2's circuit, parts, connectors, outline and holes on six layers: two solid ground layers, every capacitor's place reviewed (50 of 87 moved), every signal track drawn again. The silkscreen says `v1.3`. Checked by script and by three AI reviews, looked at in KiCad by the user and checked against the housing in the CAD (25 December 2026). Not ordered, nothing measured. Comparison with v1.2: `docs/six-layer-board.md`. `jlcpcb/` holds its order files |
 
 To open an older revision without touching your checkout:
 
@@ -325,9 +325,13 @@ unconnected.
     clock. The firmware's defaults stay raised (18 A × 5, 30 A), because the same build runs boards without the
     capacitor. Still to do: the same under cutting load, where the real current comes on top.
 
-## v1.2 (in progress)
+## v1.2 (never ordered: v1.3 replaced it)
 
 v1.2 moves the XY ↔ G474 link UART off the pins beside motor 1 phase A's current-sense input.
+
+v1.3 is the same circuit on a new layout. So what this section says about the circuit, the connectors, the outline and the
+firmware holds for v1.3 too. What it says about tracks, layers and the places of small parts is about v1.2's four-layer
+board only.
 
 ### Why
 
@@ -1089,7 +1093,7 @@ and pours are the same, and so is what the Gerber files draw. In `jlcpcb/` only 
 - The scripts in `tools/` that edited the schematic (`v1.1_schematic.py`, `v1.2_schematic.py` and the `v1.2_*_sch.py`
   ones) worked on the old two sheets. They don't run on these pages. The old sheets are in commit 14f87c23e.
 
-### Firmware for the v1.2 pinout (not written yet)
+### Firmware for the v1.2 and v1.3 pinout (not written yet)
 
 - **G474** (`spindle-g474/`; lines as on Maslow-Main at 0b80e1723):
   - `main.cpp:27`: `HardwareSerial Link(PA_3_ALT1, PA_2_ALT1)` (USART2) becomes `HardwareSerial Link(PA_10, PA_9)`
@@ -1107,11 +1111,11 @@ and pours are the same, and so is what the Gerber files draw. In `jlcpcb/` only 
 
     With constants that do not match the board, the zero at boot is far outside the ±310 counts that `foc.cpp:963` allows
     (near 4095 counts with today's constants on a v1.2 board, 1005 with v1.2's on an older one), and the motors stay off.
-- **One image for v1.0, v1.1 and v1.2.** Make the link's USART and the sense constants variables chosen at boot, and never
-  drive the TX pin of the other pair: PA2 on a v1.2 board would put TX edges beside ISA1 again. Three ways to tell the
+- **One image for v1.0 to v1.3.** Make the link's USART and the sense constants variables chosen at boot, and never
+  drive the TX pin of the other pair: PA2 on a v1.2 or v1.3 board would put TX edges beside ISA1 again. Three ways to tell the
   boards apart:
   - **The sense bias** (no part; the simplest, possible since the 10 mΩ shunts). With the gate drivers off, each sense
-    input rests at 3V3A/32.6 up to v1.1 and at 3V3A/16 on v1.2: 126 or 256 ADC counts, read without the PGA. 3V3A is the
+    input rests at 3V3A/32.6 up to v1.1 and at 3V3A/16 from v1.2 on: 126 or 256 ADC counts, read without the PGA. 3V3A is the
     ADC's reference too, so the supply's exact voltage does not matter. Read it before the link's UART starts. The answer
     picks both the link's pins and the sense constants.
   - **Listen first** (no part). Set DBDIS, then put PA3 and PA10 in input mode with pull-downs. The XY board's TX idles
@@ -1178,60 +1182,17 @@ and pours are the same, and so is what the Gerber files draw. In `jlcpcb/` only 
   - All that is with 5 mΩ shunts. With 10 mΩ the first two lines stay, and the errors in amps halve: motor 1 → motor 2
     +0.04 / +0.02 / +0.02, motor 2 → motor 1 +0.03 / +0.01 / +0.01, gains M1 1.04 / 0.98 / 0.99, M2 0.96 / 1.04 / 1.00.
 
-### Still to do for v1.2
+### What was open when v1.3 replaced it
 
-1. Look over the layout in KiCad. Everything of v1.2 is on branch `36V-board-v1.2`; open the copy in that branch's folder
-   (`.claude/worktrees/ucb-36v-v1-2-link-pins-de23cb`), not the v1.0 one in `../FluidNC-g474fw`. Check:
-   - the nine schematic pages (`docs/schematic.pdf` shows them too);
-   - the two link routes from pads 43/44;
-   - the INLA1 move under U20;
-   - C44 at (-20.60, 58.95);
-   - C49, now on the bottom side at (-25.65, 56.50), with its two tracks to C143's vias;
-   - the two stitching vias at (-7.75, 58.00) and (-6.25, 56.50);
-   - VAC_CONTROL, TEMP2 and DETECTORLED's new In2 runs, along x -28.9 to -28.25 west of the stage GND island, and
-     their ends at (-27.82, 16.44), (-17.74, 10.46) and RT2;
-   - the front tab: the XT60 with CN10 behind it, Q1 turned, D3, the VIN_RAW pour;
-   - the two pockets and the signals routed round them; CN1-CN8 in their new places;
-   - USB1 and the tracks between its pads, with R8, R13, C24 and C25;
-   - C60 between U2 and U3; C10 and C74 beside the pocket;
-   - C1 at the rear edge, (-11.70, 70.40), with its three vias;
-   - U2 and U3, moved in, with their OUT1 / OUT2 pours; C162 beside CN6;
-   - VAC_TACH from U20 pad 6 to C166, now past CN9 on In2;
-   - CN9 and CN11, the ends of the motor tracks, PHB1's four vias, U2 between CN2 and CN11, C56.
+The look over the four-layer layout in KiCad fell away with that layout. The audit's two proposals (INLC1 to PB9, INLA1's
+route) were not taken up: v1.3 kept the circuit and drew INLA1 again with all other signals. Everything else moved to
+"Still to do for v1.3".
 
-   They were placed by script; DRC and the checks above are the only review so far.
-2. The audit proposals (INLC1 to PB9, INLA1's route), if wanted.
-3. Check the sense-ground fix on hardware once a v1.2 board exists. Expected:
-   - `#ONLY` coupling well under board 3's 0.15;
-   - no common offset growing with speed;
-   - `#GCAL` gains within about 10 %.
-4. Firmware: the USART1 move, the sense constants and the board detection above, and the fan tach on PF1 (EXTI1 + TIM2,
-   "Vacuum fan").
-5. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
-   speed output (the user, 2026-12-23), so it goes to pin 3. From the fan's datasheet, check:
-   - the tach's pulses per revolution;
-   - that its PWM input reads 3.3 V as high;
-   - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
-6. The CAD (Maslow_Mini's board model) has this layout as of 2026-12-24, C49's move included, and is saved. That move
-   changed none of the printed parts (riser, sled, the dust collector's inner wall, lid and handle).
-   Its dust riser has no pockets for the motor connectors any more, so it has to be printed again for this board. The
-   riser with the pockets, for boards with XH connectors, is in that project's commit 9b22ac98.
-   The arm cables' plugs sit on the headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the
-   board). No opening in the case has to change. Still open in the CAD: the board has no hole for the front bolt, and
-   two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
-7. Before ordering, look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC
-   database showed no figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included. LCSC's
-   own store, whose stock is separate from JLCPCB's, had 877 of U7 on 2026-12-24.
-8. When ordering, check in JLCPCB's preview that CN9 and CN11 stand with pin 1 at their dots. The holes need no sample
-   any more: 1.8 mm is the maker's figure.
-9. `jlcpcb/` holds v1.2's files as of 2026-12-24, with the MR30s, C49 on the bottom side and the 10 mΩ shunts: 71 BOM
-   lines, 241 parts, all with LCSC numbers (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before
-   item 1 is done. If the board changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
+## v1.3 (current)
 
-## v1.2 on six layers (branch `36V-board-6-layer`)
-
-A new layout of v1.2 for less noise in the current readings. The circuit is v1.2's (`tools/compare_netlists.py`: no
-differences), and so are the parts list, the outline and all holes, so the firmware notes above apply unchanged.
+A new layout of v1.2 on six layers, for less noise in the current readings. The circuit is v1.2's (`tools/compare_netlists.py`: no
+differences), and so are the parts list, the outline and all holes, so the firmware notes above apply unchanged. While it was drawn it was
+called "v1.2 on six layers" (branch `36V-board-6-layer`, silkscreen `v1.2-6L`). It became v1.3 on 25 December 2026.
 
 - **Layers:** solid ground on 2 and 5 without a single track, 36 V and 3.3 V on 4, slower signals on 3. Every
   current-sense line has solid ground next to it all the way.
@@ -1252,16 +1213,42 @@ differences), and so are the parts list, the outline and all holes, so the firmw
 The comparison with the four-layer board, the table of all capacitors, what did not get better, and what is still
 unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made: `tools/six-layer/README.md`.
 
-### Still to do for the six-layer version
+### Still to do for v1.3
 
-1. Look it over in KiCad: the user did on 25 December.
-2. Checked against the housing in the CAD on 25 December, from the board file (`docs/six-layer-board.md`, "The check
-   against the housing in the CAD"): nothing touches; C28 has 0.7 mm to the collector's wall. If this version is chosen
-   over the four-layer v1.2, move C1, C28, C9 and the small parts in the CAD's board model too: it still shows v1.2's
-   part places, and the CAD cuts the housing's pockets from them.
-3. Order files: `jlcpcb/` on this branch holds this version's files.
-4. On the first board, measure what the comparison only computes: the readings with the vacuum on and off, and one
-   motor alone while watching the other's readings.
+The user looked the layout over in KiCad on 25 December, and the parts were checked against the housing in the CAD the
+same day (`docs/six-layer-board.md`, "The check against the housing in the CAD").
+
+**Before ordering**
+1. C27 and the dust collector's bolt post take up the same 0.6 mm in the CAD, as on every version so far. Slim the post or
+   move C27, unless the printed parts show that they fit.
+2. The CAD (Maslow_Mini's board model) still shows v1.2's part places, and it cuts the housing's pockets from them. Move
+   C1, C28, C9 and the small parts there. Also still open in the CAD: the board has no hole for the front bolt, and two M3
+   standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
+3. Look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC database showed no
+   figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included. LCSC's own store, whose
+   stock is separate from JLCPCB's, had 877 of U7 on 2026-12-24.
+4. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots, and ask for both to be soldered upright.
+   `jlcpcb/ORDER_NOTES.txt` has the settings and the full list. If the board changes, run `gen_jlcpcb.py` again.
+5. When it is ordered, tag that commit `hw/ucb-36v/v1.3`.
+
+**Before using a board**
+
+6. Firmware: the USART1 move, the sense constants and the board detection ("Firmware for the v1.2 and v1.3 pinout"), and
+   the fan tach on PF1 (EXTI1 + TIM2, "Vacuum fan").
+7. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
+   speed output (the user, 2026-12-23), so it goes to pin 3. From the fan's datasheet, check:
+   - the tach's pulses per revolution;
+   - that its PWM input reads 3.3 V as high;
+   - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
+8. MR30-FB plugs on the spindle motors, and the dust riser without the pockets for the motor connectors. The riser with
+   the pockets, for boards with XH connectors, is in Maslow_Mini's commit 9b22ac98. The arm cables' plugs sit on the
+   headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the board).
+
+**On the first board**
+
+9. Measure what the comparison with v1.2 only computes: the readings with the vacuum on and off, and one motor alone while
+   watching the other's readings (`#ONLY`). Computed is about 0.01 A for each ampere of the other motor; board 3, a v1.1,
+   showed 0.15. Also expected: no common offset that grows with speed, and `#GCAL` gains within a few per cent of 1.
 
 ## Tools
 
@@ -1271,7 +1258,7 @@ unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made:
 KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
 ```
 
-- `six-layer/`: how the six-layer version was made and compared (its own README).
+- `six-layer/`: how v1.3 was made from v1.2 and compared with it (its own README).
 - `v1.1_schematic.py`, `v1.1_pcb.py`: the v1.1 edits, applied to v1.0 (`$KP tools/v1.1_pcb.py .` from this
   folder). They are kept as the record of exactly what changed. They check v1.0's layout as they go, so they won't
   run a second time.

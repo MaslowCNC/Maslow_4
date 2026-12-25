@@ -6,8 +6,8 @@
 	(paper "A3")
 	(title_block
 		(title "Power supply")
-		(date "2026-12-24")
-		(rev "1.2")
+		(date "2026-12-25")
+		(rev "1.3")
 		(company "Maslow CNC")
 		(comment 1 "36 V input with soft start, 3.3 V and 12 V supplies")
 	)

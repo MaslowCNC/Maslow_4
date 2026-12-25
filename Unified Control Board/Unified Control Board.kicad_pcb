@@ -9,8 +9,8 @@
 	(paper "USLedger")
 	(title_block
 		(title "Unified Control Board 36V")
-		(date "2026-11-21")
-		(rev "1.2-6L")
+		(date "2026-12-25")
+		(rev "1.3")
 		(company "Maslow CNC")
 		(comment 1 "STM32G474 spindle drive, 36 V bus")
 	)

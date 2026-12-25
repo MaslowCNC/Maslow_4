@@ -6,8 +6,8 @@
 	(paper "A3")
 	(title_block
 		(title "Belt encoders")
-		(date "2026-12-24")
-		(rev "1.2")
+		(date "2026-12-25")
+		(rev "1.3")
 		(company "Maslow CNC")
 		(comment 1 "I2C switch and connectors for the four AS5600 belt encoders")
 	)

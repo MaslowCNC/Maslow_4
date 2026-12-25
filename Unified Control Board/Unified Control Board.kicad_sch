@@ -6,8 +6,8 @@
 	(paper "A3")
 	(title_block
 		(title "Overview")
-		(date "2026-12-24")
-		(rev "1.2")
+		(date "2026-12-25")
+		(rev "1.3")
 		(company "Maslow CNC")
 		(comment 1 "Block diagram, supplies, connectors and how to read the pages")
 	)
