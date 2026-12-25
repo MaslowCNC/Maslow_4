@@ -5,11 +5,12 @@ import pcbnew
 TO, MM = pcbnew.ToMM, pcbnew.FromMM
 
 
-def cut_off_islands(board):
+def cut_off_islands(board, net="GND", names=("GND top", "GND bottom")):
     """top / bottom GND fill islands cut off from the main GND: union-find over the GND fills (all layers), vias,
     tracks and pads, joined only where copper meets (a pad and the fill its edge touches, thermal spokes included; a
     track and the fill along it; track ends landing on pads, vias and other tracks).  The main GND is the part with the
-    most pads.  Returns (cut-off top / bottom islands, every island, keys of the islands in the main GND)."""
+    most pads.  Returns (cut-off top / bottom islands, every island, keys of the islands in the main GND).
+    net: another net than GND; names: the zones to report on, None = every zone of the net (boards with more layers)."""
     parent = {}
 
     def find(a):
@@ -22,7 +23,7 @@ def cut_off_islands(board):
         parent[find(a)] = find(c)
     isl = []
     for z in board.Zones():
-        if z.GetIsRuleArea() or z.GetNetname() != "GND":
+        if z.GetIsRuleArea() or z.GetNetname() != net:
             continue
         for L in z.GetLayerSet().Seq():
             fp_ = z.GetFilledPolysList(L)
@@ -30,7 +31,7 @@ def cut_off_islands(board):
                 one = pcbnew.SHAPE_POLY_SET(); one.AddOutline(fp_.Outline(k))
                 for h in range(fp_.HoleCount(k)):
                     one.AddHole(fp_.Hole(k, h))
-                key = ("Z", z.GetZoneName(), L, k); find(key)
+                key = ("Z", z.GetZoneName() or z.m_Uuid.AsString()[:8], L, k); find(key)
                 bb = fp_.Outline(k).BBox()
                 isl.append((key, L, one, bb))
 
@@ -39,7 +40,7 @@ def cut_off_islands(board):
     pads = []   # (key, layer, polygon)
     for fp in board.GetFootprints():
         for p in fp.Pads():
-            if p.GetNetname() != "GND":
+            if p.GetNetname() != net:
                 continue
             key = ("P", fp.GetReference(), p.GetNumber()); find(key)
             for L in p.GetLayerSet().CuStack():
@@ -58,12 +59,12 @@ def cut_off_islands(board):
                         union(key, k)
     vias = []
     for t in board.GetTracks():
-        if t.GetNetname() != "GND" or t.GetClass() != "PCB_VIA":
+        if t.GetNetname() != net or t.GetClass() != "PCB_VIA":
             continue
         key = ("T", t.m_Uuid.AsString()); find(key)
         r = t.GetWidth(pcbnew.F_Cu) // 2
         vias.append((key, t.GetPosition(), r))
-        for L in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu):
+        for L in board.GetEnabledLayers().CuStack():
             for h in hits(L, t.GetPosition(), r):
                 union(key, h)
             for pk, pl, ps in pads:
@@ -71,7 +72,7 @@ def cut_off_islands(board):
                     union(key, pk)
     segs = []
     for t in board.GetTracks():
-        if t.GetNetname() != "GND" or t.GetClass() == "PCB_VIA":
+        if t.GetNetname() != net or t.GetClass() == "PCB_VIA":
             continue
         key = ("T", t.m_Uuid.AsString()); find(key)
         L, hw, s0, s1 = t.GetLayer(), t.GetWidth() // 2, t.GetStart(), t.GetEnd()
@@ -104,7 +105,7 @@ def cut_off_islands(board):
     anchored = {k for k, l, poly, bb in isl if find(k) == main}
     out = []
     for k, l, poly, bb in isl:
-        if k not in anchored and k[1] in ("GND top", "GND bottom"):
+        if k not in anchored and (names is None or k[1] in names):
             out.append({"key": [k[1], int(l), k[3]], "layer": int(l), "area": round(poly.Area() / 1e12, 2),
                         "bbox": [round(TO(bb.GetLeft()), 2), round(TO(bb.GetTop()), 2), round(TO(bb.GetRight()), 2), round(TO(bb.GetBottom()), 2)],
                         "pads": sorted("%s.%s" % (pk[1], pk[2]) for pk in npads.get(find(k), ()))})
