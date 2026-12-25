@@ -1246,7 +1246,8 @@ differences), and so are the parts list, the outline and all holes, so the firmw
 - **After the third review (25 December):** C26, the ESP32's enable capacitor, moved 2.4 mm away from the soldered
   standoff H2: its pad stood 1.0 mm from the standoff's solder ring and pointed at it, and is 3.6 mm away now. On layer 4
   the 36 V and the 3.3 V areas keep 0.5 mm apart instead of 0.25 mm (a rule in `.kicad_dru`, read when the areas are
-  filled). Nothing else changed.
+  filled). A check of every part against the housing in the CAD followed: C7 went back to its v1.2 place (turned by
+  90°), because nearer to the fan connector it stood 0.5 mm from the dust collector's bolt post. Nothing else changed.
 
 The comparison with the four-layer board, the table of all capacitors, what did not get better, and what is still
 unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made: `tools/six-layer/README.md`.
@@ -1254,9 +1255,11 @@ unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made:
 ### Still to do for the six-layer version
 
 1. Look it over in KiCad: the user did on 25 December.
-2. If it is chosen over the four-layer v1.2: move C1, C28, C7, C9 and the small parts in the CAD's board model, and
-   check there that nothing touches the taller ones. So far they were only checked against the radii the housing needs.
-3. Order files: `jlcpcb/` on this branch holds this version's files. Not to be ordered before the check in item 2.
+2. Checked against the housing in the CAD on 25 December, from the board file (`docs/six-layer-board.md`, "The check
+   against the housing in the CAD"): nothing touches; C28 has 0.7 mm to the collector's wall. If this version is chosen
+   over the four-layer v1.2, move C1, C28, C9 and the small parts in the CAD's board model too: it still shows v1.2's
+   part places, and the CAD cuts the housing's pockets from them.
+3. Order files: `jlcpcb/` on this branch holds this version's files.
 4. On the first board, measure what the comparison only computes: the readings with the vacuum on and off, and one
    motor alone while watching the other's readings.
 

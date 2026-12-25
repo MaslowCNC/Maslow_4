@@ -7,8 +7,8 @@ and 34 resistors), and every signal track was drawn again.
 **Status: the layout is complete and passes every check a script can do. It has not been ordered or built. All numbers
 below come from the two board files. Nothing was measured on hardware. Two separate AI reviews went over an earlier
 version, and nearly everything they suggested is done; the rest is listed below. The user looked at the finished board in
-KiCad on 25 December. A third review of the finished board found no fault and led to two small changes: see "After the
-third review".**
+KiCad on 25 December. A third review of the finished board found no fault and led to two small changes, and a check
+against the housing in the CAD to a third: see "After the third review".**
 
 ## In short
 
@@ -50,7 +50,7 @@ The history is in `REVISIONS.md`.
 |---|---|---|
 | Converter ripple in all six current readings (v1.0) | converter moved away and synchronised (v1.1); its input capacitor C28 still 14 mm from the chip | C28 at 2.5 mm, C1 at 5 mm from the input diode; solid ground above and below every sense line |
 | One motor's current in the other motor's readings through shared ground | ground is a patchwork on the outer layers: 6.3 mΩ from the processor's reference to the shunts | two solid layers: 1.3 mΩ |
-| Vacuum motor noise on all readings (v1.1) | C7 and C9 at 10 and 7.5 mm from the fan connector | 3.5 and 1.2 mm |
+| Vacuum motor noise on all readings (v1.1) | C7 and C9 at 10 and 7.5 mm from the fan connector | C9 at 1.2 mm. C7 at 8.8 mm: nearer, it would stand against a post of the dust collector |
 | PWM and serial tracks beside the sense lines | 56 mm closer than 0.5 mm, the closest 0.15 mm | 1.6 mm closer than 0.5 mm, the closest 0.31 mm |
 | Sense lines straight over or under a switching track, no ground between | 25 mm | 0 |
 | Filters of motor 1 far from the processor: 16 to 23 mm of unfiltered input track | 81 mm of input tracks in all, 14 vias | 12 mm in all, no via |
@@ -130,8 +130,36 @@ housing's limits. It found no fault. Two small things were changed afterwards:
   single via carries 36 V through the 3.3 V area, or 3.3 V through the 36 V area, the usual ring of 0.2 to 0.25 mm
   around it remains, as on any board with inner layers.
 
-Nothing else changed: the same tracks, and the same 753 vias except the one in C26's ground pad. The ground and heat
-figures above were worked out again and are the same.
+The ground and heat figures above were worked out again after these changes and are the same.
+
+### The check against the housing in the CAD
+
+The same day every part of the board was checked against the housing in the CAD (Maslow_Mini): each part as a box or a
+can of its height, against the dust collector, the dust shoot and the bolts as exported from the CAD. The CAD's own
+board model was not changed: it still shows v1.2's part places.
+
+| Tall part that moved | Nearest housing part | v1.2 | six layers |
+|---|---|---|---|
+| C7 (top side, 7.7 mm tall) | the dust collector (its bolt post at (0, -23.5) is 1.4 mm away) | 1.2 mm | 1.2 mm |
+| C28 (bottom, 10.5 mm) | the collector's wall | 1.7 mm | 0.7 mm |
+| C1 (bottom, 7.7 mm) | the collector's wall | 1.8 mm | more than 2 mm |
+
+- **C7 went back to its v1.2 place**, turned by 90°. At 3.5 mm from the fan connector, where the six-layer placement
+  first had it, it stood 0.5 mm from the bolt post, which is 10 mm across from 3 mm above the board. Now it is 8.8 mm from
+  the connector. That should cost nothing: C9, the small capacitor for the fast edges, stays 1.2 mm from the connector,
+  and C7 reaches it over the 36 V layer and two ground layers.
+- **C28's base comes within 0.7 mm of the collector's wall** at one corner; its can has 1.8 mm. Small parts at the
+  board's edge are as close to that wall (R120 0.7 mm, C33 0.9 mm).
+- **The rear motors** pass below C28 and C1 with room: the end of the higher motor is 13.8 mm below the board, 3.3 mm
+  below the end of a 10.5 mm can, and the tabs that reach higher sit near the motor's middle, 9 mm or more inside the
+  circle on which C28 and C1 stand.
+- **No other part that moved** comes closer than 0.5 mm to the housing. C26 and C9 have more than 2 mm.
+
+Seen on the way, and the same on v1.2 and v1.1: C27, the 330 µF capacitor on the top side, overlaps that bolt post by
+0.6 mm in the CAD. Either the printed post is slimmer there, or the two already press on each other.
+
+Apart from C26, C7 and the wider gap, nothing changed: the same tracks, and the same 753 vias except those in C26's and
+C7's pads.
 
 ## Cost
 
@@ -155,7 +183,7 @@ The distance is measured from the edge of the capacitor's pad to the edge of the
 |---|---|---|---|---|---|---|
 | C1 | 22µF/63V | 36 V bulk at the converter input | `D1.2` | 16.0 | 5.2 | moved |
 | C5 | 100nF/100V | HF bypass of C27 | `C27.1` | 0.0 ↕ | same | stays: sits on the bulk capacitor it relieves |
-| C7 | 22µF/63V | reservoir for the fan | `CN10.2` | 10.3 | 3.5 | moved |
+| C7 | 22µF/63V | reservoir for the fan | `CN10.2` | 10.3 | 8.8 | turned only: 3.5 mm from the connector it stood 0.5 mm from the dust collector's bolt post (CAD) |
 | C8 | 1µF/25V | ADC filter BR | `U8.7` | 2.4 ↕ | 0.0 ↕ | moved |
 | C9 | 100nF/100V | HF bypass at the fan | `CN10.2` | 7.5 | 1.2 | moved |
 | C10 | 22µF/63V | 36 V bulk, left neck | `Q24.5` | 12.8 ↕ | same | stays: at the narrow neck, where the 36 V path is longest; the room nearer to the transistors is taken by a motor phase |

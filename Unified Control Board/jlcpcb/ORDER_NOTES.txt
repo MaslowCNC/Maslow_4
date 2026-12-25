@@ -4,11 +4,11 @@ branch 36V-board-6-layer. The four-layer v1.2's files are on branch 36V-board-v1
 36V-board-v1.1, v1.0's at tag hw/ucb-36v/v1.0. Do not mix them: 84 parts stand in other places here.
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
-DO NOT ORDER YET (details: REVISIONS.md, "Still to do for the six-layer version")
-  The user looked at the layout in KiCad on 2026-12-25, and a third review led to two small changes (C26 away from
-  the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4). These files have both.
-  Still open: the tall capacitors that moved (C1, C28, C7, C9) against the housing and the motors, in the CAD.
-  If that changes the board, run the generator again.
+NOT ORDERED YET (details: REVISIONS.md, "Still to do for the six-layer version")
+  The user looked at the layout in KiCad on 2026-12-25. A third review and a check against the housing in the CAD
+  led to three small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
+  v1.2's place, clear of the dust collector's bolt post). These files have all three.
+  Whether this version or the four-layer v1.2 is ordered is not decided. If the board changes, run the generator again.
 
 FILES
   UnifiedControlBoard_Gerbers.zip    -> PCB quote page (gerbers + PTH/NPTH drill)
