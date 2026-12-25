@@ -168,6 +168,8 @@ board model was not changed: it still shows v1.2's part places.
 Apart from C26, C7, C27 and the wider gap, nothing changed: the same tracks, and the same vias except those in the pads of
 these three and C5's ground via, which made room for C27's plus pad (0.3 mm). C27 has 12 vias now, not 10.
 
+The gold decoration added after that (`REVISIONS.md`, v1.3) is openings in the coating only. It changes no copper.
+
 ## Cost
 
 JLCPCB's quote page on 24 December 2026, bare boards, 102 x 122 mm, 1.6 mm, ENIG, without assembly and shipping:

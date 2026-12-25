@@ -7,7 +7,8 @@ Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" 
 NOT ORDERED YET (details: REVISIONS.md, "Still to do for v1.3")
   The user looked at the layout in KiCad on 2026-12-25. A third review and a check against the housing in the CAD
   led to four small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
-  v1.2's place, clear of the dust collector's bolt post; C27 1.5 mm further from that post). These files have all four.
+  v1.2's place, clear of the dust collector's bolt post; C27 1.5 mm further from that post). These files have all four,
+  and the gold decoration of the same day on both sides.
   If the board changes, run the generator again.
 
 FILES
@@ -17,6 +18,10 @@ FILES
   UnifiedControlBoard_JLCPCB.zip     -> all of the above in one archive
 
 PCB SETTINGS
+  Colour: BLACK, white silkscreen. Finish: ENIG. The decoration needs both: it is openings in the black over ground copper.
+  Remark for the maker: the openings (scrolls, border lines, "MASLOW", both sides) are wanted, exactly as drawn.
+  Gold area with the pads: 29.8 % of the board, both sides added (JLCPCB charges extra above 30 %).
+  Mark on PCB: remove it, or their order number is printed somewhere on the decoration.
   Layers: 6. Order in the stack: F.Cu, In1.Cu (GND), In2.Cu (signals), In3.Cu (36 V, 3V3, 3V3A), In4.Cu (GND), B.Cu
   Stack: JLC06161H-3313, thickness 1.6 mm, outer copper 1 oz, inner copper 0.5 oz
   Size: 101.58 x 122.10 mm board outline (111.58 x 122.10 mm with JLCPCB's 5 mm edge rails left and right)

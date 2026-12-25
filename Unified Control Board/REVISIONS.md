@@ -12,7 +12,7 @@ changes with it.
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | commit 94d0de994 (branch `36V-board-v1.1`) | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
 | v1.2 | commit 8ceb44b15 | Never ordered: v1.3 replaced it. Four layers. Against v1.1: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; the schematic redrawn as nine pages (`docs/schematic.pdf`); DRC and ERC clean |
-| **v1.3** | **this folder, on `Maslow-Main`** | The current version. v1.2's circuit, parts, connectors, outline and holes on six layers: two solid ground layers, every capacitor's place reviewed (50 of 87 moved), every signal track drawn again. The silkscreen says `v1.3`. Checked by script and by three AI reviews, looked at in KiCad by the user and checked against the housing in the CAD (25 December 2026). Not ordered, nothing measured. Comparison with v1.2: `docs/six-layer-board.md`. `jlcpcb/` holds its order files |
+| **v1.3** | **this folder, on `Maslow-Main`** | The current version. v1.2's circuit, parts, connectors, outline and holes on six layers: two solid ground layers, every capacitor's place reviewed (50 of 87 moved), every signal track drawn again. The silkscreen says `v1.3`. Black, with gold scrolls and the name on both sides. Checked by script and by three AI reviews, looked at in KiCad by the user and checked against the housing in the CAD (25 December 2026). Not ordered, nothing measured. Comparison with v1.2: `docs/six-layer-board.md`. `jlcpcb/` holds its order files |
 
 To open an older revision without touching your checkout:
 
@@ -1212,6 +1212,16 @@ called "v1.2 on six layers" (branch `36V-board-6-layer`, silkscreen `v1.2-6L`). 
 - **C27 moved 1.5 mm (25 December, the user's wish).** In the CAD its can and that bolt post took up the same 0.6 mm, as on
   every version before. It stands at (10.6, -20.7) now, 0.96 mm from the post and 0.95 mm from the ring of the printed inner
   wall. Its vias and C5's ground via moved with it. Nothing else changed.
+- **Gold decoration (25 December, the user's wish), in the style of old Singer sewing machines.** Scrolls, border lines and
+  "MASLOW" on both sides. They are openings in the coating over ground copper that is there anyway, so the board has to be
+  **black with an ENIG finish**: the gold is the ENIG. No copper, part, hole or printed text changed.
+  - In KiCad it is one locked group per side, "Gold decoration, top side" (243 pieces) and "Gold decoration, underside"
+    (251), on F.Mask and B.Mask.
+  - Distances: 0.3 mm to any other copper, 0.5 mm to open pads, 1 mm to 36 V and motor pads, 1.5 mm to hand-soldered pads.
+    Nothing in the antenna's keep-out, nor where the motor and the dust riser sit on the underside.
+  - After any change on the outer layers run `tools/v1.3_gold_check.py`, and delete or redraw the pieces in the way.
+  - 488 mm² on top and 573 mm² on the underside, 29.8 % of the board with the pads. JLCPCB charges extra above 30 %.
+  - The middle of the top side is the floor of the dust channel: expect the gold to wear there.
 
 The comparison with the four-layer board, the table of all capacitors, what did not get better, and what is still
 unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made: `tools/six-layer/README.md`.
@@ -1254,13 +1264,15 @@ same day (`docs/six-layer-board.md`, "The check against the housing in the CAD")
 
 ## Tools
 
-`tools/` holds the scripts that made and checked v1.1. They need KiCad 10's Python:
+`tools/` holds the scripts that made and checked the boards, v1.1's first. They need KiCad 10's Python:
 
 ```bash
 KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
 ```
 
 - `six-layer/`: how v1.3 was made from v1.2 and compared with it (its own README).
+- `v1.3_gold_check.py`: checks that the gold decoration keeps its distances (a few seconds). KiCad's DRC reports only an opening
+  that uncovers two nets.
 - `v1.1_schematic.py`, `v1.1_pcb.py`: the v1.1 edits, applied to v1.0 (`$KP tools/v1.1_pcb.py .` from this
   folder). They are kept as the record of exactly what changed. They check v1.0's layout as they go, so they won't
   run a second time.
