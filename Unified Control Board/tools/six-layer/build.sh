@@ -3,7 +3,9 @@
 #   placement  plan/placement.json   where every moved capacitor and resistor goes
 #   planes     mk6.py, mk6b.py       layers, copper areas, fixed vias
 #   tracks     routes.txt            the routed result; "route" routes again instead (8 cores, some minutes)
-#   last       pour6.py, stitch6.py  wide copper for the motor phases, extra ground vias
+#   last       pour6.py, stitch6.py  wide copper for the motor phases, extra ground vias (stitch.txt; "route" finds them again)
+#   fill       kicad-cli             the last fill runs inside the project, so that the project's own rules
+#                                    (.kicad_dru: 0.5 mm between 36 V and 3.3 V on layer 4) shape the copper
 # The result is WORKDIR/project/, with the rule check in WORKDIR/drc.json.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); BOARD="Unified Control Board"; REPO=$(cd "$HERE" && git rev-parse --show-toplevel)
@@ -30,9 +32,9 @@ python3 -c "import json;json.dump(sorted(k for k in json.load(open('plan/placeme
 kp silkfix.py step3.kicad_pcb step4.kicad_pcb moved.json --bl
 kp pour6.py step4.kicad_pcb step5.kicad_pcb
 kp fill6.py step5.kicad_pcb step6.kicad_pcb
-kp stitch6.py step6.kicad_pcb step7.kicad_pcb 6
+if [ "$2" = route ]; then kp stitch6.py step6.kicad_pcb step7.kicad_pcb 6; else kp stitch6.py step6.kicad_pcb step7.kicad_pcb 6 "$HERE/stitch.txt"; fi
 kp fill6.py step7.kicad_pcb step8.kicad_pcb
 mkdir -p project; cp -R "$HERE/../../"*.kicad_sch "$HERE/../../"*.kicad_sym "$HERE/../../"*.pretty "$HERE/../../"*-lib-table "$HERE/../../$BOARD.kicad_pro" "$HERE/../../$BOARD.kicad_dru" project/
 python3 final6.py step8.kicad_pcb "project/$BOARD.kicad_pcb"
-"$KICAD/MacOS/kicad-cli" pcb drc --format json --severity-all --schematic-parity -o drc.json "project/$BOARD.kicad_pcb" 2>&1 | grep -v -i "fontconfig\|^$" | tail -2
+"$KICAD/MacOS/kicad-cli" pcb drc --refill-zones --save-board --format json --severity-all --schematic-parity -o drc.json "project/$BOARD.kicad_pcb" 2>&1 | grep -v -i "fontconfig\|^$" | tail -2
 python3 sumdrc.py drc.json

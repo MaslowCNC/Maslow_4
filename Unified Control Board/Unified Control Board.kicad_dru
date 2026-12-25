@@ -36,3 +36,11 @@
 (rule "C60 GND pad spokes"
 	(constraint min_resolved_spokes 1)
 	(condition "A.memberOfFootprint('C60')"))
+
+# Layer 4 holds 36 V right beside 3.3 V. A bridge between them would destroy every logic chip, so the two copper areas
+# keep 0.5 mm apart there (0.25 mm would pass the other rules). The areas are filled with this rule, so fill them
+# inside the project (KiCad itself, or kicad-cli as build.sh does), not on a copy without this file.
+(rule "36 V to 3.3 V areas on layer 4"
+	(layer "In3.Cu")
+	(constraint clearance (min 0.5mm))
+	(condition "A.Type == 'Zone' && B.Type == 'Zone' && ((A.NetName == 'VCC' && B.NetName == '3V3*') || (A.NetName == '3V3*' && B.NetName == 'VCC'))"))

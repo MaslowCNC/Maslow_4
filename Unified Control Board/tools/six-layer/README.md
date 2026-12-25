@@ -13,10 +13,14 @@ repeat to the last digit. macOS with KiCad 10; no other Python packages than KiC
 | Router for the three signal layers | `route.cpp`; its result is `routes.txt` |
 | Tracks onto the board, labels, layer stack | `import6.py`, `silkfix.py`, `final6.py` |
 | Wide copper around the motor phase tracks | `pour6.py` |
-| Extra ground vias where a ground fill is more than 6 mm from one | `stitch6.py` |
+| Extra ground vias where a ground fill is more than 6 mm from one | `stitch6.py`; `stitch.txt` holds the 60 it found, so that a small change elsewhere does not move them |
+| The last fill of all copper | `kicad-cli`, inside the finished project: `.kicad_dru` holds a rule that shapes copper (0.5 mm between the 36 V and the 3.3 V area on layer 4). Filled on a copy without that file, the gap falls back to 0.25 mm |
 
 To move something: change `plan/placement.json`, then `build.sh WORKDIR route`. That routes again on eight cores and takes
-some minutes. If something in KiCad was changed by hand, these scripts would undo it: from then on work in KiCad.
+some minutes, and it finds the extra ground vias again. A small move can also be made by hand, which leaves every other
+track where it is: change the part's line in `plan/placement.json` and the lines of its nets in `routes.txt` (`R` name and
+net, `P` points as layer x y class with layers 0 top, 1 layer 3, 2 bottom, `V` vias), then `build.sh WORKDIR`. C26 was
+moved that way after the third review. If something in KiCad was changed by hand, these scripts would undo it: from then on work in KiCad.
 
 Measuring (all read-only, KiCad's Python unless noted):
 

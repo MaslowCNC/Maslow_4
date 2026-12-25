@@ -1,4 +1,5 @@
-# stitch6.py in.kicad_pcb out.kicad_pcb [reach mm] : extra ground vias where the ground fill of a layer is far from one
+# stitch6.py in.kicad_pcb out.kicad_pcb [reach mm] [vias.txt] : extra ground vias where the ground fill of a layer is far from one.
+# With vias.txt (x y per line) it places exactly those and does not search.
 import pcbnew,sys,math,numpy as np
 MM=1e6; b=pcbnew.LoadBoard(sys.argv[1]); REACH=float(sys.argv[3]) if len(sys.argv)>3 else 6.0; ST=.2; X0,Y0,X1,Y1=-52,-46,52,78; NX,NY=int((X1-X0)/ST),int((Y1-Y0)/ST)
 F,I2,B=pcbnew.F_Cu,pcbnew.In2_Cu,pcbnew.B_Cu; ERR=int(.01*MM); OUT=pcbnew.ERROR_OUTSIDE; RND=pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS
@@ -71,7 +72,12 @@ def need():
             dl[ys,xs]=q
         w+=(gnd[l]&(dl>REACH)); pd[l]=dl
     return w,pd
-for step in range(60):
+FIXED=sys.argv[4] if len(sys.argv)>4 else None
+if FIXED:
+    new=[tuple(float(v) for v in l.split()[:2]) for l in open(FIXED) if l.strip() and not l.startswith('#')]
+    bad=[p for p in new if block[int((p[1]-Y0)/ST),int((p[0]-X0)/ST)]]
+    if bad: print('fixed ground vias that now stand on other copper:',bad)
+for step in range(0 if FIXED else 60):
     w,pd=need()
     if w.sum()*ST*ST<1.5: break
     # candidate that serves the most far copper within 4 mm on layers where the candidate itself is ground

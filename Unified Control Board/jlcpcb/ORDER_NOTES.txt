@@ -5,7 +5,9 @@ branch 36V-board-6-layer. The four-layer v1.2's files are on branch 36V-board-v1
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
 DO NOT ORDER YET (details: REVISIONS.md, "Still to do for the six-layer version")
-  Look over the layout in KiCad first. So far no person has checked it, only scripts and two AI reviews.
+  The user looked at the layout in KiCad on 2026-12-25, and a third review led to two small changes (C26 away from
+  the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4). These files have both.
+  Still open: the tall capacitors that moved (C1, C28, C7, C9) against the housing and the motors, in the CAD.
   If that changes the board, run the generator again.
 
 FILES
@@ -20,7 +22,7 @@ PCB SETTINGS
   Size: 101.58 x 122.10 mm board outline (111.58 x 122.10 mm with JLCPCB's 5 mm edge rails left and right)
   Min track/space: 0.15 / 0.15 mm on the whole board (checked; the four-layer v1.2 goes down to 0.1 mm)
   Vias: 0.5 / 0.3 mm and 0.6 / 0.3 mm (753 vias)
-  Via covering: Epoxy filled & capped -- needed: 468 vias are centred in 287 SMD pads. Included with six layers.
+  Via covering: Epoxy filled & capped -- needed: 468 vias are centred in 286 SMD pads. Included with six layers.
 
 ASSEMBLY SETTINGS
   Type: Standard PCBA, BOTH sides

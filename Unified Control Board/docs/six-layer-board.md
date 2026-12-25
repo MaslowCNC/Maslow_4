@@ -5,8 +5,10 @@ the outline and every hole are the same as on v1.2. Two copper layers were added
 and 34 resistors), and every signal track was drawn again.
 
 **Status: the layout is complete and passes every check a script can do. It has not been ordered or built. All numbers
-below come from the two board files. Nothing was measured on hardware. Two separate AI reviews went over the version
-before this one, and nearly everything they suggested is done; the rest is listed below. No person has looked at it yet.**
+below come from the two board files. Nothing was measured on hardware. Two separate AI reviews went over an earlier
+version, and nearly everything they suggested is done; the rest is listed below. The user looked at the finished board in
+KiCad on 25 December. A third review of the finished board found no fault and led to two small changes: see "After the
+third review".**
 
 ## In short
 
@@ -33,7 +35,7 @@ before this one, and nearly everything they suggested is done; the rest is liste
 | 1, top | 1 oz | parts, short tracks, motor phases, ground fill |
 | 2 | ½ oz | **solid ground, no tracks** |
 | 3 | ½ oz | slower signals: PWM, gate lines, serial, buttons; ground fill between them |
-| 4 | ½ oz | 36 V in front and under the motor stages, 3.3 V behind, a separate piece (3V3A) under the analog corner of U20; no tracks |
+| 4 | ½ oz | 36 V in front and under the motor stages, 3.3 V behind, a separate piece (3V3A) under the analog corner of U20; no tracks; 0.5 mm between the 36 V and the 3.3 V area |
 | 5 | ½ oz | **solid ground, no tracks** |
 | 6, bottom | 1 oz | motor stages, current-sense lines, parts, motor phases, ground fill |
 
@@ -60,7 +62,7 @@ The history is in `REVISIONS.md`.
 
 | | v1.2, four layers | six layers |
 |---|---|---|
-| All signal tracks | 5,166 mm | 4,123 mm |
+| All signal tracks | 5,166 mm | 4,126 mm |
 | ... compared with the shortest possible | 23 % longer | 2 % longer |
 | Narrowest track and gap | 0.1 mm (2 m of tracks) | 0.15 mm |
 | PWM tracks | 713 mm, 41 vias | 570 mm, 37 vias |
@@ -71,7 +73,7 @@ The history is in `REVISIONS.md`.
 | VSSA to the motor shunts | 6.3 mΩ | 1.3 mΩ |
 | 36 V from the switch to the motor stages | 5.4 to 6.7 mΩ | 5.1 to 5.9 mΩ |
 | 36 V to the belt motor drivers U2 / U5 | 4.8 / 3.4 mΩ | 2.8 / 2.5 mΩ |
-| 3.3 V to the ESP32 / to U20 | 10.5 / 23.4 mΩ | 6.9 / 8.7 mΩ |
+| 3.3 V to the ESP32 / to U20 | 10.5 / 23.4 mΩ | 7.1 / 8.8 mΩ |
 | 12 V gate supply to U21 / U22 | 197 / 222 mΩ | 85 / 97 mΩ |
 | Motor phases, transistor to connector | 18.4 to 27.5 mΩ | 10.6 to 16.5 mΩ |
 | Heat lost in the copper with both spindle motors held at 8 A | 5.9 W | 3.6 W |
@@ -105,12 +107,31 @@ shunts and works out what that adds to the readings. Lengths, distances and resi
   7 mm (3 mm). The estimate is spikes of about 0.2 V, too small to switch either one.
 - **One of the two USB lines still changes layers**, as on v1.2, and they are 1 mm different in length. The ESP32's USB
   is slow (12 Mbit/s), so it will work, but it is not the textbook way.
-- **C26 and C42 stand closer to the soldered standoff H2 than on v1.2:** 4.3 and 4.9 mm from the middle of its hole
-  instead of 11.6 and 7.7. They moved to the ESP32 pins they serve. If the board bends at the standoff, small ceramic
-  capacitors near it can crack.
+- **C42 stands closer to the soldered standoff H2 than on v1.2:** 4.9 mm from the middle of its hole instead of 7.7,
+  which is 1.6 mm from the standoff's solder ring. It moved to the ESP32 pin it serves. If the board bends at the
+  standoff, small ceramic capacitors near it can crack; C42 lies sideways to the standoff, the safer way round. C26
+  stood closer still and pointed at the standoff: it was moved away after the third review.
 - **C123, the boot capacitor of motor 2's phase C, still reaches its phase over 7 mm of track and two vias.** The gate
   resistors are 15 Ω, so this should not matter.
 - **The notes of the rule check** are nearly all old ones: library versions, texts, labels over copper.
+
+## After the third review
+
+A third review on 25 December went over the finished board: every layer and every critical area by eye, the rule
+check again after filling all copper anew, the order files made a second time (identical), and every part against the
+housing's limits. It found no fault. Two small things were changed afterwards:
+
+- **C26, the ESP32's enable capacitor, moved 2.4 mm away from the soldered standoff H2.** Its pad stood 1.0 mm from the
+  standoff's solder ring and pointed straight at it, the direction in which a bending board cracks ceramic capacitors.
+  A cracked C26 could hold the ESP32 in reset. It is 3.6 mm from the ring now and reaches pin 3 over 3.9 mm of track.
+- **On layer 4 the 36 V area and the 3.3 V area keep 0.5 mm apart**, not 0.25 mm, along the 136 mm where they meet. A
+  bridge there is the one defect that would destroy every logic chip. The rule is in `.kicad_dru` and shapes the copper
+  when the areas are filled. It costs 35 mm² of the 3.3 V area: 3.3 V to the ESP32 has 7.1 instead of 6.9 mΩ. Where a
+  single via carries 36 V through the 3.3 V area, or 3.3 V through the 36 V area, the usual ring of 0.2 to 0.25 mm
+  around it remains, as on any board with inner layers.
+
+Nothing else changed: the same tracks, and the same 753 vias except the one in C26's ground pad. The ground and heat
+figures above were worked out again and are the same.
 
 ## Cost
 
@@ -148,7 +169,7 @@ The distance is measured from the edge of the capacitor's pad to the edge of the
 | C23 | 10µF/25V | converter output | `L1.2` | 0.8 | same | stays: right at the coil |
 | C24 | 22pF/50V | USB D+ | `U8.14` | 4.5 | 0.6 | moved |
 | C25 | 22pF/50V | USB D- | `U8.13` | 6.4 | 0.6 | moved |
-| C26 | 1µF/25V | ESP32 enable delay | `U8.3` | 6.6 ↕ | 0.0 ↕ | moved |
+| C26 | 1µF/25V | ESP32 enable delay | `U8.3` | 6.6 ↕ | 1.7 ↕ | moved; kept 3.6 mm clear of the standoff H2 |
 | C27 | 330µF/50V | 36 V bulk, front | `Q1.2` | 5.6 | same | stays: at the input, behind the switch; the 36 V layer does the rest |
 | C28 | 220µF/50V | converter input bulk | `U9.2` | 14.2 | 2.5 | moved |
 | C29 | 12nF/50V | compensation | `R31.2` | 0.6 | 0.5 | moved |
