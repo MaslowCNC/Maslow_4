@@ -1,14 +1,13 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
 Generated 2026-12-25 from Unified Control Board.kicad_pcb (KiCad 10): v1.3, SIX LAYERS (silkscreen "v1.3").
 Older versions' files: v1.2 (four layers, never ordered) in commit 8ceb44b15, v1.1 (ordered in Nov 2026) in commit
-94d0de994, v1.0 at tag hw/ucb-36v/v1.0. Do not mix them: 84 parts stand in other places here than on v1.2.
+94d0de994, v1.0 at tag hw/ucb-36v/v1.0. Do not mix them: 85 parts stand in other places here than on v1.2.
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
 NOT ORDERED YET (details: REVISIONS.md, "Still to do for v1.3")
   The user looked at the layout in KiCad on 2026-12-25. A third review and a check against the housing in the CAD
-  led to three small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
-  v1.2's place, clear of the dust collector's bolt post). These files have all three.
-  Open: C27 and that bolt post take up the same 0.6 mm in the CAD, as on every version. Slim the post or move C27.
+  led to four small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
+  v1.2's place, clear of the dust collector's bolt post; C27 1.5 mm further from that post). These files have all four.
   If the board changes, run the generator again.
 
 FILES
@@ -22,8 +21,8 @@ PCB SETTINGS
   Stack: JLC06161H-3313, thickness 1.6 mm, outer copper 1 oz, inner copper 0.5 oz
   Size: 101.58 x 122.10 mm board outline (111.58 x 122.10 mm with JLCPCB's 5 mm edge rails left and right)
   Min track/space: 0.15 / 0.15 mm on the whole board (checked; the four-layer v1.2 goes down to 0.1 mm)
-  Vias: 0.5 / 0.3 mm and 0.6 / 0.3 mm (753 vias)
-  Via covering: Epoxy filled & capped -- needed: 468 vias are centred in 286 SMD pads. Included with six layers.
+  Vias: 0.5 / 0.3 mm and 0.6 / 0.3 mm (755 vias)
+  Via covering: Epoxy filled & capped -- needed: 470 vias are centred in 286 SMD pads. Included with six layers.
 
 ASSEMBLY SETTINGS
   Type: Standard PCBA, BOTH sides

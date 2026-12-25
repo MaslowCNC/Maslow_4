@@ -1,5 +1,6 @@
 # isl6.py board net[,net...] : pieces of copper fill that no copper joins to the rest of their net, on every layer (KiCad Python)
-import pcbnew,sys
+import pcbnew,sys,os
+sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'..'))
 from gndislands import cut_off_islands
 b=pcbnew.LoadBoard(sys.argv[1])
 for n in sys.argv[2].split(','):

@@ -1196,19 +1196,22 @@ called "v1.2 on six layers" (branch `36V-board-6-layer`, silkscreen `v1.2-6L`). 
 
 - **Layers:** solid ground on 2 and 5 without a single track, 36 V and 3.3 V on 4, slower signals on 3. Every
   current-sense line has solid ground next to it all the way.
-- **Capacitors:** each of the 87 was checked against the pin it serves. 50 moved (C162 only turned round), with 34
+- **Capacitors:** each of the 87 was checked against the pin it serves. 51 moved (C162 only turned round), with 34
   small resistors. C54 now serves the SD card chip and C56 the ESP32. Their schematic notes say so.
 - **Tracks:** all signals routed again, 45° and 90° only.
 - **Motor phases:** the 1.4 mm tracks sit in pours now, about 40 % less resistance. `tools/six-layer/pour6.py` makes them
   after routing.
 - **Rules:** `.kicad_dru` lets only the spindle phases have thin taps and warns below 1.4 mm on motor nets. The rule for
   the MP6541A, which is not on this board, is gone.
-- **Vias:** 753, many of them in pads. They must be filled and capped, which JLCPCB includes with six layers.
+- **Vias:** 755, many of them in pads. They must be filled and capped, which JLCPCB includes with six layers.
 - **After the third review (25 December):** C26, the ESP32's enable capacitor, moved 2.4 mm away from the soldered
   standoff H2: its pad stood 1.0 mm from the standoff's solder ring and pointed at it, and is 3.6 mm away now. On layer 4
   the 36 V and the 3.3 V areas keep 0.5 mm apart instead of 0.25 mm (a rule in `.kicad_dru`, read when the areas are
   filled). A check of every part against the housing in the CAD followed: C7 went back to its v1.2 place (turned by
-  90°), because nearer to the fan connector it stood 0.5 mm from the dust collector's bolt post. Nothing else changed.
+  90°), because nearer to the fan connector it stood 0.5 mm from the dust collector's bolt post.
+- **C27 moved 1.5 mm (25 December, the user's wish).** In the CAD its can and that bolt post took up the same 0.6 mm, as on
+  every version before. It stands at (10.6, -20.7) now, 0.96 mm from the post and 0.95 mm from the ring of the printed inner
+  wall. Its vias and C5's ground via moved with it. Nothing else changed.
 
 The comparison with the four-layer board, the table of all capacitors, what did not get better, and what is still
 unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made: `tools/six-layer/README.md`.
@@ -1219,34 +1222,33 @@ The user looked the layout over in KiCad on 25 December, and the parts were chec
 same day (`docs/six-layer-board.md`, "The check against the housing in the CAD").
 
 **Before ordering**
-1. C27 and the dust collector's bolt post take up the same 0.6 mm in the CAD, as on every version so far. Slim the post or
-   move C27, unless the printed parts show that they fit.
-2. The CAD (Maslow_Mini's board model) still shows v1.2's part places, and it cuts the housing's pockets from them. Move
-   C1, C28, C9 and the small parts there. Also still open in the CAD: the board has no hole for the front bolt, and two M3
-   standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
-3. Look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC database showed no
+1. The CAD (Maslow_Mini's board model) still shows v1.2's part places, and it cuts the housing's pockets from them. Move
+   C1, C7, C9, C27, C28 and the small parts there. The inner wall's notch beside C27 comes from C27's place there: the
+   wall as it is now fits this board, so nothing has to be printed again for C27. Also still open in the CAD: the board
+   has no hole for the front bolt, and two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
+2. Look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC database showed no
    figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included. LCSC's own store, whose
    stock is separate from JLCPCB's, had 877 of U7 on 2026-12-24.
-4. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots, and ask for both to be soldered upright.
+3. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots, and ask for both to be soldered upright.
    `jlcpcb/ORDER_NOTES.txt` has the settings and the full list. If the board changes, run `gen_jlcpcb.py` again.
-5. When it is ordered, tag that commit `hw/ucb-36v/v1.3`.
+4. When it is ordered, tag that commit `hw/ucb-36v/v1.3`.
 
 **Before using a board**
 
-6. Firmware: the USART1 move, the sense constants and the board detection ("Firmware for the v1.2 and v1.3 pinout"), and
+5. Firmware: the USART1 move, the sense constants and the board detection ("Firmware for the v1.2 and v1.3 pinout"), and
    the fan tach on PF1 (EXTI1 + TIM2, "Vacuum fan").
-7. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
+6. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
    speed output (the user, 2026-12-23), so it goes to pin 3. From the fan's datasheet, check:
    - the tach's pulses per revolution;
    - that its PWM input reads 3.3 V as high;
    - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
-8. MR30-FB plugs on the spindle motors, and the dust riser without the pockets for the motor connectors. The riser with
+7. MR30-FB plugs on the spindle motors, and the dust riser without the pockets for the motor connectors. The riser with
    the pockets, for boards with XH connectors, is in Maslow_Mini's commit 9b22ac98. The arm cables' plugs sit on the
    headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the board).
 
 **On the first board**
 
-9. Measure what the comparison with v1.2 only computes: the readings with the vacuum on and off, and one motor alone while
+8. Measure what the comparison with v1.2 only computes: the readings with the vacuum on and off, and one motor alone while
    watching the other's readings (`#ONLY`). Computed is about 0.01 A for each ampere of the other motor; board 3, a v1.1,
    showed 0.15. Also expected: no common offset that grows with speed, and `#GCAL` gains within a few per cent of 1.
 
