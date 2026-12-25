@@ -1,29 +1,26 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
-Generated 2026-12-24 from Unified Control Board.kicad_pcb (KiCad 10), board revision v1.2 with the MR30 motor
-connectors, C49 on the bottom side and the 10 mOhm shunts, branch 36V-board-v1.2
-(v1.1's files, ordered in Nov 2026, are on branch 36V-board-v1.1; v1.0's are at tag hw/ucb-36v/v1.0)
+Generated 2026-12-25 from Unified Control Board.kicad_pcb (KiCad 10), v1.2 ON SIX LAYERS (silkscreen "v1.2-6L"),
+branch 36V-board-6-layer. The four-layer v1.2's files are on branch 36V-board-v1.2, v1.1's (ordered in Nov 2026) on
+36V-board-v1.1, v1.0's at tag hw/ucb-36v/v1.0. Do not mix them: 84 parts stand in other places here.
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
-DO NOT ORDER YET (details: REVISIONS.md, "Still to do for v1.2")
-  Look over the layout in KiCad first (item 1 there). So far it was only checked by script.
+DO NOT ORDER YET (details: REVISIONS.md, "Still to do for the six-layer version")
+  Look over the layout in KiCad first. So far no person has checked it, only scripts and two AI reviews.
   If that changes the board, run the generator again.
 
 FILES
   UnifiedControlBoard_Gerbers.zip    -> PCB quote page (gerbers + PTH/NPTH drill)
   UnifiedControlBoard_BOM_JLCPCB.csv -> PCB Assembly: BOM (71 lines, one per LCSC part, 241 parts)
-  UnifiedControlBoard_CPL_JLCPCB.csv -> PCB Assembly: CPL / pick-and-place (241 parts: 70 top, 171 bottom)
+  UnifiedControlBoard_CPL_JLCPCB.csv -> PCB Assembly: CPL / pick-and-place (241 parts: 79 top, 162 bottom)
   UnifiedControlBoard_JLCPCB.zip     -> all of the above in one archive
 
 PCB SETTINGS
-  Layers: 4 (F.Cu GND pour / In1.Cu VCC 36 V / In2.Cu 3V3, with GND islands under the motor stages and the
-    3V3 buck / B.Cu GND pour)
-  Thickness: 1.6 mm, outer copper 1 oz
+  Layers: 6. Order in the stack: F.Cu, In1.Cu (GND), In2.Cu (signals), In3.Cu (36 V, 3V3, 3V3A), In4.Cu (GND), B.Cu
+  Stack: JLC06161H-3313, thickness 1.6 mm, outer copper 1 oz, inner copper 0.5 oz
   Size: 101.58 x 122.10 mm board outline (111.58 x 122.10 mm with JLCPCB's 5 mm edge rails left and right)
-  Min track/space: 0.1 / 0.1 mm (Fine net class: MCU, logic, sense and I2C nets);
-    0.15 / 0.15 mm elsewhere; plane pours (GND, 3V3, VCC) 0.25 mm clearance
-  Vias: 0.6 / 0.3 mm (586 vias)
-  Via covering: Epoxy filled & capped -- 110 vias are centred in 51 SMD pads (current-sense filter
-    caps on the top side over their node vias, driver exposed pads, regulator thermal pad, FET drain pads)
+  Min track/space: 0.15 / 0.15 mm on the whole board (checked; the four-layer v1.2 goes down to 0.1 mm)
+  Vias: 0.5 / 0.3 mm and 0.6 / 0.3 mm (753 vias)
+  Via covering: Epoxy filled & capped -- needed: 468 vias are centred in 287 SMD pads. Included with six layers.
 
 ASSEMBLY SETTINGS
   Type: Standard PCBA, BOTH sides
@@ -45,16 +42,11 @@ CHECK BEFORE CONFIRMING
     store, whose stock is separate, had 877 on 2026-12-24. The new
     parts: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C) 9740; on
     2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
-  - The pads nearest to the board edge: SW3 and USB1 0.53 mm, SW2 0.56, Q1 0.61, C166 0.64, SW1 0.67 mm.
+  - The pads nearest to the board edge: USB1 0.52 mm, SW3 0.53, SW2 0.56, SW1 0.58, Q1 0.60, C166 0.64, C24 0.68 mm.
 
-DESIGN STATUS (v1.2)
-  DRC with schematic parity: 0 errors, 0 unconnected, nothing dangling. 171 warnings: thin phase taps
-  and FET drain stubs (inside pours), library-version notices, silkscreen overlaps. ERC: nothing.
-  The schematic was redrawn on 2026-12-24 without changing the circuit. Since then the BOM's comments are
-  written like 10k, 15 Ohm and 100nF/50V. The part numbers are the same.
-  Changes since the v1.1 order are listed in REVISIONS.md (v1.2). In short: the XY-G474 link moved to
-  PA9/PA10 (it needs new G474 firmware), the sense ground restored, a fan tach on CN10, room for the front
-  motors to swing, an upright USB-C socket, MR30 connectors for the spindle motors, C49 on the bottom side,
-  10 mOhm current shunts with 15k bias resistors (these need new G474 firmware too).
+DESIGN STATUS (v1.2 on six layers)
+  DRC with schematic parity: 0 errors, 0 unconnected, nothing dangling. 114 warnings: library-version notices,
+  silkscreen, thin taps. ERC: nothing. Same circuit and parts list as the four-layer v1.2 (REVISIONS.md).
+  It needs the new G474 firmware of v1.2 (link on PA9/PA10, 10 mOhm shunts with 15k bias resistors).
   CN10 (fan/vacuum) pin 2 is VCC 36 V: only plug in a 36 V-rated device. Old XH-3 fan cables do not fit.
   Spindle motors need an MR30-FB plug (LCSC C99875); XH plugs do not fit.

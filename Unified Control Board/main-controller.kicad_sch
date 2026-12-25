@@ -3172,6 +3172,30 @@
 		)
 		(uuid "e37c2e4f-9b0c-5b78-89ea-1ac4c6be8f09")
 	)
+	(text "at the ESP32"
+		(exclude_from_sim no)
+		(at 259.08 46.355 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+				(color 72 82 96 1)
+			)
+			(justify left)
+		)
+		(uuid "a0abbca4-f8d0-52bc-bef1-981172383455")
+	)
+	(text "at the SD card"
+		(exclude_from_sim no)
+		(at 276.86 46.355 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+				(color 72 82 96 1)
+			)
+			(justify left)
+		)
+		(uuid "3cb8f275-c3b1-5eb4-9bf6-a33a9d1f2cf2")
+	)
 	(text "Fault input"
 		(exclude_from_sim no)
 		(at 304.8 89.423 0)

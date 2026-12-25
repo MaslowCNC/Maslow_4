@@ -12,6 +12,7 @@ changes with it.
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
 | v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; the schematic redrawn as nine pages (`docs/schematic.pdf`); DRC and ERC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
+| v1.2 on six layers | branch `36V-board-6-layer` | The same circuit, parts, connectors, outline and holes as v1.2, with two solid ground layers added, every capacitor's place reviewed (50 of 87 moved) and every signal track drawn again. The silkscreen says `v1.2-6L`. Checked by script and by two AI reviews: not looked over by a person, not ordered, nothing measured. Comparison with v1.2: `docs/six-layer-board.md` |
 
 To open an older revision without touching your checkout:
 
@@ -1227,6 +1228,34 @@ and pours are the same, and so is what the Gerber files draw. In `jlcpcb/` only 
    lines, 241 parts, all with LCSC numbers (v1.1's order is on branch `36V-board-v1.1`). Do not order from them before
    item 1 is done. If the board changes, run `gen_jlcpcb.py` again. `jlcpcb/ORDER_NOTES.txt` has the settings and what to check in the preview.
 
+## v1.2 on six layers (branch `36V-board-6-layer`)
+
+A new layout of v1.2 for less noise in the current readings. The circuit is v1.2's (`tools/compare_netlists.py`: no
+differences), and so are the parts list, the outline and all holes, so the firmware notes above apply unchanged.
+
+- **Layers:** solid ground on 2 and 5 without a single track, 36 V and 3.3 V on 4, slower signals on 3. Every
+  current-sense line has solid ground next to it all the way.
+- **Capacitors:** each of the 87 was checked against the pin it serves. 50 moved (C162 only turned round), with 34
+  small resistors. C54 now serves the SD card chip and C56 the ESP32. Their schematic notes say so.
+- **Tracks:** all signals routed again, 45° and 90° only.
+- **Motor phases:** the 1.4 mm tracks sit in pours now, about 40 % less resistance. `tools/six-layer/pour6.py` makes them
+  after routing.
+- **Rules:** `.kicad_dru` lets only the spindle phases have thin taps and warns below 1.4 mm on motor nets. The rule for
+  the MP6541A, which is not on this board, is gone.
+- **Vias:** 753, many of them in pads. They must be filled and capped, which JLCPCB includes with six layers.
+
+The comparison with the four-layer board, the table of all capacitors, what did not get better, and what is still
+unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made: `tools/six-layer/README.md`.
+
+### Still to do for the six-layer version
+
+1. Look it over in KiCad.
+2. If it is chosen over the four-layer v1.2: move C1, C28, C7, C9 and the small parts in the CAD's board model, and
+   check there that nothing touches the taller ones. So far they were only checked against the radii the housing needs.
+3. Order files: `jlcpcb/` on this branch holds this version's files. Not to be ordered before item 1.
+4. On the first board, measure what the comparison only computes: the readings with the vacuum on and off, and one
+   motor alone while watching the other's readings.
+
 ## Tools
 
 `tools/` holds the scripts that made and checked v1.1. They need KiCad 10's Python:
@@ -1235,6 +1264,7 @@ and pours are the same, and so is what the Gerber files draw. In `jlcpcb/` only 
 KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
 ```
 
+- `six-layer/`: how the six-layer version was made and compared (its own README).
 - `v1.1_schematic.py`, `v1.1_pcb.py`: the v1.1 edits, applied to v1.0 (`$KP tools/v1.1_pcb.py .` from this
   folder). They are kept as the record of exactly what changed. They check v1.0's layout as they go, so they won't
   run a second time.

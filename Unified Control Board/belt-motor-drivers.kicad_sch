@@ -1293,7 +1293,7 @@
 		)
 		(uuid "195bbaa8-c040-5b27-b0bd-e593e92c702c")
 	)
-	(text "at U2 (BR)"
+	(text "at the ESP32 (U8)"
 		(exclude_from_sim no)
 		(at 35.56 224.79 0)
 		(effects
