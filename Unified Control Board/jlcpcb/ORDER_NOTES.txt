@@ -40,6 +40,13 @@ CHECK BEFORE CONFIRMING
       USB1       upright USB-C socket;
       C1 (+), Q1 turned, D3 and the XT60 moved on the front tab;
       C166, R179, R180 are new.
+  - Angles: since 2026-12-25 the generator writes them the way JLCPCB counts them (the bottom side seen from below, some
+    parts turned in their library) and puts CN10, Q1 and Q30 at the middle of their pads: TURNED and MIDDLE in
+    gen_jlcpcb.py. With KiCad's own angles their preview had the XT60 reversed. With this CPL every part sits on its
+    pads there, pin 1 and plus where our board has them (looked at in the 2D view, both sides, 2026-12-25).
+  - Every time the site reads BOM and CPL it leaves USB1 out (special part, $0.03 a piece more): tick it again.
+  - The size it detects is 3.4 mm too large both ways, plus 10 mm for the rails (v1.1's too; their staff corrected it).
+    The layer order is in the copper files themselves (L1 to L6); what is typed in the form is lost on the way to the cart.
   - Stock on 2026-12-23 (community LCSC database, can lag): every part covers more than 200 boards, except
     C2830323 (ZDSD01GLGEAG, U7), which shows no figure (583 in Nov): look it up on jlcpcb.com. LCSC's own
     store, whose stock is separate, had 877 on 2026-12-24. The new
