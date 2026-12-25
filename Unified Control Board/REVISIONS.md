@@ -11,7 +11,7 @@ changes with it.
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | branch `36V-board-v1.1` | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
-| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; DRC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
+| v1.2 | branch `36V-board-v1.2` | In progress: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; the schematic redrawn as nine pages (`docs/schematic.pdf`); DRC and ERC clean; not reviewed in KiCad yet. `jlcpcb/` holds v1.2's files (with the MR30s), not to be ordered yet |
 
 To open an older revision without touching your checkout:
 
@@ -368,6 +368,8 @@ Found on board 3, the first v1.1 board, on 2026-12-07 (USB power; `spindle-g474/
 - **Spindle motor connectors** (`tools/v1.2_mr30_sch.py`, `tools/v1.2_mr30.py`): CN9 and CN11 become Amass MR30 and move
   round the ring, clear of the dust riser. See "Spindle motor connectors".
 - **C49** (`tools/v1.2_c49.py`): to the bottom side, out of the dust channel ("C49: out of the dust channel").
+- **Current sense**: 10 mΩ shunts and 15 kΩ bias resistors ("Current sense: 10 mΩ shunts").
+- **The schematic itself**: the same circuit, redrawn as nine pages ("Schematic: redrawn as nine pages").
 
 ### Pin checks
 
@@ -1041,6 +1043,51 @@ changed.
 - **Fit.** The maker's datasheet gives both values the same body, terminals and pads.
 - **The firmware has to match**, see the next section. If it does not, the motors stay off.
 
+### Schematic: redrawn as nine pages
+
+Done on 2026-12-24, after the shunts. The circuit is the same, only the drawing is new. The old schematic was hard to
+read for anyone but us: the main sheet ran out of its frame, and the spindle sheet had no wires, only net names on the
+pins.
+
+| Page | File | What is on it |
+|---|---|---|
+| 1 | `Unified Control Board.kicad_sch` | Overview: block diagram, supplies, connectors, how to read the pages, standoffs |
+| 2 | `power-supply.kicad_sch` | 36 V input with soft start, bus capacitors, 3.3 V and 12 V supplies |
+| 3 | `main-controller.kicad_sch` | ESP32-S3, USB-C, SD memory, board version, status LEDs |
+| 4 | `belt-motor-drivers.kicad_sch` | The four DRV8251A |
+| 5 | `belt-encoders.kicad_sch` | I2C switch and the four encoder connectors |
+| 6 | `spindle-controller.kicad_sch` | STM32G474: signals, supply, debug port |
+| 7, 8 | `spindle-motor-1.kicad_sch`, `spindle-motor-2.kicad_sch` | Gate driver, six MOSFETs, shunts and sense filters, MR30 |
+| 9 | `sensors-and-fan.kicad_sch` | Beam sensor, MOSFET temperatures, bus voltage, vacuum fan |
+
+`docs/schematic.pdf` is the printed version. After a change to the schematic, make it again:
+
+```bash
+kicad-cli sch export pdf --no-background-color -o docs/schematic.pdf "Unified Control Board.kicad_sch"
+```
+
+**The same circuit.** `tools/compare_netlists.py` compares the old and the new schematic: 242 parts, 192 nets, 764 pins.
+Every net joins the same pins. Footprints, part numbers, fields, flags and symbol ids are the same. What it lists:
+- **89 values are written differently.** Resistors from 1k up have no Ω any more (10k), below that they do (15Ω, 10mΩ).
+  Capacitors show their rated voltage (100nF/50V), taken from the data of their LCSC parts. LED1 and LED2 show their
+  colour, their part numbers are in the fields as before.
+- **30 nets have another name.** `/YLED` is now `YLED`, `Net-(LED1-Pad1)` is `Net-(LED1-A)`, `Net-(LED2-+)` is
+  `Net-(LED2-A)`, and KiCad names 27 unconnected pins by their new symbols. No rule uses any of them. Of the scripts, only
+  `v1.2_link.py` and `v1.2_fantach.py` do, and those run on older boards only.
+
+**The board file** got the new links to the schematic, values, pin names and net names. Nothing else: tracks, vias, pads
+and pours are the same, and so is what the Gerber files draw. In `jlcpcb/` only the BOM's comment column changed.
+
+**For the next change to the schematic:**
+- Symbols come from the project library `UCB.kicad_sym`, drawn by function. U20 has two units, U21 and U22 have four
+  each.
+- Red flags (global labels) go to other pages, and KiCad prints the page number behind them. Grey flags (local labels)
+  only name a net on its page. Thick wires carry more than about 1 A.
+- `maslow.kicad_wks` is the drawing sheet with the logo and the title block.
+- KiCad draws filled shapes in no fixed order, so none of them may lie on top of another one.
+- The scripts in `tools/` that edited the schematic (`v1.1_schematic.py`, `v1.2_schematic.py` and the `v1.2_*_sch.py`
+  ones) worked on the old two sheets. They don't run on these pages. The old sheets are in commit 14f87c23e.
+
 ### Firmware for the v1.2 pinout (not written yet)
 
 - **G474** (`spindle-g474/`; lines as on Maslow-Main at 0b80e1723):
@@ -1055,7 +1102,7 @@ changed.
     - `board.h` lines 38-40 and 50: `SHUNT_OHMS` 0.010, `SENSE_DIVIDER` 15/16, `PGA_GAIN` 8, `VINP_ZERO_V` `ADC_VREF`/16;
     - `hw.cpp:231`: `OPAMP_PGA_GAIN_8_OR_MINUS_7`;
     - the nominal zero, 2048 counts instead of 2010: `foc.cpp:934` and `:963`, and the text at `main.cpp:589-593`;
-    - `tools/check_pins.py:59-65`: 10m and 15k.
+    - `tools/check_pins.py:59-65`: 10mΩ and 15k.
 
     With constants that do not match the board, the zero at boot is far outside the ±310 counts that `foc.cpp:963` allows
     (near 4095 counts with today's constants on a v1.2 board, 1005 with v1.2's on an older one), and the motors stay off.
@@ -1082,12 +1129,9 @@ changed.
 
 ### Checks (as of this commit)
 
-- **ERC:** errors unchanged from v1.1 (42 `pin_not_driven`, 4 `power_pin_not_driven`). Warnings: 154 library warnings
-  (the fan change's new 3V3 symbol has the same "library not in the configuration" warning as the other 28), 121
-  `pin_to_pin`, 1 `no_connect_dangling`. The link change moved two `pin_to_pin` warnings from pins 14/17 to 43/44.
-  The fan change took four away (CN10's pins are now passive) and added one (C56 against the new 3V3 symbol). The new USB1
-  changes nothing. The MR30s took six `pin_to_pin` away (CN9's and CN11's pins are now passive). The new shunt values
-  change nothing, and every net keeps its pins.
+- **ERC:** nothing, with every rule switched on. The old two sheets had 46 errors and 276 warnings, from the pin types of
+  the imported symbols, library links and missing power flags.
+- **Old and new schematic** (`tools/compare_netlists.py`): no differences.
 - **DRC** with schematic parity: 0 errors, 0 unconnected items, parity clean. 171 warnings, compared item by item:
   - v1.1's 192, less the old CN10's six, the eleven that the connector move took away (six connector outlines on the
     board edge, four short TR OUT1 tracks, C162's library mismatch), and three silkscreen lines at the old tabs' edges
@@ -1098,7 +1142,7 @@ changed.
   - C1's move changed none.
   - The MR30s took two away: the old CN9's and CN11's unmirrored texts.
   - C49's move took one away: its text, which was mirrored on the top side.
-  - The new shunt values changed none.
+  - The new shunt values changed none, and neither did the new schematic.
 - **GND:** `tools/repair.py --list` finds no cut-off GND island.
 - **3V3 plane (In2):** 7 pieces (v1.1: 6). The new one is 1.1 mm² at CN4's 3V3 pin, which joins it to the main part. The
   main part is 3828 mm² (v1.1: 4588):
@@ -1137,6 +1181,7 @@ changed.
 
 1. Look over the layout in KiCad. Everything of v1.2 is on branch `36V-board-v1.2`; open the copy in that branch's folder
    (`.claude/worktrees/ucb-36v-v1-2-link-pins-de23cb`), not the v1.0 one in `../FluidNC-g474fw`. Check:
+   - the nine schematic pages (`docs/schematic.pdf` shows them too);
    - the two link routes from pads 43/44;
    - the INLA1 move under U20;
    - C44 at (-20.60, 58.95);
@@ -1258,6 +1303,8 @@ KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/C
     keep-out round the IS* nets on every layer and a 2.5× cost within 3 mm of them, and uses F.Cu and B.Cu only.
   - BoardCOM2 is routed first, with BoardCOM1's way out of the pocket by pad 43 held as real copper.
   - `gndislands.py`: the cut-off GND island check, shared by `repair.py` and `v1.2_link.py`.
+  - `compare_netlists.py <old.xml> <new.xml> [-v]`: tells whether two versions of the schematic are the same circuit.
+    Use it whenever a page is redrawn. It needs only Python.
   - `v1.2_audit.py <board> [label] [sense regex]`: how close switching nets come to the sense nets, on the same layer
     and across F.Cu / In1 and In2 / B.Cu, with the length of sense track within 1 mm.
   - `v1.2_gnddrop.py <board> [label] [--step MM]` (window: `WIN=x0,y0,x1,y1`, `WIN=-52,-46,52,78` for the whole

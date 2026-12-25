@@ -49,8 +49,9 @@ CHECK BEFORE CONFIRMING
 
 DESIGN STATUS (v1.2)
   DRC with schematic parity: 0 errors, 0 unconnected, nothing dangling. 171 warnings: thin phase taps
-  and FET drain stubs (inside pours), library-version notices, silkscreen overlaps. ERC: 46 "pin not
-  driven" notices from imported symbols and missing power flags, as in v1.0.
+  and FET drain stubs (inside pours), library-version notices, silkscreen overlaps. ERC: nothing.
+  The schematic was redrawn on 2026-12-24 without changing the circuit. Since then the BOM's comments are
+  written like 10k, 15 Ohm and 100nF/50V. The part numbers are the same.
   Changes since the v1.1 order are listed in REVISIONS.md (v1.2). In short: the XY-G474 link moved to
   PA9/PA10 (it needs new G474 firmware), the sense ground restored, a fan tach on CN10, room for the front
   motors to swing, an upright USB-C socket, MR30 connectors for the spindle motors, C49 on the bottom side,

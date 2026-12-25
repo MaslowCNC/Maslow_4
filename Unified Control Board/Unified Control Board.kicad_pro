@@ -822,7 +822,7 @@
       "intersheets_ref_own_page": false,
       "intersheets_ref_prefix": "",
       "intersheets_ref_short": false,
-      "intersheets_ref_show": false,
+      "intersheets_ref_show": true,
       "intersheets_ref_suffix": "",
       "junction_size_choice": 3,
       "label_size_ratio": 0.375,
@@ -839,7 +839,7 @@
     "meta": {
       "version": 1
     },
-    "page_layout_descr_file": "",
+    "page_layout_descr_file": "maslow.kicad_wks",
     "plot_directory": "",
     "reuse_designators": true,
     "subpart_first_id": 65,
@@ -860,8 +860,36 @@
       "Unified Control Board"
     ],
     [
-      "176e5b9f-9a9c-4b6b-b18a-17424bf72869",
-      "Spindle Drive"
+      "b0ba8194-afa2-5ab2-a7b5-2b1103b616d6",
+      "Power supply"
+    ],
+    [
+      "e7ee7d24-b0f2-5eb1-a154-88b284daca26",
+      "Main controller"
+    ],
+    [
+      "84690f7a-453b-542f-bb80-9ce551ea8578",
+      "Belt motor drivers"
+    ],
+    [
+      "3bea873d-1095-504f-ba7b-0b53f7d899e0",
+      "Belt encoders"
+    ],
+    [
+      "d2db6db4-af33-5362-9039-de8ea656a871",
+      "Spindle controller"
+    ],
+    [
+      "1824d676-23ab-53e0-98b2-73fd65c0b262",
+      "Spindle motor 1"
+    ],
+    [
+      "2069e8cb-213f-58a8-b479-b0e077bf8876",
+      "Spindle motor 2"
+    ],
+    [
+      "6f82b9be-88c9-5d81-bee5-5af0ed41a061",
+      "Sensors and fan"
     ]
   ],
   "text_variables": {},

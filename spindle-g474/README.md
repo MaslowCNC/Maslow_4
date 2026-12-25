@@ -1,7 +1,7 @@
 # Spindle firmware for the 36 V Unified Control Board (STM32G474)
 
-The 36 V Unified Control Board (branch `36V-G474-spindle`, `Unified Control Board/`, sheet
-"Spindle Drive") replaces the spindle ESP32 and its MP6541A drivers with an **STM32G474RBT3**
+The 36 V Unified Control Board (branch `36V-G474-spindle`, `Unified Control Board/`, schematic
+pages 6 to 9) replaces the spindle ESP32 and its MP6541A drivers with an **STM32G474RBT3**
 (U20), two **DRV8300** gate drivers (U21, U22) and twelve AON7264E FETs with 5 mΩ low-side shunts.
 This firmware runs both spindle motors on it, sensorless, and speaks the ESP32 spindle board's
 link protocol unchanged, so the XY board needs no protocol change.
