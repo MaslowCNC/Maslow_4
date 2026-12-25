@@ -1,5 +1,5 @@
 """v1.3's gold decoration: do the openings in the black coating keep their distances?
-usage: $KP tools/v1.3_gold_check.py ["Unified Control Board.kicad_pcb"]      (KiCad's Python, about half a minute)
+usage: $KP tools/v1.3_gold_check.py ["Unified Control Board.kicad_pcb"]      (KiCad's Python, a few seconds)
 
 The decoration is openings in the coating (polygons on F.Mask and B.Mask, one locked group per side) over ground copper that is
 there anyway; the gold is the ENIG finish. KiCad's DRC reports an opening over two nets, not one that comes too close. Run

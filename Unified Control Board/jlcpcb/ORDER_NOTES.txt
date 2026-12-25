@@ -19,7 +19,12 @@ FILES
 
 PCB SETTINGS
   Colour: BLACK, white silkscreen. Finish: ENIG. The decoration needs both: it is openings in the black over ground copper.
-  Remark for the maker: the openings (scrolls, border lines, "MASLOW", both sides) are wanted, exactly as drawn.
+  Remark for the maker (the field takes 200 characters): "The solder mask openings on GND copper (scrolls, border lines,
+    text MASLOW, both sides) are intended ENIG gold artwork. Please make them exactly as in the Gerber files, do not enlarge
+    or remove them."
+  Confirm Production file: yes ($1.05). They show the file they will make the boards from; it confirms itself after 48 hours.
+  Black strips between two openings: JLCPCB makes them down to 0.13 mm (black, 1 oz copper). The narrowest one between solder
+    pads is 0.133 mm (at H1, H2 and U6), measured 2026-12-25; tools/v1.3_gold_check.py looks at the ones in the gold.
   Gold area with the pads: 29.8 % of the board, both sides added (JLCPCB charges extra above 30 %).
   Mark on PCB: remove it, or their order number is printed somewhere on the decoration.
   Layers: 6. Order in the stack: F.Cu, In1.Cu (GND), In2.Cu (signals), In3.Cu (36 V, 3V3, 3V3A), In4.Cu (GND), B.Cu
@@ -30,13 +35,16 @@ PCB SETTINGS
   Via covering: Epoxy filled & capped -- needed: 470 vias are centred in 286 SMD pads. Included with six layers.
 
 ASSEMBLY SETTINGS
-  Type: Standard PCBA, BOTH sides
+  Type: Standard PCBA, BOTH sides. Confirm Parts Placement: yes (confirms itself after 72 hours).
+  Remark: "CN9 and CN11 (MR30PB-M, LCSC C30170185, bottom side): please solder both fully seated and upright, at 90 degrees to
+    the board, not tilted. Pin 1 is at the dot on the silkscreen. The bare gold scrolls, border lines and the text MASLOW on
+    both sides are decoration, not pads: please keep them free of solder paste and solder."
   Through-hole parts in BOM: XT60 (U1), JST CN1-CN8, MR30 CN9 and CN11, Nano-Fit CN10, C39, C60, USB1's shell
   Not assembled: J1 (Tag-Connect TC2030-NL SWD pads, no part), fiducials FID1-FID6
 
 CHECK BEFORE CONFIRMING
   - CN9 and CN11 (MR30) must stand upright: 1 deg of lean towards the motor uses 0.33 of the 0.5 mm there is
-    between them. Ask for it in the assembly remarks.
+    between them. The assembly remark above asks for it.
   - Review part rotations in JLCPCB's placement preview: ICs (U20 G474, U21/U22 DRV8300 QFN), diodes, LEDs,
     electrolytics, and all bottom-side parts. New since v1.1's order:
       CN9, CN11  MR30PB-M: pin 1 at the silkscreen dot, the socket's narrow neck between pins 1 and 2;
