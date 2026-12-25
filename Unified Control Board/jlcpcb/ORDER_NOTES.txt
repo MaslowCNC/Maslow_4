@@ -46,11 +46,10 @@ CHECK BEFORE CONFIRMING
   - Every time the site reads BOM and CPL it leaves USB1 out (special part, $0.03 a piece more): tick it again.
   - The size it detects is 3.4 mm too large both ways, plus 10 mm for the rails (v1.1's too; their staff corrected it).
     The layer order is in the copper files themselves (L1 to L6); what is typed in the form is lost on the way to the cart.
-  - Stock on 2026-12-23 (community LCSC database, can lag): every part covers more than 200 boards, except
-    C2830323 (ZDSD01GLGEAG, U7), which shows no figure (583 in Nov): look it up on jlcpcb.com. LCSC's own
-    store, whose stock is separate, had 877 on 2026-12-24. The new
-    parts: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C) 9740; on
-    2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
+  - Stock on 2026-12-25: JLCPCB's order page confirmed all 71 lines for 3 boards, U7 (C2830323, ZDSD01GLGEAG) included.
+    On 2026-12-23 (community LCSC database, can lag) every part covered more than 200 boards, except U7, which showed no
+    figure (583 in Nov). The new parts there: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C)
+    9740; on 2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
   - The pads nearest to the board edge: USB1 0.52 mm, SW3 0.53, SW2 0.56, SW1 0.58, Q1 0.60, C166 0.64, C24 0.68 mm.
 
 DESIGN STATUS (v1.3)

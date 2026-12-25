@@ -1226,11 +1226,11 @@ same day (`docs/six-layer-board.md`, "The check against the housing in the CAD")
    C1, C7, C9, C27, C28 and the small parts there. The inner wall's notch beside C27 comes from C27's place there: the
    wall as it is now fits this board, so nothing has to be printed again for C27. Also still open in the CAD: the board
    has no hole for the front bolt, and two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
-2. Look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC database showed no
-   figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included. LCSC's own store, whose
-   stock is separate from JLCPCB's, had 877 of U7 on 2026-12-24.
-3. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots, and ask for both to be soldered upright.
-   `jlcpcb/ORDER_NOTES.txt` has the settings and the full list. If the board changes, run `gen_jlcpcb.py` again.
+2. Done on 25 December: JLCPCB's order page confirmed all 71 lines of the parts list for three boards, U7, the SD memory
+   (C2830323), included. The community LCSC database had shown no figure for it.
+3. Done on 25 December: in JLCPCB's preview CN9 and CN11 stand on their outlines, turned as printed, with the pins on their
+   pads. The remark to solder both upright goes into the order. `jlcpcb/ORDER_NOTES.txt` has the settings and the full
+   list. If the board changes, run `gen_jlcpcb.py` again and repeat both checks.
 4. When it is ordered, tag that commit `hw/ucb-36v/v1.3`.
 
 **Before using a board**
