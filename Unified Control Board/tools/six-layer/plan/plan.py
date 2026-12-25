@@ -106,6 +106,9 @@ def checks(M,only=None):
             for h in HEAD:
                 d=min(segd(p,h[i],h[i+1]) for p in c for i in range(len(h)-1)); d=min(d,min(segd(q,c[i],c[(i+1)%4]) for q in h for i in range(len(c))))-3
                 if d<1: bad.append(f'{r} {d:.2f} from a screw head')
+            if r in BODY:          # the dust collector's bolt post: o10 from 3 mm above the board, on the mounting hole at (0, -23.5)
+                x,y=(M[r][0],M[r][1]) if r in M else (F[r]['x'],F[r]['y']); d=math.hypot(x,y+23.5)-5.0-(BODY[r]-.3)/2
+                if d<1: bad.append(f'{r} can {d:.2f} from the dust collector\'s bolt post')
         else:
             rr=[math.hypot(*p) for p in c]
             near=min(segd((0,0),c[i],c[(i+1)%len(c)]) for i in range(len(c)))

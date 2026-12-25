@@ -7,7 +7,7 @@ repeat to the last digit. macOS with KiCad 10; no other Python packages than KiC
 | Step | File |
 |---|---|
 | Where every moved part goes | `plan/placement.json` (x, y, side, direction from pad 1 to pad 2) |
-| Which pin each capacitor serves | `plan/serve.py`; `plan/plan.py` checks a placement against the mechanical limits |
+| Which pin each capacitor serves | `plan/serve.py`; `plan/plan.py` checks a placement against the mechanical limits (among them the dust collector's bolt post beside C7 and C27, found in the CAD) |
 | Layers, copper areas, fixed vias | `mk6.py`, `mk6b.py` |
 | Routing problem: widths, spacings, forbidden areas, costs | `prob6.py`, `rules6.py` |
 | Router for the three signal layers | `route.cpp`; its result is `routes.txt` |
