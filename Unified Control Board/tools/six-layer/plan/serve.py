@@ -1,0 +1,21 @@
+# which pin each capacitor serves (chip, supply pin, ground pin or None) and what it does
+SERVE={
+'C1':('D1','2',None,'36 V bulk at the converter input'),'C5':('C27','1',None,'HF bypass of C27'),'C7':('CN10','2','4','reservoir for the fan'),'C8':('U8','7','41','ADC filter BR'),
+'C9':('CN10','2','4','HF bypass at the fan'),'C10':('Q24','5',None,'36 V bulk, left neck'),'C11':('U8','6','41','ADC filter TR'),'C16':('D3','2','1','HF bypass at the TVS'),
+'C18':('Q1','2',None,'36 V bulk after the soft start'),'C19':('U8','11','41','ADC filter TL'),'C20':('U8','12','41','ADC filter BL'),'C21':('U5','4','9','3.3 V at the belt drivers, right'),
+'C22':('U6','16','13','I2C switch supply'),'C23':('L1','2',None,'converter output'),'C24':('U8','14',None,'USB D+'),'C25':('U8','13',None,'USB D-'),'C26':('U8','3','1','ESP32 enable delay'),
+'C27':('Q1','2',None,'36 V bulk, front'),'C28':('U9','2','9','converter input bulk'),'C29':('R31','2',None,'compensation'),'C30':('U9','6','7','compensation'),'C31':('U9','1','8','converter boot'),
+'C32':('U9','2','9','converter input, HF'),'C33':('L1','2',None,'converter output'),'C34':('U20','7','63','STM32 reset'),'C36':('SW3','1',None,'boot button'),'C39':('U4','5','7','bulk of the right belt drivers'),
+'C40':('U20','32','31','STM32 VDD, 1 uF'),'C42':('U8','2','1','ESP32 supply'),'C44':('U20','48','47','STM32 VDD, 1 uF'),'C49':('U20','48','47','STM32 VDD'),'C54':('U8','2','1','ESP32 supply'),
+'C56':('U2','4','9','3.3 V at the belt drivers, left'),'C60':('U3','5','7','bulk of the left belt drivers'),'C61':('U2','4','9','reference of U2'),'C63':('CN7','4','1','3.3 V at the encoder connector'),
+'C72':('Q1','3',None,'soft start'),'C73':('Q1','1',None,'soft start'),'C74':('Q24','5','R145.2','spindle bulk, motor 2'),'C75':('Q14','5','R115.2','spindle bulk, motor 1'),
+'C101':('U21','20','18','boot A1'),'C102':('U21','17','15','boot B1'),'C103':('U21','14','12','boot C1'),'C104':('U21','4','6','gate supply 10 uF'),'C105':('U21','4','6','gate supply 100 nF'),
+'C106':('U20','13','15','sense filter A1'),'C107':('U20','21','27','sense filter B1'),'C108':('U20','24','27','sense filter C1'),
+'C109':('Q10','5','R113.2','half bridge A1'),'C110':('Q12','5','R114.2','half bridge B1'),'C111':('Q14','5','R115.2','half bridge C1'),'C112':('Q10','5',None,'half bridge A1/A2'),'C113':('Q12','5',None,'half bridge A1/B1'),'C114':('Q14','5',None,'half bridge B1/C1'),
+'C121':('U22','20','18','boot A2'),'C122':('U22','17','15','boot B2'),'C123':('U22','14','12','boot C2'),'C124':('U22','4','6','gate supply 10 uF'),'C125':('U22','4','6','gate supply 100 nF'),
+'C126':('U20','33','31','sense filter A2'),'C127':('U20','36','47','sense filter B2'),'C128':('U20','35','31','sense filter C2'),
+'C129':('Q20','5','R143.2','half bridge A2'),'C130':('Q22','5','R144.2','half bridge B2'),'C131':('Q24','5','R145.2','half bridge C2'),'C132':('Q20','5',None,'half bridge A2/B2'),'C133':('Q22','5',None,'half bridge B2/C2'),'C134':('Q24','5',None,'half bridge C2'),
+'C140':('U20','64','63','STM32 VDD'),'C141':('U20','16','15','STM32 VDD'),'C142':('U20','32','31','STM32 VDD'),'C143':('U20','48','47','STM32 VDD'),'C144':('U20','1','63','STM32 VBAT/VDD 4.7 uF'),
+'C145':('U20','29','27','analog supply 1 uF'),'C146':('U20','29','27','analog supply 100 nF'),'C147':('U20','28','27','reference 100 nF'),'C164':('U20','29','27','analog supply 22 uF'),
+'C150':('Q30','1',None,'12 V reference'),'C151':('Q30','3',None,'12 V output'),'C152':('Q30','3',None,'12 V output'),'C153':('U20','12','15','bus voltage filter'),
+'C160':('U2','5','7','VM of U2'),'C161':('U3','5','7','VM of U3'),'C162':('U4','5','7','VM of U4'),'C163':('U5','5','7','VM of U5'),'C165':('U9','4',None,'sync coupling'),'C166':('CN10','3','4','fan tach filter')}

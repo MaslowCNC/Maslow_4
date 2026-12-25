@@ -1,50 +1,56 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
-Generated 2026-11-05 from Unified Control Board.kicad_pcb (KiCad 10.0.5), branch 36V-G474-spindle
+Generated 2026-12-25 from Unified Control Board.kicad_pcb (KiCad 10): v1.3, SIX LAYERS (silkscreen "v1.3").
+Older versions' files: v1.2 (four layers, never ordered) in commit 8ceb44b15, v1.1 (ordered in Nov 2026) in commit
+94d0de994, v1.0 at tag hw/ucb-36v/v1.0. Do not mix them: 84 parts stand in other places here than on v1.2.
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
+
+NOT ORDERED YET (details: REVISIONS.md, "Still to do for v1.3")
+  The user looked at the layout in KiCad on 2026-12-25. A third review and a check against the housing in the CAD
+  led to three small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
+  v1.2's place, clear of the dust collector's bolt post). These files have all three.
+  Open: C27 and that bolt post take up the same 0.6 mm in the CAD, as on every version. Slim the post or move C27.
+  If the board changes, run the generator again.
 
 FILES
   UnifiedControlBoard_Gerbers.zip    -> PCB quote page (gerbers + PTH/NPTH drill)
-  UnifiedControlBoard_BOM_JLCPCB.csv -> PCB Assembly: BOM (68 lines, one per LCSC part, 236 parts)
-  UnifiedControlBoard_CPL_JLCPCB.csv -> PCB Assembly: CPL / pick-and-place (236 parts: 69 top, 167 bottom)
+  UnifiedControlBoard_BOM_JLCPCB.csv -> PCB Assembly: BOM (71 lines, one per LCSC part, 241 parts)
+  UnifiedControlBoard_CPL_JLCPCB.csv -> PCB Assembly: CPL / pick-and-place (241 parts: 79 top, 162 bottom)
   UnifiedControlBoard_JLCPCB.zip     -> all of the above in one archive
 
 PCB SETTINGS
-  Layers: 4 (F.Cu GND pour / In1.Cu VCC 36 V / In2.Cu 3V3 / B.Cu GND pour)
-  Thickness: 1.6 mm, outer copper 1 oz
-  Size: ~102.3 x 121.4 mm
-  Min track/space: 0.1 / 0.1 mm (Fine net class: MCU, logic, sense and I2C nets);
-    0.15 / 0.15 mm elsewhere; plane pours (GND, 3V3, VCC) 0.25 mm clearance
-  Vias: 0.6 / 0.3 mm (597 vias)
-  Via covering: Epoxy filled & capped -- 111 via drill holes sit inside SMD pads (current-sense filter
-    caps on the top side over their node vias, driver exposed pads, regulator thermal pad)
+  Layers: 6. Order in the stack: F.Cu, In1.Cu (GND), In2.Cu (signals), In3.Cu (36 V, 3V3, 3V3A), In4.Cu (GND), B.Cu
+  Stack: JLC06161H-3313, thickness 1.6 mm, outer copper 1 oz, inner copper 0.5 oz
+  Size: 101.58 x 122.10 mm board outline (111.58 x 122.10 mm with JLCPCB's 5 mm edge rails left and right)
+  Min track/space: 0.15 / 0.15 mm on the whole board (checked; the four-layer v1.2 goes down to 0.1 mm)
+  Vias: 0.5 / 0.3 mm and 0.6 / 0.3 mm (753 vias)
+  Via covering: Epoxy filled & capped -- needed: 468 vias are centred in 286 SMD pads. Included with six layers.
 
 ASSEMBLY SETTINGS
   Type: Standard PCBA, BOTH sides
-  Through-hole parts in BOM: XT60 (U1), JST CN1-CN11, C39, C60
+  Through-hole parts in BOM: XT60 (U1), JST CN1-CN8, MR30 CN9 and CN11, Nano-Fit CN10, C39, C60, USB1's shell
   Not assembled: J1 (Tag-Connect TC2030-NL SWD pads, no part), fiducials FID1-FID6
 
 CHECK BEFORE CONFIRMING
-  - Review part rotations in JLCPCB's placement preview: ICs (U20 G474, U21/U22 DRV8300 QFN),
-    diodes, LEDs, the USB-C connector, electrolytics, and all bottom-side parts.
-  - Confirm stock for DRV8300DRGE (U21, U22), STM32G474RBT3 (U20) and AON7264E (12x).
-  - C18 (bottom, 22 uF) sits about 0.05 mm from the XT60 housing outline: check it in the 3D
-    preview.
+  - CN9 and CN11 (MR30) must stand upright: 1 deg of lean towards the motor uses 0.33 of the 0.5 mm there is
+    between them. Ask for it in the assembly remarks.
+  - Review part rotations in JLCPCB's placement preview: ICs (U20 G474, U21/U22 DRV8300 QFN), diodes, LEDs,
+    electrolytics, and all bottom-side parts. New since v1.1's order:
+      CN9, CN11  MR30PB-M: pin 1 at the silkscreen dot, the socket's narrow neck between pins 1 and 2;
+      CN10       Nano-Fit: pin 1 and the latch side as on the silkscreen;
+      USB1       upright USB-C socket;
+      C1 (+), Q1 turned, D3 and the XT60 moved on the front tab;
+      C166, R179, R180 are new.
+  - Stock on 2026-12-23 (community LCSC database, can lag): every part covers more than 200 boards, except
+    C2830323 (ZDSD01GLGEAG, U7), which shows no figure (583 in Nov): look it up on jlcpcb.com. LCSC's own
+    store, whose stock is separate, had 877 on 2026-12-24. The new
+    parts: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C) 9740; on
+    2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
+  - The pads nearest to the board edge: USB1 0.52 mm, SW3 0.53, SW2 0.56, SW1 0.58, Q1 0.60, C166 0.64, C24 0.68 mm.
 
-DESIGN STATUS
-  DRC: 0 errors, 0 unconnected, schematic parity clean. Remaining warnings: thin phase taps and
-  FET drain stubs (inside pours), library-version notices, silkscreen overlaps, 14 small dead-end
-  overhangs on connected tracks. ERC: 47 "pin not driven" notices from imported symbols, same as
-  the original design.
-  Pre-order review changes (2026-11-05): XY driver IPROPI resistors R1/R11/R12/R21 = 680R
-  (DRV8251A AIPROPI 1575 uA/A: ITRIP 3.08 A, IPROPI sense 1.07 V/A -- firmware current scaling
-  is 7% higher than on the DRV8876 board); C160-C163 100 nF/100 V at the DRV8251A VM pins;
-  GVDD caps C104/C124 = 10 uF/25 V; C5/C9/C16 = 100 nF/100 V; C34 (NRST) moved next to U20;
-  D5 moved beside U9's SW pin (no In2 detour on the switch node).
-  Footprint fix (2026-11-16, after JLCPCB DFM feedback on the first build): C28/C74/C75
-  (10 mm electrolytics, C116211/C178596) and D5 (SMA) had their pads turned 90 deg inside the
-  footprint, so the leads overhung the pads. Pads now run along the lead axis like C27/D1/D2;
-  C74 moved 0.75 mm left, C75 1.45 mm up, SWCLK/INHC1 bends and one DETECTORLED via nudged
-  to clear the longer pads. Library footprints in MaslowMerged.pretty corrected too.
-  CN10 (fan/vacuum) pin 2 is VCC 36 V: only plug in a 36 V-rated device.
-  Bottom-side parts stay clear of the r18 / r27 contact circles (connectors CN1/2/5/7/9/11 as on
-  Maslow-Main).
+DESIGN STATUS (v1.3)
+  DRC with schematic parity: 0 errors, 0 unconnected, nothing dangling. 114 warnings: library-version notices,
+  silkscreen, thin taps. ERC: nothing. Same circuit and parts list as the four-layer v1.2 (REVISIONS.md).
+  It needs new G474 firmware (link on PA9/PA10, 10 mOhm shunts with 15k bias resistors), not written yet: REVISIONS.md,
+  "Firmware for the v1.2 and v1.3 pinout".
+  CN10 (fan/vacuum) pin 2 is VCC 36 V: only plug in a 36 V-rated device. Old XH-3 fan cables do not fit.
+  Spindle motors need an MR30-FB plug (LCSC C99875); XH plugs do not fit.

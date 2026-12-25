@@ -56,14 +56,14 @@ LINKS = [
 
 # ref -> value the firmware's constants assume
 VALUES = {
-    "R113": "5m", "R114": "5m", "R115": "5m",   # shunts (SHUNT_OHMS)
-    "R143": "5m", "R144": "5m", "R145": "5m",
+    "R113": "5mΩ", "R114": "5mΩ", "R115": "5mΩ",   # shunts (SHUNT_OHMS)
+    "R143": "5mΩ", "R144": "5mΩ", "R145": "5mΩ",
     "R171": "100k", "R172": "6.8k",           # VBUS divider (board.h VBUS_DIVIDER)
     "R173": "10k", "R174": "10k",             # NTC pull-ups
     "RT1": "10k NTC", "RT2": "10k NTC",       # NCP18XH103F03RB, B 3380
     "R116": "1k", "R119": "31.6k",            # sense bias network (SENSE_DIVIDER), motor 1 phase A
     "R146": "1k", "R149": "31.6k",
-    "R26": "10kΩ", "R4": "2.2kΩ",             # BoardVersion 10k / 2.2k -> ~0.60 V = Unified36V band
+    "R26": "10k", "R4": "2.2k",               # BoardVersion 10k / 2.2k -> ~0.60 V = Unified36V band
     "R160": "4.7k", "R163": "4.7k",           # high-side input pull-downs
 }
 

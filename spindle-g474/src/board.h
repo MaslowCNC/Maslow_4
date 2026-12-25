@@ -1,6 +1,6 @@
 #pragma once
-// Pin map and fixed hardware facts of the 36 V Unified Control Board's spindle drive (sheet
-// "Spindle Drive", U20 = STM32G474RBT3).  Every pin below was checked against the KiCad netlist
+// Pin map and fixed hardware facts of the 36 V Unified Control Board's spindle drive (schematic
+// page "Spindle controller", U20 = STM32G474RBT3).  Every pin below was checked against the KiCad netlist
 // exported from branch 36V-G474-spindle (kicad-cli sch export netlist, Unified Control Board.kicad_sch)
 // and the alternate functions against the Arduino core's PeripheralPins.c / ST's HAL headers.
 // BRINGUP.md lists the check.
@@ -32,7 +32,7 @@
 
 #include <Arduino.h>
 
-// ---- Shunt sense chain (Spindle Drive sheet note) ----
+// ---- Shunt sense chain (notes on the pages "Spindle motor 1" and "2") ----
 // VINP = 3V3A * 1k/32.6k + 0.969 * I * 5 mOhm; the OPAMP's PGA multiplies by 16 into the ADC.
 // 1.62 V at 0 A, 77.5 mV/A, about +-21 A of ADC range.  The zero is measured at boot.
 constexpr float SHUNT_OHMS          = 0.005f;

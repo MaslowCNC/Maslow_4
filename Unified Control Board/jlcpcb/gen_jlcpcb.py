@@ -33,7 +33,8 @@ rows = list(csv.DictReader(open(pos))); os.remove(pos)
 with open(os.path.join(out, 'UnifiedControlBoard_CPL_JLCPCB.csv'), 'w', newline='') as fh:
     w = csv.writer(fh); w.writerow(['Designator', 'Mid X', 'Mid Y', 'Layer', 'Rotation'])
     for r in rows: w.writerow([r['Ref'], f"{float(r['PosX']):.4f}mm", f"{float(r['PosY']):.4f}mm", r['Side'].capitalize(), f"{float(r['Rot']) % 360:.2f}"])
-LAYERS = 'F.Cu,In1.Cu,In2.Cu,B.Cu,F.Paste,B.Paste,F.Silkscreen,B.Silkscreen,F.Mask,B.Mask,Edge.Cuts'
+# every copper layer the board has (four on v1.0-v1.2, six on the six-layer version), then the outer layers
+LAYERS = ','.join([b.GetLayerName(l) for l in b.GetEnabledLayers().CuStack()] + ['F.Paste', 'B.Paste', 'F.Silkscreen', 'B.Silkscreen', 'F.Mask', 'B.Mask', 'Edge.Cuts'])
 subprocess.run([KC, 'pcb', 'export', 'gerbers', '--layers', LAYERS, '--subtract-soldermask', '--check-zones', '-o', gdir + '/', board], check=True, capture_output=True)
 subprocess.run([KC, 'pcb', 'export', 'drill', '--format', 'excellon', '--excellon-separate-th', '--excellon-units', 'mm', '-o', gdir + '/', board], check=True, capture_output=True)
 zg = os.path.join(out, 'UnifiedControlBoard_Gerbers.zip')
