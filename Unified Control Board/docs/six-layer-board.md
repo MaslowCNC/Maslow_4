@@ -135,8 +135,8 @@ The ground and heat figures above were worked out again after these changes and 
 ### The check against the housing in the CAD
 
 The same day every part of the board was checked against the housing in the CAD (Maslow_Mini): each part as a box or a
-can of its height, against the dust collector, the dust shoot and the bolts as exported from the CAD. The CAD's own
-board model was not changed: it still shows v1.2's part places.
+can of its height, against the dust collector, the dust shoot and the bolts as exported from the CAD. That export lacked
+the foot of the inner wall beside U20, so this check missed C141: see "The inner wall has to be printed again" below.
 
 | Tall part that moved | Nearest housing part | v1.2 | v1.3 |
 |---|---|---|---|
@@ -161,7 +161,7 @@ board model was not changed: it still shows v1.2's part places.
 - **The rear motors** pass below C28 and C1 with room: the end of the higher motor is 13.8 mm below the board, 3.3 mm
   below the end of a 10.5 mm can, and the tabs that reach higher sit near the motor's middle, 9 mm or more inside the
   circle on which C28 and C1 stand.
-- **No other part that moved** comes closer than 0.5 mm to the housing. C26 and C9 have more than 2 mm.
+- **No other part that moved** comes closer than 0.5 mm to the housing in that export. C26 and C9 have more than 2 mm.
 - **The dust riser's rim runs over C72 and C5** on the bottom. Both stand where they stood on v1.1, and the riser has a
   pocket for each. The pockets are as deep as the parts are tall (1.25 and 0.8 mm), with nothing to spare.
 
@@ -169,6 +169,25 @@ Apart from C26, C7, C27 and the wider gap, nothing changed: the same tracks, and
 these three and C5's ground via, which made room for C27's plus pad (0.3 mm). C27 has 12 vias now, not 10.
 
 The gold decoration added after that (`REVISIONS.md`, v1.3) is openings in the coating only. It changes no copper.
+
+### The inner wall has to be printed again
+
+The CAD cuts the pockets in the inner wall from the part places in its own board model. That model showed v1.2's until the
+evening of 25 December, and v1.3's since then (Maslow_Mini, commit f58d85243). The parts of every version were then
+measured against the wall from before and the new one, in two ways (distances in 3D and flat cuts) with the same result:
+
+| Board | Old wall | New wall |
+|---|---|---|
+| v1.0, v1.1 | fits, though C49 touches it by 0.1 mm | does not fit: C145 and C108 would lie wholly under plastic, C107 half |
+| v1.2 (never ordered) | fits | does not fit: the same three, and most of C56 |
+| v1.3 | does not fit: C141 would stand 0.2 mm in the plastic, R120 0.1 mm beside it | fits: 0.7 mm or more to every part |
+
+Not counted here: C27 and the bolt post, which take up the same 0.6 mm on v1.0 to v1.2 with either wall (see above).
+
+So v1.3 needs a new print of the inner wall, and the older boards keep the old one. No other printed part changed.
+
+In the CAD a wall always fits, because its pockets follow the board model. After parts have moved, check them against the
+wall as it was before, foot included.
 
 ## Cost
 
