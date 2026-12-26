@@ -184,7 +184,9 @@ measured against the wall from before and the new one, in two ways (distances in
 
 Not counted here: C27 and the bolt post, which take up the same 0.6 mm on v1.0 to v1.2 with either wall (see above).
 
-So v1.3 needs a new print of the inner wall, and the older boards keep the old one. No other printed part changed.
+So v1.3 needs a new print of the inner wall, and the older boards keep the old one. No other printed part changed with
+that update. The dust riser had changed two days earlier: boards with MR30 connectors need the one without pockets
+(`REVISIONS.md`, "Still to do for v1.3").
 
 In the CAD a wall always fits, because its pockets follow the board model. After parts have moved, check them against the
 wall as it was before, foot included.
