@@ -11,6 +11,7 @@ const APPLY_TENSION_FAILED_PREFIXES = ["Apply Tension failed:", "Center point de
 const ZM_INVALID_WARNING_PREFIX = "Maslow Zm invalid warning:";
 
 /** Maslow state constants (mirror firmware Maslow.h defines) */
+const MASLOW_STATE_TAKING_SLACK = 5;
 const MASLOW_STATE_FINDING_ANCHORS = 6;
 const MASLOW_STATE_READY_TO_CUT = 7;
 const MASLOW_STATE_TENSIONED = 10;
@@ -59,9 +60,9 @@ READY_TO_CUT 7
     -Park (State-Dependent Button: moves to machine 0,0)
 
 TENSIONED 10 (Apply Tension done, but the belts don't fit the saved anchors)
-    -Retract All
+    -Retract All (State-Dependent Button when a belt's count was found wrong)
     -Apply Tension
-    -Calibrate (State-Dependent Button: Find Anchors)
+    -Calibrate (State-Dependent Button: Find Anchors; grey when a belt's count was found wrong)
     -Release Tension
 */
 const updateDynamicButtons = () => {
@@ -239,7 +240,9 @@ const updateDynamicButtons = () => {
 
 			retractButton.style.backgroundColor = greenBackground;
 			tenseButton.style.backgroundColor = greenBackground;
-			calibrateButton.style.backgroundColor = greenBackground;
+			// With a belt's count found wrong, Find Anchors would fit the anchors to it: retract first
+			calibrateButton.style.backgroundColor =
+				typeof tensionedStateAction === "function" && tensionedStateAction() === "Retract" ? greyBackground : greenBackground;
 			extendButton.style.backgroundColor = greyBackground; // Extend is refused while tensioned
 			relaxButton.style.backgroundColor = greenBackground;
 			break;
@@ -348,11 +351,41 @@ const setMaslowState = (state) => {
 	}
 	// maslowStatus.state starts at 0 (UNKNOWN), so also redraw on the first report.
 	if (maslowStatus.state !== state || !maslowStateShown) {
+		const previous = maslowStateShown ? maslowStatus.state : null;
 		maslowStatus.state = state;
 		maslowStateShown = true;
 		updateDynamicButtons();
+		if (previous === MASLOW_STATE_TAKING_SLACK && state === MASLOW_STATE_TENSIONED) {
+			showWrongBeltCountNotice();
+		}
 	}
 	return true;
+};
+
+const BELT_NAMES = { tl: "Top Left", tr: "Top Right", bl: "Bottom Left", br: "Bottom Right" };
+
+/**
+ * Apply Tension has just ended in Tensioned. If it found a belt's length count wrong, the status
+ * report gives that belt's length as unknown ("?" in BL, read by machine.js before this runs), and
+ * the next step is a retract, not Find Anchors. The firmware's log line has the numbers.
+ */
+const showWrongBeltCountNotice = () => {
+	const belts = typeof machine !== "undefined" ? machine.state.belts : null;
+	const wrong = belts ? Object.keys(BELT_NAMES).filter((arm) => belts[arm] === null) : [];
+	if (wrong.length === 0) {
+		return; // the anchors are off: the Find Anchors prompt (showApplyTensionFailedMessage) covers that
+	}
+	const which =
+		wrong.length === 1
+			? `The ${BELT_NAMES[wrong[0]]} belt's length doesn't fit with the other three belts, which agree with each other. Its length count is wrong`
+			: `The ${wrong.map((arm) => BELT_NAMES[arm]).join(" or the ")} belt's length doesn't fit with the other belts (with the sled where it is, the two look the same). One of their length counts is wrong`;
+	showMaslowNoticeModal(
+		"wrong-belt-count-modal",
+		"A belt's length count is wrong",
+		`${which} (a belt can lose count in an emergency stop), not the anchors. ` +
+			"Retract All, Extend and Apply Tension to measure the belts again. " +
+			"Don't run Find Anchors now: it would fit the anchors to the wrong length."
+	);
 };
 
 /** True while the status report says Alarm: nothing moves until the alarm is cleared. */

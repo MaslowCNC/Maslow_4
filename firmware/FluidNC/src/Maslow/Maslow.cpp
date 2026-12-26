@@ -913,8 +913,12 @@ void Maslow_::saveBeltPositions() {
 
 //This function loads the belt positions from non-volatile storage
 // A belt's length is known after a retract (every state but UNKNOWN and RETRACTING follows a
-// retract or a full restore), or if that belt was restored on its own at boot.
+// retract or a full restore), or if that belt was restored on its own at boot. Not if Apply
+// Tension found its count wrong, until a retract measures it again.
 bool Maslow_::beltLengthKnown(int arm) {
+    if (calibration.beltCountWrong(arm)) {
+        return false;
+    }
     int state = calibration.getCurrentState();
     // Apply Tension recovering from UNKNOWN: only the restored belts are known until it finishes.
     if (state == TAKING_SLACK && calibration.isRecoveringBelts()) {
@@ -1076,6 +1080,8 @@ void Maslow_::loadBeltPositions() {
         log_debug("Set Find Anchors extended* variables to true (belts are extended)");
     } else {
         calibration.setExtendedState(false, false, false, false);
+        // Lengths near zero say every belt is at its retracted stop, as after a retract
+        calibration.beltCountsZeroed();
         log_debug("Set Find Anchors extended* variables to false (belts are retracted)");
     }
 
@@ -1451,6 +1457,7 @@ void Maslow_::eStop(String message) {
     // state now, so the status report stops claiming it while the alarm is up, not only once it is
     // cleared.
     calibration.requireApplyTension();
+    calibration.beltCountsDisturbed();  // and a belt may have lost count of its length
     stopEverything();
 }
 

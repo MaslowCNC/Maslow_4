@@ -60,14 +60,15 @@ The main screen has the controls you use most, from top to bottom:
     | Retracted | **Extend** |
     | Belts extended | **Apply Tension** |
     | Tensioned, but the belt lengths don't match the saved anchor positions (e.g. a new or moved frame) | **Find Anchors** |
+    | Tensioned, and one belt's length doesn't fit with the other three (its length count is wrong, for example after an emergency stop) | **Retract**, then Extend and Apply Tension. Find Anchors would fit the anchors to the wrong length |
     | Ready to cut, and idle | **Park** |
 
   - **Release Tension:** lets the belts go slack, for example before you take the machine down.
 - **Belt lengths and motor currents:** each belt (TL, TR, BL, BR) shows its length in mm and a
   small dial for its motor current. The dial turns from green through blue and orange to red as
   the current rises. Hover over a dial to see the value in mA. A length shows **unknown** when the
-  machine doesn't know it, for example when the belt moved while the power was off, or it hasn't
-  been retracted since power-on.
+  machine doesn't know it, for example when the belt moved while the power was off, it hasn't
+  been retracted since power-on, or Apply Tension found its length count wrong.
 - **Job row:** Start and Stop for the selected G-code file, and the machine's status. See
   [Stopping and Resuming a Job](#stopping-and-resuming-a-job).
 - **Trace Boundary:** appears once a G-code file is loaded. It moves the router around the

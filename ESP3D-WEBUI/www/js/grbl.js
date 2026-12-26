@@ -502,6 +502,16 @@ const unknownStateAction = () => {
   return someKnown ? 'Apply Tension' : 'Retract';
 };
 
+// In TENSIONED the belts don't fit the saved anchors, and Find Anchors usually fixes that. But if
+// Apply Tension found a belt's length count wrong (the other three belts agree and it doesn't),
+// the firmware reports that belt's length unknown: a retract measures it again, while Find Anchors
+// would fit the anchors to the wrong length.
+const tensionedStateAction = () => {
+  const belts = typeof machine !== 'undefined' ? machine.state.belts : null;
+  const someUnknown = !!belts && ['tl', 'tr', 'bl', 'br'].some((arm) => belts[arm] === null);
+  return someUnknown ? 'Retract' : 'Find Anchors';
+};
+
 // Update Maslow action button display based on current Maslow state
 // This is the new state-dependent action button in row 3, column 5
 const updateMaslowActionButton = () => {
@@ -536,8 +546,8 @@ const updateMaslowActionButton = () => {
       isActionable = true;
       shouldShow = true;
       break;
-    case 10: // TENSIONED: Apply Tension measured the belts but they don't fit the saved anchors
-      displayText = "Find Anchors";
+    case 10: // TENSIONED: Find Anchors, or Retract if a belt's count was found wrong
+      displayText = tensionedStateAction();
       isActionable = true;
       shouldShow = true;
       break;

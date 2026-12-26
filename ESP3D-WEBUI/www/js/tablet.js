@@ -1835,8 +1835,12 @@ const handleMaslowActionButtonClick = () => {
     case 4: // EXTENDEDOUT - Apply Tension
       tabletCalTense();
       break;
-    case 10: // TENSIONED - the belts don't fit the saved anchors: Find Anchors
-      tabletCalCalibrate();
+    case 10: // TENSIONED - the belts don't fit the saved anchors: Find Anchors, or Retract if a belt's count was found wrong
+      if (tensionedStateAction() === 'Retract') {
+        tabletCalRetract();
+      } else {
+        tabletCalCalibrate();
+      }
       break;
     case 7: // READY_TO_CUT - Park: lift Z to safe height (work coords), then move to park position (machine coords)
     {
