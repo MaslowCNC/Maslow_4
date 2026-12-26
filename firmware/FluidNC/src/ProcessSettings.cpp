@@ -1175,6 +1175,12 @@ static Error maslow_diag(const char* value, AuthenticationLevel auth_level, Chan
         log_info("  axis " << arm << " position " << Maslow.axis[arm].getPosition() << " current "
                            << Maslow.axis[arm].getMotorCurrent());
     }
+    // How each encoder is being read: the latest one-second count, then the totals since boot
+    for (int arm = 0; arm < 4; arm++) {
+        log_info("  " << Maslow.axis[arm].label().c_str() << " encoder: " << Maslow.encoderReadsPerSecond(arm)
+                      << " reads in the last second; since boot " << Maslow.axis[arm].encoderReads() << " reads, "
+                      << Maslow.axis[arm].encoderReadFailures() << " failed, " << Maslow.axis[arm].encoderJumps() << " jumps");
+    }
     return Error::Ok;
 }
 
@@ -1401,9 +1407,10 @@ static Error maslow_belt_pid(const char* value, AuthenticationLevel auth_level, 
     return Error::Ok;
 }
 
-// Debug capture of the belt loop at every encoder read (BeltLog.h).  $BLOG=<seconds> makes room and
-// records from the next belt motion until full; $BLOG=save writes it to beltlog.csv on the SD card;
-// $BLOG=off frees it; $BLOG logs how far it got.
+// Debug capture of the belt loop at its encoder reads (BeltLog.h).  $BLOG=<seconds> makes room and
+// records from the next belt motion until full, one sample for every 4 reads of a belt;
+// $BLOG=<seconds>,<n> keeps one for every n instead (1: every read); $BLOG=save writes it to
+// beltlog.csv on the SD card; $BLOG=off frees it; $BLOG logs how far it got.
 static Error maslow_belt_log(const char* value, AuthenticationLevel auth_level, Channel& out) {
     std::string why;
     if (value && *value) {
@@ -1422,16 +1429,30 @@ static Error maslow_belt_log(const char* value, AuthenticationLevel auth_level, 
         } else {
             char*  end;
             double seconds = strtod(value, &end);
-            if (end == value || *end || !(seconds > 0) || seconds > 600) {
+            long   every   = BeltLog::DEFAULT_EVERY;
+            bool   bad     = end == value;
+            if (!bad && *end == ',') {
+                const char* number = end + 1;
+                every              = strtol(number, &end, 10);
+                bad                = end == number;
+            }
+            if (bad || *end || !(seconds > 0) || seconds > 600 || every < 1 || every > 100) {
                 return Error::BadNumberFormat;
             }
-            if (!BeltLog::start(seconds, why)) {
+            if (!BeltLog::start(seconds, every, why)) {
                 log_warn("Belt log not started: " << why.c_str());
                 return Error::InvalidValue;
             }
         }
     }
-    log_info("Belt log: " << BeltLog::count() << " of " << BeltLog::capacity() << " samples");
+    if (BeltLog::capacity() == 0) {
+        log_info("Belt log: " << BeltLog::count() << " of " << BeltLog::capacity() << " samples");
+    } else if (BeltLog::every() == 1) {
+        log_info("Belt log: " << BeltLog::count() << " of " << BeltLog::capacity() << " samples, every read of each belt");
+    } else {
+        log_info("Belt log: " << BeltLog::count() << " of " << BeltLog::capacity() << " samples, 1 read in " << BeltLog::every()
+                              << " of each belt");
+    }
     return Error::Ok;
 }
 
