@@ -4,8 +4,8 @@ Older versions' files: v1.2 (four layers, never ordered) in commit 8ceb44b15, v1
 94d0de994, v1.0 at tag hw/ucb-36v/v1.0. Do not mix them: 85 parts stand in other places here than on v1.2.
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
-SUBMITTED TO JLCPCB on 2026-12-25 (5 boards, 3 of them assembled), NOT PAID YET. What is left: REVISIONS.md, "Still to do
-  for v1.3".
+ORDERED AT JLCPCB on 2026-12-25: 5 boards, 3 of them assembled, from exactly the files in this folder. What is left:
+  REVISIONS.md, "Still to do for v1.3".
   The user looked at the layout in KiCad on 2026-12-25. A third review and a check against the housing in the CAD
   led to four small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
   v1.2's place, clear of the dust collector's bolt post; C27 1.5 mm further from that post). These files have all four,
