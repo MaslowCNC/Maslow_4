@@ -1257,10 +1257,12 @@ If the board changes, run `gen_jlcpcb.py` again and repeat the last two.
 3. MR30-FB plugs on the spindle motors, and the dust riser without the pockets for the motor connectors. The riser with
    the pockets, for boards with XH connectors, is in Maslow_Mini's commit 9b22ac98. The arm cables' plugs sit on the
    headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the board).
-4. The CAD (Maslow_Mini's board model) still shows v1.2's part places, and it cuts the housing's pockets from them. Move
-   C1, C7, C9, C27, C28 and the small parts there. The inner wall's notch beside C27 comes from C27's place there: the
-   wall as it is now fits this board, so nothing has to be printed again for C27. Also still open in the CAD: the board
-   has no hole for the front bolt, and two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
+4. A newly printed inner wall. The CAD (Maslow_Mini) shows v1.3's part places since 25 December 2026, commit f58d85243,
+   and cuts the wall's pockets from them. An older print does not fit: its foot beside U20 would stand 0.2 mm in C141.
+   The new wall fits v1.3 only. On v1.0, v1.1 and v1.2 it would sit on C145, C108 and C107, so those boards keep the old
+   one; for v1.0 and v1.1 it is in commit 9b22ac98, like their riser. The measurements are in `docs/six-layer-board.md`,
+   "The inner wall has to be printed again". Still open in the CAD: the board has no hole for the front bolt, and two M3
+   standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
 
 **On the first board**
 
