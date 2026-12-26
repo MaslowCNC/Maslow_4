@@ -4,11 +4,11 @@ v1.3 is v1.2 (commit `8ceb44b15`) with a new layout, made on 25 December 2026. T
 the outline and every hole are the same as on v1.2. Two copper layers were added, 85 parts moved (51 capacitors
 and 34 resistors), and every signal track was drawn again.
 
-**Status: the layout is complete and passes every check a script can do. It has not been ordered or built. All numbers
-below come from the two board files. Nothing was measured on hardware. Two separate AI reviews went over an earlier
-version, and nearly everything they suggested is done; the rest is listed below. The user looked at the finished board in
-KiCad on 25 December. A third review of the finished board found no fault and led to two small changes, and a check
-against the housing in the CAD to a third: see "After the third review".**
+**Status: the layout is complete, passes every check a script can do, and was ordered on 25 December 2026 (5 boards, 3 of
+them assembled). No board has been built or measured yet: all numbers below come from the two board files. Two separate AI
+reviews went over an earlier version, and nearly everything they suggested is done; the rest is listed below. The user
+looked at the finished board in KiCad on 25 December. A third review of the finished board found no fault and led to two
+small changes, and a check against the housing in the CAD to two more: see "After the third review".**
 
 ## In short
 
