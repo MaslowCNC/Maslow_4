@@ -108,10 +108,9 @@ for y in (20.1,20.95): via('GND',-23.7,y)
 solid('C10','2')
 for u in ('U21','U22'): grid(u,'25',2,2,1.1,1.1)
 grid('C7','1',3,1,.95); grid('C7','2',3,1,.95); grid('C9','1',1,1); grid('C9','2',1,1)
-for y in (-20.55,-21.35):
-    for x in (11.75,12.55): via('VCC',x,y)
-via('VCC',15.3,-20.55); via('VCC',15.3,-21.35)
-for x in (2.8,3.7,4.6,5.5): via('GND',x,-21.38)
+for y in (-20.3,-21.1):      # C27: in its two pads, clear of C5 and D6 on the other side and of the SCL3 track on layer 3
+    for x in (14.6,15.4,16.2): via('VCC',x,y)
+    for x in (4.4,5.05,5.7): via('GND',x,y)
 for x in (10.9,11.75,12.6): via('GND',x,-29.95)
 grid('U8','41',3,3,1.3,1.3)
 for u in ('U2','U3','U5'): grid(u,'5',2,1,.75,0,0,0,.5)

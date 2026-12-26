@@ -7,7 +7,7 @@ repeat to the last digit. macOS with KiCad 10; no other Python packages than KiC
 | Step | File |
 |---|---|
 | Where every moved part goes | `plan/placement.json` (x, y, side, direction from pad 1 to pad 2) |
-| Which pin each capacitor serves | `plan/serve.py`; `plan/plan.py` checks a placement against the mechanical limits (among them the dust collector's bolt post beside C7 and C27, found in the CAD) |
+| Which pin each capacitor serves | `plan/serve.py`; `plan/plan.py` checks a placement against the mechanical limits (among them the dust collector's bolt post and the inner wall's ring beside C7 and C27, measured in the CAD) |
 | Layers, copper areas, fixed vias | `mk6.py`, `mk6b.py` |
 | Routing problem: widths, spacings, forbidden areas, costs | `prob6.py`, `rules6.py` |
 | Router for the three signal layers | `route.cpp`; its result is `routes.txt` |
@@ -19,8 +19,8 @@ repeat to the last digit. macOS with KiCad 10; no other Python packages than KiC
 To move something: change `plan/placement.json`, then `build.sh WORKDIR route`. That routes again on eight cores and takes
 some minutes, and it finds the extra ground vias again. A small move can also be made by hand, which leaves every other
 track where it is: change the part's line in `plan/placement.json` and the lines of its nets in `routes.txt` (`R` name and
-net, `P` points as layer x y class with layers 0 top, 1 layer 3, 2 bottom, `V` vias), then `build.sh WORKDIR`. C26 was
-moved that way after the third review. If something in KiCad was changed by hand, these scripts would undo it: from then on work in KiCad.
+net, `P` points as layer x y class with layers 0 top, 1 layer 3, 2 bottom, `V` vias), then `build.sh WORKDIR`. C26, C7
+and C27 were moved that way after the third review. If something in KiCad was changed by hand, these scripts would undo it: from then on work in KiCad.
 
 Measuring (all read-only, KiCad's Python unless noted):
 

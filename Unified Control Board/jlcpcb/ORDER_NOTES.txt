@@ -1,14 +1,15 @@
 Unified Control Board (36 V, STM32G474 spindle drive) - JLCPCB order notes
 Generated 2026-12-25 from Unified Control Board.kicad_pcb (KiCad 10): v1.3, SIX LAYERS (silkscreen "v1.3").
 Older versions' files: v1.2 (four layers, never ordered) in commit 8ceb44b15, v1.1 (ordered in Nov 2026) in commit
-94d0de994, v1.0 at tag hw/ucb-36v/v1.0. Do not mix them: 84 parts stand in other places here than on v1.2.
+94d0de994, v1.0 at tag hw/ucb-36v/v1.0. Do not mix them: 85 parts stand in other places here than on v1.2.
 Regenerate: KiCad python jlcpcb/gen_jlcpcb.py "Unified Control Board.kicad_pcb" jlcpcb
 
-NOT ORDERED YET (details: REVISIONS.md, "Still to do for v1.3")
+ORDERED AT JLCPCB on 2026-12-25: 5 boards, 3 of them assembled, from exactly the files in this folder. What is left:
+  REVISIONS.md, "Still to do for v1.3".
   The user looked at the layout in KiCad on 2026-12-25. A third review and a check against the housing in the CAD
-  led to three small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
-  v1.2's place, clear of the dust collector's bolt post). These files have all three.
-  Open: C27 and that bolt post take up the same 0.6 mm in the CAD, as on every version. Slim the post or move C27.
+  led to four small changes (C26 away from the standoff H2; 0.5 mm between 36 V and 3.3 V on layer 4; C7 back at
+  v1.2's place, clear of the dust collector's bolt post; C27 1.5 mm further from that post). These files have all four,
+  and the gold decoration of the same day on both sides.
   If the board changes, run the generator again.
 
 FILES
@@ -18,21 +19,36 @@ FILES
   UnifiedControlBoard_JLCPCB.zip     -> all of the above in one archive
 
 PCB SETTINGS
+  Colour: BLACK, white silkscreen. Finish: ENIG. The decoration needs both: it is openings in the black over ground copper.
+  Remark for the maker (the field takes 200 characters): "The solder mask openings on GND copper (scrolls, border lines,
+    text MASLOW, both sides) are intended ENIG gold artwork. Please make them exactly as in the Gerber files, do not enlarge
+    or remove them."
+  Confirm Production file: no (the user's choice, 2026-12-25). With "yes" ($1.05) they show the file they will make the boards
+    from, and production waits until somebody confirms it: by hand on orders over $300, else by itself after 48 hours.
+  Black strips between two openings: JLCPCB makes them down to 0.13 mm (black, 1 oz copper). The narrowest one between solder
+    pads is 0.133 mm (at H1, H2 and U6), measured 2026-12-25; tools/v1.3_gold_check.py looks at the ones in the gold.
+  Gold area with the pads: 29.8 % of the board, both sides added (JLCPCB charges extra above 30 %).
+  Mark on PCB: remove it, or their order number is printed somewhere on the decoration.
   Layers: 6. Order in the stack: F.Cu, In1.Cu (GND), In2.Cu (signals), In3.Cu (36 V, 3V3, 3V3A), In4.Cu (GND), B.Cu
   Stack: JLC06161H-3313, thickness 1.6 mm, outer copper 1 oz, inner copper 0.5 oz
   Size: 101.58 x 122.10 mm board outline (111.58 x 122.10 mm with JLCPCB's 5 mm edge rails left and right)
   Min track/space: 0.15 / 0.15 mm on the whole board (checked; the four-layer v1.2 goes down to 0.1 mm)
-  Vias: 0.5 / 0.3 mm and 0.6 / 0.3 mm (753 vias)
-  Via covering: Epoxy filled & capped -- needed: 468 vias are centred in 286 SMD pads. Included with six layers.
+  Vias: 0.5 / 0.3 mm and 0.6 / 0.3 mm (755 vias)
+  Via covering: Epoxy filled & capped -- needed: 470 vias are centred in 286 SMD pads. Included with six layers.
 
 ASSEMBLY SETTINGS
-  Type: Standard PCBA, BOTH sides
+  Type: Standard PCBA, BOTH sides. File provided as: Complete File.
+  Confirm Parts Placement: no, as for v1.1. Their engineers check the placement either way; with "yes" production waits up
+    to 72 hours for an answer.
+  Remark: "CN9 and CN11 (MR30PB-M, LCSC C30170185, bottom side): please solder both fully seated and upright, at 90 degrees to
+    the board, not tilted. Pin 1 is at the dot on the silkscreen. The bare gold scrolls, border lines and the text MASLOW on
+    both sides are decoration, not pads: please keep them free of solder paste and solder."
   Through-hole parts in BOM: XT60 (U1), JST CN1-CN8, MR30 CN9 and CN11, Nano-Fit CN10, C39, C60, USB1's shell
   Not assembled: J1 (Tag-Connect TC2030-NL SWD pads, no part), fiducials FID1-FID6
 
 CHECK BEFORE CONFIRMING
   - CN9 and CN11 (MR30) must stand upright: 1 deg of lean towards the motor uses 0.33 of the 0.5 mm there is
-    between them. Ask for it in the assembly remarks.
+    between them. The assembly remark above asks for it.
   - Review part rotations in JLCPCB's placement preview: ICs (U20 G474, U21/U22 DRV8300 QFN), diodes, LEDs,
     electrolytics, and all bottom-side parts. New since v1.1's order:
       CN9, CN11  MR30PB-M: pin 1 at the silkscreen dot, the socket's narrow neck between pins 1 and 2;
@@ -40,11 +56,17 @@ CHECK BEFORE CONFIRMING
       USB1       upright USB-C socket;
       C1 (+), Q1 turned, D3 and the XT60 moved on the front tab;
       C166, R179, R180 are new.
-  - Stock on 2026-12-23 (community LCSC database, can lag): every part covers more than 200 boards, except
-    C2830323 (ZDSD01GLGEAG, U7), which shows no figure (583 in Nov): look it up on jlcpcb.com. LCSC's own
-    store, whose stock is separate, had 877 on 2026-12-24. The new
-    parts: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C) 9740; on
-    2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
+  - Angles: since 2026-12-25 the generator writes them the way JLCPCB counts them (the bottom side seen from below, some
+    parts turned in their library) and puts CN10, Q1 and Q30 at the middle of their pads: TURNED and MIDDLE in
+    gen_jlcpcb.py. With KiCad's own angles their preview had the XT60 reversed. With this CPL every part sits on its
+    pads there, pin 1 and plus where our board has them (looked at in the 2D view, both sides, 2026-12-25).
+  - Every time the site reads BOM and CPL it leaves USB1 out (special part, $0.03 a piece more): tick it again.
+  - The size it detects is 3.4 mm too large both ways, plus 10 mm for the rails (v1.1's too; their staff corrected it).
+    The layer order is in the copper files themselves (L1 to L6); what is typed in the form is lost on the way to the cart.
+  - Stock on 2026-12-25: JLCPCB's order page confirmed all 71 lines for 3 boards, U7 (C2830323, ZDSD01GLGEAG) included.
+    On 2026-12-23 (community LCSC database, can lag) every part covered more than 200 boards, except U7, which showed no
+    figure (583 in Nov). The new parts there: C30170185 (MR30PB-M) 13252, C5271185 (Nano-Fit) 4580, C2843970 (USB-C)
+    9740; on 2026-12-24 C201276 (10 mOhm shunt) 121989, C25756 (15k) 1196403.
   - The pads nearest to the board edge: USB1 0.52 mm, SW3 0.53, SW2 0.56, SW1 0.58, Q1 0.60, C166 0.64, C24 0.68 mm.
 
 DESIGN STATUS (v1.3)

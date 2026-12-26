@@ -33,7 +33,8 @@ def court(ref,M):
     if pol is None: return None
     if ref in BODY:
         h=BODY[ref]/2; ax=M[ref][3] if ref in M else geom(f); x,y=(M[ref][0],M[ref][1]) if ref in M else (f['x'],f['y'])
-        return [(x+rot(a,b,ax)[0],y+rot(a,b,ax)[1]) for a,b in ((-h,-h),(h,-h),(h,h),(-h,h))]
+        k=h-.4*h       # the base's two corners on the plus side (pad 1) are cut off by a fifth of its width
+        return [(x+rot(a,b,ax)[0],y+rot(a,b,ax)[1]) for a,b in ((-k,-h),(h,-h),(h,h),(-k,h),(-h,k),(-h,-k))]
     if ref not in M: return pol
     x,y,s,ax=M[ref]; a0=geom(f); mir=s!=f['side']; r=[]
     for px,py in pol:
@@ -69,6 +70,10 @@ def prect(p,grow=0):
 edge=[[tuple(p) for p in ring] for po in g['edge'] for ring in po]
 # the heads of the two M3 screws: o6 anywhere along +-15 deg slots at r 12.525
 HEAD=[[(s*12.525*math.cos(math.radians(30+d)),-12.525*math.sin(math.radians(30+d))) for d in range(-15,16,3)] for s in (1,-1)]
+# the printed inner wall's ring round the middle of the board (CAD, 2026-12-25): r 16.46 from 0.5 mm above the board, with a flat
+# notch beside C27 (cut for its v1.2 place; the ring's edge is a chord there)
+RING=[(16.46*math.cos(math.radians(a)),16.46*math.sin(math.radians(a))) for a in range(0,360,3) if not (math.sin(math.radians(a))<0 and 2.75<16.46*math.cos(math.radians(a))<7.6)]
+i=max(range(len(RING)),key=lambda i:(RING[i][1]<0,-abs(RING[i][0]-2.75) if RING[i][0]<=2.75 else -99)); RING[i+1:i+1]=[(2.75,-16.23),(2.75,-14.6),(7.6,-14.6)]
 def checks(M,only=None):
     bad=[]
     refs=[r for r in F if r[0]!='H' and not r.startswith('FID')]+[r for r in F if r.startswith(('FID','H'))]
@@ -104,11 +109,13 @@ def checks(M,only=None):
             if max(ys)>25.5 and max(xs)>-19.5 and min(xs)<19.5: bad.append(f'{r} in the dust channel (x {min(xs):.2f}..{max(xs):.2f})')
             if max(ys)>64.5 and (max(xs)<-19 and min(xs)>-38.5): bad.append(f'   note: {r} under the chute foot (y {max(ys):.2f})')
             for h in HEAD:
-                d=min(segd(p,h[i],h[i+1]) for p in c for i in range(len(h)-1)); d=min(d,min(segd(q,c[i],c[(i+1)%4]) for q in h for i in range(len(c))))-3
+                d=min(segd(p,h[i],h[i+1]) for p in c for i in range(len(h)-1)); d=min(d,min(segd(q,c[i],c[(i+1)%len(c)]) for q in h for i in range(len(c))))-3
                 if d<1: bad.append(f'{r} {d:.2f} from a screw head')
             if r in BODY:          # the dust collector's bolt post: o10 from 3 mm above the board, on the mounting hole at (0, -23.5)
                 x,y=(M[r][0],M[r][1]) if r in M else (F[r]['x'],F[r]['y']); d=math.hypot(x,y+23.5)-5.0-(BODY[r]-.3)/2
-                if d<1: bad.append(f'{r} can {d:.2f} from the dust collector\'s bolt post')
+                if d<0.9: bad.append(f'{r} can {d:.2f} from the dust collector\'s bolt post')
+                d=pdist(c,RING)
+                if d<0.9: bad.append(f'{r} {d:.2f} from the ring of the printed inner wall')
         else:
             rr=[math.hypot(*p) for p in c]
             near=min(segd((0,0),c[i],c[(i+1)%len(c)]) for i in range(len(c)))

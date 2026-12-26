@@ -2,17 +2,17 @@
 
 The 36 V Unified Control Board: ESP32-S3 XY controller plus an STM32G474 (U20) driving the spindle from a 36 V bus.
 
-Each revision is a git tag on the commit that holds its design files. The revision is printed on the top silkscreen
-under the board name ("UNIFIED CONTROL BOARD / 36V   v1.0", at x 7.5, y 61–64 mm). That text is
-`v${REVISION}`, so it follows the Rev field of the board's title block: change the Rev there and the silkscreen
-changes with it.
+Each revision is the commit that holds its design files (only v1.0 has a git tag too, see below the table). The
+revision is printed on the top silkscreen under the board name ("UNIFIED CONTROL BOARD / 36V   v1.0", at x 7.5,
+y 61–64 mm). That text is `v${REVISION}`, so it follows the Rev field of the board's title block: change the Rev there
+and the silkscreen changes with it.
 
 | Revision | In git | Status |
 |---|---|---|
 | v1.0 | tag `hw/ucb-36v/v1.0` (commit 484b1944b) | Built and assembled: board 1 (`maslow36v.local`) |
 | v1.1 | commit 94d0de994 (branch `36V-board-v1.1`) | Layout done, DRC clean, fab files in `jlcpcb/`, ordered at JLCPCB (Nov 2026). Sync firmware written and verified on a v1.0 bodge (USB power) |
 | v1.2 | commit 8ceb44b15 | Never ordered: v1.3 replaced it. Four layers. Against v1.1: link UART moved to PA9/PA10 in the schematic and layout (both nets routed, C44/C49 moved); sense ground restored (VAC_CONTROL, TEMP2, DETECTORLED off the B.Cu west of the shunts); vacuum fan tach on a 4-pin Nano-Fit CN10; the eight motor and encoder connectors 1 mm further in from the edge and evenly spaced; the edge follows the two front motors' path, so they swing from 31° to 110°; the XT60 with the fan connector behind it on one narrow tab; an upright USB-C socket; C1 out of the back left motor's way; Amass MR30 connectors for the spindle motors; C49 on the bottom side, out of the dust channel; 10 mΩ current shunts with a matching bias; the schematic redrawn as nine pages (`docs/schematic.pdf`); DRC and ERC clean |
-| **v1.3** | **this folder, on `Maslow-Main`** | The current version. v1.2's circuit, parts, connectors, outline and holes on six layers: two solid ground layers, every capacitor's place reviewed (50 of 87 moved), every signal track drawn again. The silkscreen says `v1.3`. Checked by script and by three AI reviews, looked at in KiCad by the user and checked against the housing in the CAD (25 December 2026). Not ordered, nothing measured. Comparison with v1.2: `docs/six-layer-board.md`. `jlcpcb/` holds its order files |
+| **v1.3** | **this folder, on `Maslow-Main`**; ordered from commit 22e0e9876 | The current version. v1.2's circuit, parts, connectors, outline and holes on six layers: two solid ground layers, every capacitor's place reviewed (50 of 87 moved), every signal track drawn again. The silkscreen says `v1.3`. Black, with gold scrolls and the name on both sides. Checked by script and by three AI reviews, looked at in KiCad by the user and checked against the housing in the CAD (25 December 2026). Ordered at JLCPCB the same day, 5 boards with 3 of them assembled; nothing measured. Comparison with v1.2: `docs/six-layer-board.md`. `jlcpcb/` holds its order files |
 
 To open an older revision without touching your checkout:
 
@@ -20,7 +20,13 @@ To open an older revision without touching your checkout:
 git worktree add ../ucb-36v-v1.0 hw/ucb-36v/v1.0
 ```
 
-The tags start with `hw/` so the firmware release workflow, which runs on `v*.*.*` tags, never picks them up.
+For the other revisions use the commit from the table. v1.0's tag starts with `hw/` so the firmware release workflow,
+which runs on `v*.*.*` tags, never picks it up.
+
+Don't tag newer revisions. The firmware takes its version number from `git describe --tags`, and that is the nearest tag
+of any name except `nightly`: with a tag on v1.3, the next nightly would call itself `hw/ucb-36v/v1.3-1-g…` (tried in a
+copy on 25 December 2026). For such tags `firmware/git-version.py`, `ESP3D-WEBUI/gulpfile.js` and
+`.github/workflows/nightly.yml` would have to leave out `hw/*` as well.
 
 ## v1.0
 
@@ -1196,69 +1202,83 @@ called "v1.2 on six layers" (branch `36V-board-6-layer`, silkscreen `v1.2-6L`). 
 
 - **Layers:** solid ground on 2 and 5 without a single track, 36 V and 3.3 V on 4, slower signals on 3. Every
   current-sense line has solid ground next to it all the way.
-- **Capacitors:** each of the 87 was checked against the pin it serves. 50 moved (C162 only turned round), with 34
+- **Capacitors:** each of the 87 was checked against the pin it serves. 51 moved (C162 only turned round), with 34
   small resistors. C54 now serves the SD card chip and C56 the ESP32. Their schematic notes say so.
 - **Tracks:** all signals routed again, 45° and 90° only.
 - **Motor phases:** the 1.4 mm tracks sit in pours now, about 40 % less resistance. `tools/six-layer/pour6.py` makes them
   after routing.
 - **Rules:** `.kicad_dru` lets only the spindle phases have thin taps and warns below 1.4 mm on motor nets. The rule for
   the MP6541A, which is not on this board, is gone.
-- **Vias:** 753, many of them in pads. They must be filled and capped, which JLCPCB includes with six layers.
+- **Vias:** 755, many of them in pads. They must be filled and capped, which JLCPCB includes with six layers.
 - **After the third review (25 December):** C26, the ESP32's enable capacitor, moved 2.4 mm away from the soldered
   standoff H2: its pad stood 1.0 mm from the standoff's solder ring and pointed at it, and is 3.6 mm away now. On layer 4
   the 36 V and the 3.3 V areas keep 0.5 mm apart instead of 0.25 mm (a rule in `.kicad_dru`, read when the areas are
   filled). A check of every part against the housing in the CAD followed: C7 went back to its v1.2 place (turned by
-  90°), because nearer to the fan connector it stood 0.5 mm from the dust collector's bolt post. Nothing else changed.
+  90°), because nearer to the fan connector it stood 0.5 mm from the dust collector's bolt post.
+- **C27 moved 1.5 mm (25 December, the user's wish).** In the CAD its can and that bolt post took up the same 0.6 mm, as on
+  every version before. It stands at (10.6, -20.7) now, 0.96 mm from the post and 0.95 mm from the ring of the printed inner
+  wall. Its vias and C5's ground via moved with it. Nothing else changed.
+- **Gold decoration (25 December, the user's wish), in the style of old Singer sewing machines.** Scrolls, border lines and
+  "MASLOW" on both sides. They are openings in the coating over ground copper that is there anyway, so the board has to be
+  **black with an ENIG finish**: the gold is the ENIG. No copper, part, hole or printed text changed.
+  - In KiCad it is one locked group per side, "Gold decoration, top side" (243 pieces) and "Gold decoration, underside"
+    (251), on F.Mask and B.Mask.
+  - Distances: 0.3 mm to any other copper, 0.5 mm to open pads, 1 mm to 36 V and motor pads, 1.5 mm to hand-soldered pads.
+    Nothing in the antenna's keep-out, nor where the motor and the dust riser sit on the underside.
+  - After any change on the outer layers run `tools/v1.3_gold_check.py`, and delete or redraw the pieces in the way.
+  - 488 mm² on top and 573 mm² on the underside, 29.8 % of the board with the pads. JLCPCB charges extra above 30 %.
+  - The middle of the top side is the floor of the dust channel: expect the gold to wear there.
 
 The comparison with the four-layer board, the table of all capacitors, what did not get better, and what is still
 unproven: [`docs/six-layer-board.md`](docs/six-layer-board.md). How it was made: `tools/six-layer/README.md`.
 
 ### Still to do for v1.3
 
-The user looked the layout over in KiCad on 25 December, and the parts were checked against the housing in the CAD the
-same day (`docs/six-layer-board.md`, "The check against the housing in the CAD").
+Ordered at JLCPCB on 25 December 2026: 5 boards, 3 of them assembled. `jlcpcb/` holds exactly the files that were sent, and
+`jlcpcb/ORDER_NOTES.txt` the settings and remarks. Checked before that, the same day:
 
-**Before ordering**
-1. C27 and the dust collector's bolt post take up the same 0.6 mm in the CAD, as on every version so far. Slim the post or
-   move C27, unless the printed parts show that they fit.
-2. The CAD (Maslow_Mini's board model) still shows v1.2's part places, and it cuts the housing's pockets from them. Move
-   C1, C28, C9 and the small parts there. Also still open in the CAD: the board has no hole for the front bolt, and two M3
-   standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
-3. Look up the stock of U7, the SD memory (C2830323), on jlcpcb.com. On 2026-12-23 the community LCSC database showed no
-   figure for it. Every other part covers more than 200 boards, USB1's new C2843970 included. LCSC's own store, whose
-   stock is separate from JLCPCB's, had 877 of U7 on 2026-12-24.
-4. In JLCPCB's preview, check that CN9 and CN11 stand with pin 1 at their dots, and ask for both to be soldered upright.
-   `jlcpcb/ORDER_NOTES.txt` has the settings and the full list. If the board changes, run `gen_jlcpcb.py` again.
-5. When it is ordered, tag that commit `hw/ucb-36v/v1.3`.
+- The user looked the layout over in KiCad, and the parts were checked against the housing in the CAD
+  (`docs/six-layer-board.md`, "The check against the housing in the CAD").
+- JLCPCB had all 71 lines of the parts list for three boards, U7, the SD memory (C2830323), included.
+- In its preview CN9 and CN11 stand on their outlines, turned as printed, with the pins on their pads. The order asks to
+  solder both upright.
+
+If the board changes, run `gen_jlcpcb.py` again and repeat the last two.
 
 **Before using a board**
 
-6. Firmware: the USART1 move, the sense constants and the board detection ("Firmware for the v1.2 and v1.3 pinout"), and
+1. Firmware: the USART1 move, the sense constants and the board detection ("Firmware for the v1.2 and v1.3 pinout"), and
    the fan tach on PF1 (EXTI1 + TIM2, "Vacuum fan").
-7. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
+2. A fan cable with the Nano-Fit plug (housing 105308-1204, terminals 105300-1100). The vacuum's yellow wire is its
    speed output (the user, 2026-12-23), so it goes to pin 3. From the fan's datasheet, check:
    - the tach's pulses per revolution;
    - that its PWM input reads 3.3 V as high;
    - what voltage the fan pulls each line up to inside. Compare it with PB6's and PF1's pin types in the G474 datasheet.
-8. MR30-FB plugs on the spindle motors, and the dust riser without the pockets for the motor connectors. The riser with
+3. MR30-FB plugs on the spindle motors, and the dust riser without the pockets for the motor connectors. The riser with
    the pockets, for boards with XH connectors, is in Maslow_Mini's commit 9b22ac98. The arm cables' plugs sit on the
    headers' pins, at JST's mated height (the end of the plug is 9.9 mm from the board).
+4. The CAD (Maslow_Mini's board model) still shows v1.2's part places, and it cuts the housing's pockets from them. Move
+   C1, C7, C9, C27, C28 and the small parts there. The inner wall's notch beside C27 comes from C27's place there: the
+   wall as it is now fits this board, so nothing has to be printed again for C27. Also still open in the CAD: the board
+   has no hole for the front bolt, and two M3 standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
 
 **On the first board**
 
-9. Measure what the comparison with v1.2 only computes: the readings with the vacuum on and off, and one motor alone while
+5. Measure what the comparison with v1.2 only computes: the readings with the vacuum on and off, and one motor alone while
    watching the other's readings (`#ONLY`). Computed is about 0.01 A for each ampere of the other motor; board 3, a v1.1,
    showed 0.15. Also expected: no common offset that grows with speed, and `#GCAL` gains within a few per cent of 1.
 
 ## Tools
 
-`tools/` holds the scripts that made and checked v1.1. They need KiCad 10's Python:
+`tools/` holds the scripts that made and checked the boards, v1.1's first. They need KiCad 10's Python:
 
 ```bash
 KP=/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
 ```
 
 - `six-layer/`: how v1.3 was made from v1.2 and compared with it (its own README).
+- `v1.3_gold_check.py`: checks that the gold decoration keeps its distances (a few seconds). KiCad's DRC reports only an opening
+  that uncovers two nets.
 - `v1.1_schematic.py`, `v1.1_pcb.py`: the v1.1 edits, applied to v1.0 (`$KP tools/v1.1_pcb.py .` from this
   folder). They are kept as the record of exactly what changed. They check v1.0's layout as they go, so they won't
   run a second time.

@@ -1,14 +1,14 @@
 # v1.3: the board on six layers
 
 v1.3 is v1.2 (commit `8ceb44b15`) with a new layout, made on 25 December 2026. The circuit, the parts, the connectors,
-the outline and every hole are the same as on v1.2. Two copper layers were added, 84 small parts moved (50 capacitors
+the outline and every hole are the same as on v1.2. Two copper layers were added, 85 parts moved (51 capacitors
 and 34 resistors), and every signal track was drawn again.
 
-**Status: the layout is complete and passes every check a script can do. It has not been ordered or built. All numbers
-below come from the two board files. Nothing was measured on hardware. Two separate AI reviews went over an earlier
-version, and nearly everything they suggested is done; the rest is listed below. The user looked at the finished board in
-KiCad on 25 December. A third review of the finished board found no fault and led to two small changes, and a check
-against the housing in the CAD to a third: see "After the third review".**
+**Status: the layout is complete, passes every check a script can do, and was ordered on 25 December 2026 (5 boards, 3 of
+them assembled). No board has been built or measured yet: all numbers below come from the two board files. Two separate AI
+reviews went over an earlier version, and nearly everything they suggested is done; the rest is listed below. The user
+looked at the finished board in KiCad on 25 December. A third review of the finished board found no fault and led to two
+small changes, and a check against the housing in the CAD to two more: see "After the third review".**
 
 ## In short
 
@@ -66,7 +66,7 @@ The history is in `REVISIONS.md`.
 | ... compared with the shortest possible | 23 % longer | 2 % longer |
 | Narrowest track and gap | 0.1 mm (2 m of tracks) | 0.15 mm |
 | PWM tracks | 713 mm, 41 vias | 570 mm, 37 vias |
-| Vias, ground vias among them | 586, 137 | 753, 318 |
+| Vias, ground vias among them | 586, 137 | 755, 320 |
 | Ground pads of the capacitors to the next ground via, on average | 0.93 mm | 0.07 mm |
 | ... pads with more than 1 mm | 26 | 2 |
 | Ground from the power connector to the processor's reference (VSSA) | 11.5 mΩ | 1.5 mΩ |
@@ -93,8 +93,8 @@ shunts and works out what that adds to the readings. Lengths, distances and resi
   the ground, how much from coupling and how much from inside the chips is not known.
 - **The ringing after each switching edge (1.15 MHz) may stay.** It is probably the bulk capacitors' own inductance or
   the amplifiers inside U20, and neither changed.
-- **C27, C74 and C75, the large 36 V capacitors, stand where they stood.** Closer places are inside the ring under the
-  board that has to stay free.
+- **C74 and C75, the large 36 V capacitors at the motor stages, stand where they stood.** Closer places are inside the
+  ring under the board that has to stay free. C27, the one at the input, moved 1.5 mm, for the housing only (see below).
 - **36 V to the converter goes a longer way** (6.5 to 11.2 mΩ). It carries well under an ampere, so that is a few
   millivolts.
 - **3.3 V to the front is a 0.5 mm track now, not a layer.** To the encoder connector CN7 it has 93 instead of 30 mΩ,
@@ -141,6 +141,7 @@ board model was not changed: it still shows v1.2's part places.
 | Tall part that moved | Nearest housing part | v1.2 | v1.3 |
 |---|---|---|---|
 | C7 (top side, 7.7 mm tall) | the dust collector (its bolt post at (0, -23.5) is 1.4 mm away) | 1.2 mm | 1.2 mm |
+| C27 (top side, 10.5 mm) | the same bolt post | 0.6 mm inside it | 0.96 mm |
 | C28 (bottom, 10.5 mm) | the collector's wall | 1.7 mm | 0.7 mm |
 | C1 (bottom, 7.7 mm) | the collector's wall | 1.8 mm | more than 2 mm |
 
@@ -148,18 +149,26 @@ board model was not changed: it still shows v1.2's part places.
   first had it, it stood 0.5 mm from the bolt post, which is 10 mm across from 3 mm above the board. Now it is 8.8 mm from
   the connector. That should cost nothing: C9, the small capacitor for the fast edges, stays 1.2 mm from the connector,
   and C7 reaches it over the 36 V layer and two ground layers.
+- **C27 moved 1.5 mm away from the bolt post**, from (9.075, -20.95) to (10.6, -20.7). On every version up to v1.2 its can
+  and the post took up the same 0.6 mm. Now there is 0.96 mm of air to the post and 0.95 mm to the inner wall, which has a
+  ring of 16.5 mm radius round the middle of the board with a notch beside C27. The notch was cut for the old place and
+  fits the new one. CN5's nearest pin is 0.9 mm from the base. Closer to the board's edge would be CN5, closer to the middle
+  the ring, so this is the middle of the room there is. C27 is one of the large 36 V capacitors, and 1.5 mm changes nothing
+  for it: 36 V to the belt motor drivers has the same resistance to 0.02 mΩ. C5, the small capacitor under its plus pad,
+  stayed.
 - **C28's base comes within 0.7 mm of the collector's wall** at one corner; its can has 1.8 mm. Small parts at the
   board's edge are as close to that wall (R120 0.7 mm, C33 0.9 mm).
 - **The rear motors** pass below C28 and C1 with room: the end of the higher motor is 13.8 mm below the board, 3.3 mm
   below the end of a 10.5 mm can, and the tabs that reach higher sit near the motor's middle, 9 mm or more inside the
   circle on which C28 and C1 stand.
 - **No other part that moved** comes closer than 0.5 mm to the housing. C26 and C9 have more than 2 mm.
+- **The dust riser's rim runs over C72 and C5** on the bottom. Both stand where they stood on v1.1, and the riser has a
+  pocket for each. The pockets are as deep as the parts are tall (1.25 and 0.8 mm), with nothing to spare.
 
-Seen on the way, and the same on v1.2 and v1.1: C27, the 330 µF capacitor on the top side, overlaps that bolt post by
-0.6 mm in the CAD. Either the printed post is slimmer there, or the two already press on each other.
+Apart from C26, C7, C27 and the wider gap, nothing changed: the same tracks, and the same vias except those in the pads of
+these three and C5's ground via, which made room for C27's plus pad (0.3 mm). C27 has 12 vias now, not 10.
 
-Apart from C26, C7 and the wider gap, nothing changed: the same tracks, and the same 753 vias except those in C26's and
-C7's pads.
+The gold decoration added after that (`REVISIONS.md`, v1.3) is openings in the coating only. It changes no copper.
 
 ## Cost
 
@@ -198,7 +207,7 @@ The distance is measured from the edge of the capacitor's pad to the edge of the
 | C24 | 22pF/50V | USB D+ | `U8.14` | 4.5 | 0.6 | moved |
 | C25 | 22pF/50V | USB D- | `U8.13` | 6.4 | 0.6 | moved |
 | C26 | 1µF/25V | ESP32 enable delay | `U8.3` | 6.6 ↕ | 1.7 ↕ | moved; kept 3.6 mm clear of the standoff H2 |
-| C27 | 330µF/50V | 36 V bulk, front | `Q1.2` | 5.6 | same | stays: at the input, behind the switch; the 36 V layer does the rest |
+| C27 | 330µF/50V | 36 V bulk, front | `Q1.2` | 5.6 | 6.5 | moved 1.5 mm: it overlapped the dust collector's bolt post by 0.6 mm (CAD) |
 | C28 | 220µF/50V | converter input bulk | `U9.2` | 14.2 | 2.5 | moved |
 | C29 | 12nF/50V | compensation | `R31.2` | 0.6 | 0.5 | moved |
 | C30 | 82pF/50V | compensation | `U9.6` | 4.3 | 2.0 | moved |
