@@ -31,6 +31,8 @@ const CONFIG_TOOLTIPS = {
   "kinematics/MaslowKinematics/blZ": "Bottom left anchor z (normally 34)",
   "kinematics/MaslowKinematics/beltEndExtension": "Extension distance during calibration",
   "kinematics/MaslowKinematics/armLength": "Length of the router arm",
+  "kinematics/MaslowKinematics/beltStretchCompensation": "Correct for the belts stretching under tension (about 0.09 %). Takes effect at the next Apply Tension, which moves the saved anchors to match",
+  "kinematics/MaslowKinematics/anchorStretchPpm": "Belt stretch the saved anchors include, in parts per million: 0 if found without compensation. Set by Find Anchors and Apply Tension",
   Maslow_Retract_Current_Threshold: `Sets how hard should ${M} pull on the belts during retraction and calibration before considering them to be tight`,
   Maslow_Scale_X: "Sets the scale factor for the x axis",
   Maslow_Scale_Y: "Sets the scale factor for the y axis",
