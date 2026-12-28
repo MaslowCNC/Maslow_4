@@ -1,0 +1,50 @@
+name: Check documentation links and old URLs
+
+# Runs when a pull request changes the documentation site (docs/) or the
+# repository-root assets/ folder.
+# Fails if a page under docs/ was deleted or renamed without leaving a
+# redirect/placeholder at the old path, if changed pages have broken
+# internal links or images, or if images/assets are stored outside docs/
+# (for example ../assets/...), which GitHub Pages does not publish.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'assets/**'
+      - 'scripts/check_docs_links.py'
+      - '.github/workflows/check-docs-links.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check-docs-links:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check links and moved or deleted pages
+        run: |
+          python3 scripts/check_docs_links.py \
+            --base "${{ github.event.pull_request.base.sha }}" \
+            --head "${{ github.event.pull_request.head.sha }}" \
+            --markdown docs-link-check.md
+
+      - name: Write report to job summary
+        if: always()
+        run: |
+          if [ -f docs-link-check.md ]; then
+            cat docs-link-check.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Save report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-link-check
+          path: docs-link-check.md
+          if-no-files-found: ignore
