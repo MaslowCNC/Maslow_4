@@ -36,3 +36,7 @@ firmware/release/
 # Personal Claude Code notes (not shared)
 CLAUDE.local.md
 .maslow-backups/
+
+# Local documentation builds (scripts/build_docs.py)
+/_site/
+/_site-test/
