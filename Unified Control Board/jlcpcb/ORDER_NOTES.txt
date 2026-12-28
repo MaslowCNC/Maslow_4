@@ -12,6 +12,27 @@ ORDERED AT JLCPCB on 2026-12-25: 5 boards, 3 of them assembled, from exactly the
   and the gold decoration of the same day on both sides.
   If the board changes, run the generator again.
 
+NEXT ORDER: NO BREAK-AWAY TABS ON THE WIDE CURVED EDGE (the user's rule, 2026-12-28)
+  The boards come in a frame, held by small tabs, and every tab leaves a bump where it is broken off. The wide curved edge
+  opposite the XT60 seals against the housing's inner wall (0 to 0.02 mm of play in the CAD), so a bump there lets air leak
+  past. v1.1 had two tabs on that edge, 38 mm left and right of the middle, and was attached at both corners as well.
+  The order of 2026-12-25 does not ask for this: it was already running, and asking would have slowed it down. File any
+  bump on that edge flat before mounting one of its boards.
+  1. Put it in the remark for the maker. This text holds the gold's remark too (194 of the 200 characters):
+       "NO break-away tabs or mouse bites on the wide curved edge opposite the XT60, both corners included. Mask openings on
+       GND copper (scrolls, lines, MASLOW) are intended gold artwork: keep as drawn."
+  2. Right after ordering, send them no-tabs-on-curved-edge.png (in this folder) by chat or to support@jlcpcb.com, with the
+     order number. The remark takes text only, and they disregard pictures in the zip.
+     Harmless places on v1.3 (mm, KiCad's coordinates, checked against the housing in the CAD): the straight sides, right
+     (46.5, 42) to (49.5, 53) and left (-49.4, 53) to (-47.6, 46.2); the XT60 end, y -45.1, x -7 to 7. Not the two round
+     pockets: connectors and the front motors are close to the edge there.
+  3. Confirm Production file: yes. Only that file shows the tabs before the boards are made. Answer their e-mail at once,
+     because production waits for it.
+  4. A repeat of an earlier order is normally made from its old production file, old tabs included, and notes on it change
+     nothing (https://jlcpcb.com/help/article/instructions-for-ordering, "About Repeat Order"). So make the files again and
+     place a new order, not "Reorder".
+  If they cannot do it, draw the frame and the tabs into our own files and order it as a panel.
+
 FILES
   UnifiedControlBoard_Gerbers.zip    -> PCB quote page (gerbers + PTH/NPTH drill)
   UnifiedControlBoard_BOM_JLCPCB.csv -> PCB Assembly: BOM (71 lines, one per LCSC part, 241 parts)
@@ -22,9 +43,10 @@ PCB SETTINGS
   Colour: BLACK, white silkscreen. Finish: ENIG. The decoration needs both: it is openings in the black over ground copper.
   Remark for the maker (the field takes 200 characters): "The solder mask openings on GND copper (scrolls, border lines,
     text MASLOW, both sides) are intended ENIG gold artwork. Please make them exactly as in the Gerber files, do not enlarge
-    or remove them."
+    or remove them." For the next order use the text under NEXT ORDER, which has the tabs as well.
   Confirm Production file: no (the user's choice, 2026-12-25). With "yes" ($1.05) they show the file they will make the boards
     from, and production waits until somebody confirms it: by hand on orders over $300, else by itself after 48 hours.
+    JLCPCB switched it to "yes" itself when it reviewed this order on 2026-12-26.
   Black strips between two openings: JLCPCB makes them down to 0.13 mm (black, 1 oz copper). The narrowest one between solder
     pads is 0.133 mm (at H1, H2 and U6), measured 2026-12-25; tools/v1.3_gold_check.py looks at the ones in the gold.
   Gold area with the pads: 29.8 % of the board, both sides added (JLCPCB charges extra above 30 %).

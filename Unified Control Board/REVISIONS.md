@@ -1245,6 +1245,9 @@ Ordered at JLCPCB on 25 December 2026: 5 boards, 3 of them assembled. `jlcpcb/` 
 
 If the board changes, run `gen_jlcpcb.py` again and repeat the last two.
 
+The next order must also keep JLCPCB's break-away tabs off the wide curved edge, where their bumps let air leak past the
+inner wall. The remark, the picture to send and the rest are in `jlcpcb/ORDER_NOTES.txt`, "NEXT ORDER".
+
 **Before using a board**
 
 1. Firmware: the USART1 move, the sense constants and the board detection ("Firmware for the v1.2 and v1.3 pinout"), and
@@ -1263,10 +1266,12 @@ If the board changes, run `gen_jlcpcb.py` again and repeat the last two.
    one; for v1.0 and v1.1 it is in commit 9b22ac98, like their riser. The measurements are in `docs/six-layer-board.md`,
    "The inner wall has to be printed again". Still open in the CAD: the board has no hole for the front bolt, and two M3
    standoffs at (±22.5, 23.0) are left over from holes that KiCad never had.
+5. A smooth wide curved edge. The inner wall seals against it, and this order did not ask JLCPCB to keep its tabs off it:
+   file any bump there flat.
 
 **On the first board**
 
-5. Measure what the comparison with v1.2 only computes: the readings with the vacuum on and off, and one motor alone while
+6. Measure what the comparison with v1.2 only computes: the readings with the vacuum on and off, and one motor alone while
    watching the other's readings (`#ONLY`). Computed is about 0.01 A for each ampere of the other motor; board 3, a v1.1,
    showed 0.15. Also expected: no common offset that grows with speed, and `#GCAL` gains within a few per cent of 1.
 
