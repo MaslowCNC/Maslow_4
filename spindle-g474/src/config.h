@@ -227,6 +227,10 @@ constexpr uint32_t FAN_PWM_HZ = 25000;
 constexpr uint8_t  FAN_MIN_DUTY = 80;        // of 255
 constexpr uint8_t  FAN_MAX_DUTY = 255;
 constexpr float    FAN_RAMP_UNITS_PER_S = 320.0f;
+// The vacuum is not started sooner than this after the 36 V comes up.  Its own controller locks up, until its power is cut,
+// if it is started too early: on board 3 in 5 of 7 power-ups, when the Z homing ran it about 1 s after the 36 V came up
+// (BRINGUP.md).  15 s is past the longest homing (9 s); first starts 13 to 15 s after power-up worked.
+constexpr uint32_t FAN_POWER_UP_MS = 15000;
 
 // ---- Main loop / watchdog ----
 constexpr uint32_t WATCHDOG_MS = 250;
