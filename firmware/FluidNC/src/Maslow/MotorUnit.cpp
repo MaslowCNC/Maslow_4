@@ -205,7 +205,9 @@ void MotorUnit::update() {
     }
 }
 
-// Reads the encoder value and updates it's position
+// Reads the encoder value and updates it's position.  Two transfers on the bus: the mux channel,
+// then the angle (its register address and both bytes in one transfer, AS5600::readReg2).  An
+// encoder that is missing or doesn't answer fails the second, so nothing checks for it first.
 bool MotorUnit::updateEncoderPosition() {
     _encoderReads++;
     if (!Maslow.I2CMux.setPort(_encoderAddress)) {
@@ -213,37 +215,26 @@ bool MotorUnit::updateEncoderPosition() {
         return false;
     }
 
-    String encAddrLabel = Maslow.axis_id_to_label(_encoderAddress);
-#if MASLOW_DISABLE_BOOT_SELFTEST
-    (void)encAddrLabel;  // unused when bench-test logging is suppressed
-#endif
-
-    if (encoder.isConnected()) {                                               //this func has 50ms timeout (or worse?, hard to tell)
-        mostRecentCumulativeEncoderReading = encoder.getCumulativePosition();  //This updates and returns the encoder value
-
-        // Check for I2C communication errors using new AS5600 error handling
-        int error = encoder.lastError();
-        if (error != 0) {  // AS5600_OK = 0
+    int32_t count = encoder.getCumulativePosition();  //This updates and returns the encoder value
+    int     error = encoder.lastError();
+    if (error != 0) {  // AS5600_OK = 0
 #if !MASLOW_DISABLE_BOOT_SELFTEST
-            if (millis() - encoderReadFailurePrintTime > 5000) {
-                encoderReadFailurePrintTime = millis();
-                log_warn("Encoder I2C error " << error << " on " << encAddrLabel.c_str());
-            }
-#endif
-            _encoderReadFailures++;
-            return false;
+        if (millis() - encoderReadFailurePrintTime > 5000) {
+            encoderReadFailurePrintTime = millis();
+            log_warn("Encoder read failure on " << label().c_str() << " (I2C error " << error << ")");
         }
-        trackVelocity();
-        return true;
-    } else if (millis() - encoderReadFailurePrintTime > 5000) {
-        encoderReadFailurePrintTime = millis();
-#if !MASLOW_DISABLE_BOOT_SELFTEST
-        log_warn("Encoder read failure on " << encAddrLabel.c_str());
 #endif
-        //Maslow.panic();
+        _encoderReadFailures++;
+        return false;
     }
-    _encoderReadFailures++;
-    return false;
+    mostRecentCumulativeEncoderReading = count;
+    _jump.read(count, micros(), _mmPerRevolution);  // only counts it if it is a jump: the read is still used
+    trackVelocity();
+    return true;
+}
+
+double MotorUnit::takeLargestJump() {
+    return _jump.takeLargest() / 4096.0 * _mmPerRevolution;
 }
 
 /*!
@@ -253,8 +244,9 @@ double MotorUnit::getPositionError() {
     return getPosition() - setpoint;
 }
 
-// Updates the filtered target and belt velocities after a good encoder read.  Each belt is read
-// only every few update() calls (~2 ms), so this, not recomputePID(), is where velocities change.
+// Updates the filtered target and belt velocities after a good encoder read.  The belts are not
+// read on every update() call (ENCODER_READ_INTERVAL_US in Maslow.cpp), so this, not
+// recomputePID(), is where velocities change.
 void MotorUnit::trackVelocity() {
     unsigned long now      = micros();
     double        position = getPosition();
@@ -369,8 +361,10 @@ bool MotorUnit::comply() {
 }
 
 // Retract limits.  A healthy encoder fails no reads at all (none in a whole Find Anchors run or
-// cut on 2026-11-19), so a few failures already mean a bad connection.
-constexpr uint32_t RETRACT_MAX_READ_FAILURES = 3;    // failed reads allowed while pulling the belt in
+// cut on 2026-11-19), so a few failures already mean a bad connection.  The limit on them was 3
+// while one belt was read on each pass of the main loop; it is 12 now that all four are, so that
+// the same loose cable is refused, not a better one.
+constexpr uint32_t RETRACT_MAX_READ_FAILURES = 12;   // failed reads allowed while pulling the belt in
 constexpr int      ZERO_MAX_ATTEMPTS         = 3;    // tries at a zero that reads back as 0
 constexpr int      ZERO_CHECK_READS          = 5;    // good reads of the new zero needed to accept it
 constexpr int      ZERO_CHECK_MAX_READS      = 20;   // reads allowed to get them
@@ -631,6 +625,7 @@ bool MotorUnit::zero() {
         return false;
     }
     encoder.resetCumulativePosition();
+    _jump.restart();  // the count starts afresh, even if that read failed
     if (encoder.lastError() != 0) {
         return false;
     }
@@ -647,6 +642,7 @@ void MotorUnit::setPosition(double position) {
 
     Maslow.I2CMux.setPort(_encoderAddress);
     encoder.resetCumulativePosition(encoderCounts);
+    _jump.restart();
 
     // Update our cached value
     mostRecentCumulativeEncoderReading = encoderCounts;

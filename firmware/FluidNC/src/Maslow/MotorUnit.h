@@ -9,6 +9,7 @@
 #include "Wire.h"
 #include "AS5600.h"
 #include "DCMotor.h"
+#include "EncoderJump.h"
 #include "memory"
 #include "SparkFun_I2C_Mux_Arduino_Library.h"
 
@@ -59,6 +60,11 @@ public:
     // Encoder reads attempted and failed since boot, for the read-failure checks in Maslow.cpp
     uint32_t encoderReads() const { return _encoderReads; }
     uint32_t encoderReadFailures() const { return _encoderReadFailures; }
+    // Good reads since boot that were further from the read before than the belt can travel in
+    // the time between them (EncoderJump.h): a wrong angle that came with no I2C error, or a real
+    // jolt.  One wrong read counts twice, once on the way out and once on the way back.
+    uint32_t encoderJumps() const { return _jump.jumps(); }
+    double   takeLargestJump();  // the largest of them since the last call, in mm
     bool     extend(double targetLength);
     bool     pull_tight(int currentThreshold);
     bool     motor_test();
@@ -87,16 +93,12 @@ private:
     DCMotor motor;
     double  setpoint                           = 0.0;
     double  _mmPerRevolution                   = 43.975;  //If the amount of belt extended is too long, this number needs to be bigger
-    int     _stallThreshold                    = 25;      //The number of times in a row needed to trigger a warning
-    int     _stallCurrent                      = 27;      //The current threshold needed to count
-    int     _stallCount                        = 0;
-    int     _numPosErrors                      = 0;  //Keeps track of the number of position errors in a row to detect a stall
-    double  _lastPosition                      = 0.0;
     double  _commandPWM                        = 0;  //The last PWM duty cycle sent to the motor
     double  mostRecentCumulativeEncoderReading = 0;
     double  encoderReadFailurePrintTime        = millis();
     uint32_t _encoderReads                     = 0;
     uint32_t _encoderReadFailures              = 0;
+    EncoderJump::Tracker _jump;  // counts the good reads that jumped
     // Position control state (see recomputePID): target and belt velocities, filtered, from
     // successive encoder reads; the I term's PWM; when the PID last ran
     unsigned long _velMicros      = 0;
@@ -119,7 +121,6 @@ private:
     unsigned long motorCurrentTimer = millis();
 
     //These are used when retracting the belts for storage
-    int      absoluteCurrentThreshold = 1300;
     int      incrementalThreshold     = 125;
     int      incrementalThresholdHits = 0;
     float    alpha                    = .2;
@@ -143,8 +144,6 @@ private:
     unsigned long lastCallToRetract = millis();
     double        lastPosition      = getPosition();
     double        amtToMove         = 0.1;
-
-    int beltSpeedCounter = 0;
 };
 
 #endif

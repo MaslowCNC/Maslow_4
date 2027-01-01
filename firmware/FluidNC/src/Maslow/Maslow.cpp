@@ -17,6 +17,7 @@
 #include "../Job.h"        // Job::abort()
 #include "../FluidPath.h"  // SD volume
 #include <cmath>
+#include "esp_log.h"
 #include "esp_task_wdt.h"
 #include "../Machine/MachineConfig.h"  // config
 
@@ -82,11 +83,22 @@ extern const char* VERSION_NUMBER;
 #define ACTIVE_UPDATE_WATCHDOG_MS 100
 #define IDLE_UPDATE_WATCHDOG_MS 500
 
-int ENCODER_READ_FREQUENCY_HZ = 1000;  //max frequency for polling the encoders
+// The belts' encoders are read all four in one go when update() runs, but no sooner than this
+// after the last set was started.  A set is about 1.4 ms on the bus at 200 kHz and the main loop
+// sleeps to the next 1 ms tick on every pass, so there the belts are read every 2 ms, or every
+// 3 ms if the rest of the pass doesn't fit in what is left of the second tick ($MDIAG shows how
+// many reads the last second had).  The limit sits between one tick and two so that it can't
+// drift in and out of step with them, and it holds the rate down in the loops that call update()
+// without sleeping (waiting on a full planner).
+constexpr uint32_t ENCODER_READ_INTERVAL_US = 1500;
 // Encoder read failures.  A healthy encoder fails none (none in a whole Find Anchors run or cut on
-// 2026-11-19), so this many in one second means a bad connection: belt operations and jobs are
-// refused, and running ones stopped, until ENCODER_TROUBLE_HOLD_MS has passed without it.
+// 2026-11-19), so a few in one second mean a bad connection: belt operations and jobs are refused,
+// and running ones stopped, until ENCODER_TROUBLE_HOLD_MS has passed without it.  A few is at
+// least ENCODER_TROUBLE_FAILURES and more than 1 in ENCODER_TROUBLE_ONE_IN of that second's reads.
+// It was a flat 3 while each encoder was read about 125 times a second; a fixed number would trip
+// on a better and better connection the more often they are read.
 constexpr uint32_t      ENCODER_TROUBLE_FAILURES  = 3;
+constexpr uint32_t      ENCODER_TROUBLE_ONE_IN    = 50;
 constexpr unsigned long ENCODER_TROUBLE_HOLD_MS   = 10000;
 constexpr uint32_t      ENCODER_STOP_MIN_FAILURES = 10;  // and over 10% of an encoder's reads in a second stops the machine
 
@@ -96,6 +108,11 @@ constexpr uint32_t      ENCODER_STOP_MIN_FAILURES = 10;  // and over 10% of an e
 
 // Initialization function
 void Maslow_::begin(void (*sys_rt)()) {
+    // The I2C driver prints an error line on the console for every transfer that fails.  A
+    // missing encoder fails every read, hundreds a second, and nothing asks first whether it
+    // answers (MotorUnit::updateEncoderPosition).  Failed reads are counted and reported by
+    // updateEncoderPositions() instead.
+    esp_log_level_set("i2c.master", ESP_LOG_NONE);
     Wire.begin(5, 4, 200000);
     I2CMux.begin(TCAADDR, Wire);
 
@@ -476,45 +493,54 @@ void Maslow_::update() {
 //------------------------------------------------------ Position Control Functions
 //------------------------------------------------------
 
-//updating encoder positions for all 4 arms, cycling through them each call, at ENCODER_READ_FREQUENCY_HZ frequency
+// Reads all four arms' encoders, at most once every ENCODER_READ_INTERVAL_US, and once a second
+// checks how the reads went
 bool Maslow_::updateEncoderPositions() {
-    bool                 success               = true;
-    static unsigned long lastCallToEncoderRead = millis();
+    bool            success        = true;
+    static uint32_t lastReadMicros = 0;
 
     static unsigned long encoderFailTimer = millis();
 
-    if (!readingFromSD && (millis() - lastCallToEncoderRead > 1000 / (ENCODER_READ_FREQUENCY_HZ))) {
-        static int encoderToRead = 0;
-        axis[encoderToRead].updateEncoderPosition();  // arms are read in order _TL, _TR, _BL, _BR
-        encoderToRead++;
-        if (encoderToRead > 3) {
-            encoderToRead         = 0;
-            lastCallToEncoderRead = millis();
+    uint32_t now = micros();
+    if (!readingFromSD && now - lastReadMicros >= ENCODER_READ_INTERVAL_US) {
+        lastReadMicros = now;
+        for (int arm = _TL; arm < ARM_COUNT; arm++) {
+            axis[arm].updateEncoderPosition();
         }
     }
 
     // Once a second, count each encoder's failed reads (MotorUnit counts every read, including
     // the ones a retract makes).  Any failure is warned about.  A few in a second mark the belt's
     // length untrustworthy for a while (failingEncoder), and more than 10% of an encoder's reads
-    // stop the machine.  That limit used to be 100 failures a second whichever encoder it was, but
-    // each encoder is read only ~250 times a second, so one could lose ~40% of its reads (seen
-    // 2026-11-19: BL failing 70-89 a second for minutes) without anything stopping.
+    // stop the machine.  That limit used to be 100 failures a second whichever encoder it was, at
+    // a time when each encoder was read no more than ~250 times a second, so one could lose ~40%
+    // of its reads (seen 2026-11-19: BL failing 70-89 a second for minutes) without anything
+    // stopping.  Reads that jumped (MotorUnit::encoderJumps) are warned about as well.
     if (millis() - encoderFailTimer > 1000) {
         static uint32_t lastReads[ARM_COUNT]    = { 0, 0, 0, 0 };
         static uint32_t lastFailures[ARM_COUNT] = { 0, 0, 0, 0 };
+        static uint32_t lastJumps[ARM_COUNT]    = { 0, 0, 0, 0 };
         bool            stopMachine             = false;
         for (int arm = _TL; arm < ARM_COUNT; arm++) {
-            const uint32_t reads    = axis[arm].encoderReads() - lastReads[arm];
-            const uint32_t failures = axis[arm].encoderReadFailures() - lastFailures[arm];
-            lastReads[arm]          = axis[arm].encoderReads();
-            lastFailures[arm]       = axis[arm].encoderReadFailures();
+            const uint32_t reads        = axis[arm].encoderReads() - lastReads[arm];
+            const uint32_t failures     = axis[arm].encoderReadFailures() - lastFailures[arm];
+            const uint32_t jumps        = axis[arm].encoderJumps() - lastJumps[arm];
+            lastReads[arm]              = axis[arm].encoderReads();
+            lastFailures[arm]           = axis[arm].encoderReadFailures();
+            lastJumps[arm]              = axis[arm].encoderJumps();
+            encoderReadsLastSecond[arm] = reads;
 #if MASLOW_DISABLE_BOOT_SELFTEST
             // Bench-test mode: encoders may be absent, so don't warn or panic on read failures.
+            (void)jumps;
 #else
-            if (failures >= ENCODER_TROUBLE_FAILURES) {
+            if (failures >= ENCODER_TROUBLE_FAILURES && failures * ENCODER_TROUBLE_ONE_IN > reads) {
                 encoderTroubleReads[arm]    = reads;
                 encoderTroubleFailures[arm] = failures;
                 encoderTroubleMs[arm]       = millis();
+            }
+            if (jumps > 0) {
+                log_warn(axis[arm].label().c_str() << " encoder jumped " << jumps << " times in the last second, by up to "
+                                                   << axis[arm].takeLargestJump() << "mm: further than a belt can move between two reads");
             }
             if (failures >= ENCODER_STOP_MIN_FAILURES && failures * 10 > reads) {
                 // log error statement with appropriate label
