@@ -423,7 +423,7 @@ Example while jogging, a report that carries the belts:
 | `A:SCFM` | with Ov, when on | S/C spindle CW/CCW, F flood, M mist |
 | `MS:n` | yes (Maslow) | Maslow calibration state, 0–10 (section 5.3) |
 | `N:seq` | only on a WebSocket opened with `?report_seq` (Maslow) | this channel's report sequence number, +1 per report; a jump means reports were dropped. For measuring delivery (`scripts/report_monitor.mjs`); the UI doesn't ask for it |
-| `BL:tl,tr,bl,br` | yes (Maslow) | belt lengths, mm, 2 decimals; `?` for a belt whose length is unknown (not restored at boot and not retracted since) |
+| `BL:tl,tr,bl,br` | yes (Maslow) | belt lengths, mm, 2 decimals; `?` for a belt whose length is unknown (not restored at boot and not retracted since, or its count found wrong by Apply Tension, section 5.3) |
 | `BE:tl,tr,bl,br` | yes (Maslow) | each belt's position error (encoder position minus target), mm, 3 decimals |
 | `MC:tl,tr,bl,br` | yes (Maslow) | belt motor currents, raw ADC 0–4095 averaged over the last 10 samples (the UI converts: mA = 1000 × 3.3 × ADC / 4095 / 1.5) |
 | `SD:pct,file[,line]` | while a job runs | progress %, file name, and (Maslow addition) the file line of the running block |
@@ -492,6 +492,19 @@ don't fit the saved anchors (they can't be solved, or the center deviates more t
 belts stay tight; the next step is Find Anchors. Apply Tension, Release Tension (ends in
 EXTENDEDOUT) and Retract are also allowed. It used to go back to EXTENDEDOUT, which looked the
 same as freshly extended belts. Not saved: after a reboot the machine comes back as EXTENDEDOUT.
+
+**A wrong belt count** (Maslow): a belt can lose count of its length (in an emergency stop, say)
+while the anchors are fine, and then Find Anchors would fit the anchors to the wrong length. So
+before going to `TENSIONED`, Apply Tension fits the sled to each set of three belts. If three
+agree within 2 mm and the fourth is 10 mm or more off, that belt's count is wrong: it logs which
+belt and by how much (`[MSG:ERR: Apply Tension: the Top Right belt measures …]`), and the status
+report gives that belt's length as `?` in `BL` until a retract measures it again. Near a diagonal
+the two belts of the other diagonal can't be told apart, and then both are `?`. So in `TENSIONED`
+a `?` in `BL` means the next step is Retract All, Extend and Apply Tension, not Find Anchors. It
+doesn't blame a count when the belts were retracted since the machine was last READY_TO_CUT or
+e-stopped (or were restored retracted at boot): the counts were just set, so the anchors are off.
+That also settles an anchor that really moved, which looks the same as a wrong count: after the
+retract, the next Apply Tension puts it down to the anchors.
 
 Clients learn it from the **`MS:n` field of the status report** (section 5.1). It is in every
 report, and a state change sends an auto-report at once, so a client with auto-report on sees each
