@@ -1274,7 +1274,10 @@ static void pollLink() {
 static float g_fan_pwm = 0;
 
 static void updateFan(float dt) {
-    bool  on     = (foc::enabled() || g_belt_cooling) && g_suction_level > 0;
+    static uint32_t bus_low_at = 0;
+    if (hw::vbus() < VBUS_MIN_V) bus_low_at = millis();
+    bool  ready  = millis() - bus_low_at >= FAN_POWER_UP_MS;
+    bool  on     = (foc::enabled() || g_belt_cooling) && g_suction_level > 0 && ready;
     float target = 0;
     if (on) {
         uint32_t level = (uint32_t)g_suction_level * 99u / 100u;   // 0..99, as the ESP32's 100 levels

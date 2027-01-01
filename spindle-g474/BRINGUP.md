@@ -937,6 +937,25 @@ code's first spikes at the same speed as the board (motor 2 at 17500 RPM, 7.4 A)
 **Not tested yet:** a cut. For the same one motor 2's torque current should read lower than the 7-9 A it did, since part of that was
 error; judge `IQ_LIMIT_A` (8 A, GUESS) only after that. Also not run: a board without the v1.1 coupling, and the 40 kHz build.
 
+### A vacuum that ignores every command (board 3, v1.1, 2026-12-30 and -31)
+
+The vacuum often did not run at all, although the G474 received `B1` and VAC_CONTROL was high at CN10. `#STAT` while `B1` is set shows
+which it is, with the drive off: running, the bus drops by 0.3-0.4 V and the "max" phase currents read 3-7 A (its noise); locked up,
+nothing changes.
+
+| start of the vacuum | ran when asked later |
+|---|---|
+| about 1 s after the 36 V came up, for 0.3-3.8 s (the power-up Z homing) | 2 of 7 power-ups |
+| the same short run with the 36 V already up (`$Spindle/G474=RESET`, `G`) | 7 of 7 |
+| homing without the vacuum, first start 13 to 15 s after power-up | 3 of 3 power-ups |
+
+- So its own controller locks up when it is started too soon after its supply comes up. Locked up it also ignored a steady high level and
+  25 kHz, 1 kHz and 100 Hz PWM for as long as it was tried. Cutting the 36 V brought it back, with no cable touched.
+- The line was the same in both states: something in the vacuum pulls VAC_CONTROL down with a few kOhm (the internal 40 k pull-up
+  cannot raise it; it falls in 0.24 us when let go). So let go, the line is off.
+- `updateFan` now waits `FAN_POWER_UP_MS` (15 s) after the 36 V comes up, past the longest homing. How early is too early was not
+  measured. The ESP32 spindle firmware waits 3 s before it homes.
+
 ## Verified without hardware
 
 - `pio run` and `pio run -e g474-bench` build (87 KB of 128 KB flash, 61 KB of 128 KB RAM).
